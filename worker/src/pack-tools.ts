@@ -1,4 +1,4 @@
-import { searchSkills, type SearchMode } from "../../server/src/skill-search.ts";
+import { searchSkills, type SearchMode } from "../../shared/search/skill-search.ts";
 import { manifestDigest, readSnapshot } from "./release-reader.ts";
 import { readCurrent, readVerifiedObject, releaseKey, ReleaseError } from "./r2-objects.ts";
 import { packName, phases, type PackMember } from "./pack-schema.ts";
