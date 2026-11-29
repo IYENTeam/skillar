@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { EVENT_SSE_LIFETIME_MS } from "../../shared/dist/activity-events.js";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 // Shared fixtures for the cloud-events suites; this file deliberately registers no tests.
 const bundled = await build({
@@ -11,7 +12,7 @@ const bundled = await build({
   },
   bundle: true, write: false, format: "esm", platform: "browser", target: "es2022",
 });
-export const modules = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+export const modules = await importBundle(bundled.outputFiles[0].text);
 
 export const SCOPE = "ab".repeat(32);
 export const ORIGIN = "https://skillar.sh";

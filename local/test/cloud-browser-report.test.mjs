@@ -5,13 +5,13 @@ import { onRequest } from "../../site/functions/api/[[path]].ts";
 import { signCookie, SESSION_COOKIE } from "../../site/lib/auth.ts";
 import { fixture, publish, runtime } from "../../worker/test/helpers/activity-reports.mjs";
 import { seedParity, snapshot, reportReader, NOW } from "./helpers/activity-facts.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundle = await build({
   entryPoints: [new URL("../dashboard/cloud.ts", import.meta.url).pathname],
   bundle: true, write: false, format: "esm", platform: "browser", target: "es2022",
 });
-const { createCloudApi } = await import(`data:text/javascript;base64,${
-  Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+const { createCloudApi } = await importBundle(bundle.outputFiles[0].text);
 const origin = "https://skillar.sh";
 const json = value => JSON.parse(JSON.stringify(value));
 

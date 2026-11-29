@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { PACKAGE_ROOT } from "./_helpers.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 // The dashboard ships as one esbuild bundle, so state.ts is bundled the same way here instead of imported from dist.
 async function loadState() {
@@ -17,7 +18,7 @@ async function loadState() {
     logLevel: "silent",
   });
   const code = result.outputFiles[0].text;
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  return importBundle(code);
 }
 
 const state = await loadState();
@@ -34,7 +35,7 @@ async function loadSessionsView() {
     jsxImportSource: "react",
     logLevel: "silent",
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+  return importBundle(result.outputFiles[0].text);
 }
 const { parseFilter, serializeFilter, parseHash, buildHash, withoutFilterKey, isEmptyFilter, matchesFilter, skillName, FILTER_KEYS } = state;
 
