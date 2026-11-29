@@ -41,7 +41,8 @@ async fn daemon_get(path: String) -> Result<Value, String> {
     }
     tauri::async_runtime::spawn_blocking(move || {
         let home = skillar_home()?;
-        let token = std::fs::read_to_string(home.join("token")).map_err(|e| format!("token_unreadable: {e}"))?;
+        let token = std::fs::read_to_string(home.join("token"))
+            .map_err(|e| format!("token_unreadable: {e}"))?;
         let url = format!("http://127.0.0.1:{}{}", daemon_port(&home), path);
         let response = ureq::get(&url)
             .timeout(Duration::from_secs(10))
@@ -51,7 +52,9 @@ async fn daemon_get(path: String) -> Result<Value, String> {
                 ureq::Error::Status(code, _) => format!("daemon_status_{code}"),
                 ureq::Error::Transport(_) => "daemon_unreachable".to_string(),
             })?;
-        response.into_json::<Value>().map_err(|e| format!("daemon_bad_json: {e}"))
+        response
+            .into_json::<Value>()
+            .map_err(|e| format!("daemon_bad_json: {e}"))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -118,7 +121,11 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![daemon_get, skillar_cli, sidecar_info])
+        .invoke_handler(tauri::generate_handler![
+            daemon_get,
+            skillar_cli,
+            sidecar_info
+        ])
         .run(tauri::generate_context!())
         .expect("error while running skillar desktop");
 }
