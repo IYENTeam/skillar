@@ -24,7 +24,9 @@ jobs:
       - run: bun install --frozen-lockfile && bun run build
         working-directory: local
       - run: bun scripts/build-theme.mjs
-      - run: bun run test
+      - run: |
+          (while sleep 2; do echo "MEM $(date +%T) $(free -m | awk '/Mem/{print "used="$3" avail="$7}') disk=$(df -m /tmp | awk 'NR==2{print $4}')MB top=$(ps -eo rss,comm --sort=-rss | sed -n 2,4p | awk '{printf "%s:%dM ",$2,$1/1024}')"; done) &
+          bun run test
         working-directory: local
       - if: always()
         run: |
