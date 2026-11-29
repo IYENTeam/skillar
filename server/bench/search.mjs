@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { parse } from 'yaml';
-import { searchSkills } from '../dist/skill-search.js';
+import { searchSkills } from '../../shared/dist/search/skill-search.js';
 
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
 let documents;
