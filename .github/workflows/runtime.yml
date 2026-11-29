@@ -4,22 +4,27 @@ permissions: { contents: read }
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with: { bun-version: "1.4.5" }
-      - name: spawn xdg-open like openBrowser, parent watches for SIGTERM
+      - run: sudo apt-get install -y -qq bpftrace >/dev/null
+      - name: trace SIGTERM senders
         run: |
-          cat > /tmp/p.mjs <<'EOF'
-          import { spawn } from "node:child_process";
-          import { mkdtempSync, mkdirSync } from "node:fs";
-          const home = mkdtempSync("/tmp/h-"); const bin = home + "/bin"; mkdirSync(bin);
-          process.on("SIGTERM", () => { console.log("PARENT GOT SIGTERM"); process.exit(143); });
-          const c = spawn("xdg-open", ["https://skillar.sh/device?code=X"], { env: { HOME: home, PATH: bin }, stdio: "ignore", detached: true });
-          c.once("error", e => console.log("spawn error", e.message));
-          c.once("spawn", () => { console.log("spawned", c.pid); c.unref(); });
-          setTimeout(() => console.log("SURVIVED 40s"), 40000);
-          EOF
-          bash -c 'bun /tmp/p.mjs; echo "bun exit=$?"' &
-          W=$!; sleep 8; ps -eo pid,pgid,ppid,etime,args --forest | grep -vE "\[|ps -eo" | tail -40; wait $W; echo "wrapper exit=$?"
-          which xdg-open x-www-browser www-browser firefox google-chrome || true
+          sudo bpftrace -e 'tracepoint:signal:signal_generate /args->sig == 15/ { printf("SIGTERM sender pid=%d comm=%s -> target pid=%d comm=%s\n", pid, comm, args->pid, args->comm); printf("%s\n", ustack(8)); }' > /tmp/sig.log 2>&1 &
+          sleep 3
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: shared
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run test
+        working-directory: local
+      - if: always()
+        run: |
+          cat /tmp/sig.log
+          ps -eo pid,ppid,etime,args --forest | grep -iE "bun|skillar|node" | grep -v grep | head
