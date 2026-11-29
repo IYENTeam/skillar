@@ -4,7 +4,7 @@ import {
   privatePackLoadResultSchema, privatePackSearchResultSchema,
 } from "../../../shared/private-packs.ts";
 import type { PrivatePackMember } from "../../../shared/private-packs.ts";
-import { searchSkills } from "../../../server/src/skill-search.ts";
+import { searchSkills } from "../../../shared/search/skill-search.ts";
 import { packVersionSchema, PrivatePackError } from "./private-packs-store.ts";
 import type { PrivatePackStore, PackVersion } from "./private-packs-store.ts";
 

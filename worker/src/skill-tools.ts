@@ -1,4 +1,4 @@
-import { excerpt, searchSkills, type SearchMode } from "../../server/src/skill-search.ts";
+import { excerpt, searchSkills, type SearchMode } from "../../shared/search/skill-search.ts";
 import { canonicalUri, manifestDigest, readDirectory, readResource, readSnapshot, resolveAlias } from "./release-reader.ts";
 import { ReleaseError } from "./r2-objects.ts";
 
