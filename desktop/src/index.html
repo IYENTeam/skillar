@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>skillar</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="sidebar" aria-label="Sections">
+      <div class="brand">skillar</div>
+      <a href="#/catalog" data-route="catalog">Catalog</a>
+      <a href="#/agents" data-route="agents">Agents</a>
+      <a href="#/sessions" data-route="sessions">Sessions</a>
+      <a href="#/settings" data-route="settings">Settings</a>
+    </nav>
+    <div class="content">
+      <div id="banner" class="banner" role="status" hidden></div>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
