@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createCodexBridge } from "../dist/codex.js";
-import { searchSkills } from "../dist/skill-search.js";
+import { searchSkills } from "../../shared/dist/search/skill-search.js";
 
 const make = (source, name, keywords = [], manual = false) => {
   const uri = `skill://skillar/${source}/${name}/SKILL.md`;

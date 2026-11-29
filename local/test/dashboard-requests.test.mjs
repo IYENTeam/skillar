@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { PACKAGE_ROOT } from "./_helpers.mjs";
 import { installDom, descendants } from "./helpers/dashboard-dom.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundle = await build({ stdin: { contents: 'export * from "./dashboard/components/requests"; export {createElement as h} from "react"; export {render} from "./dashboard/react-mount";',
   resolveDir: fileURLToPath(PACKAGE_ROOT), loader: "tsx" }, bundle: true, write: false, format: "esm", platform: "node", jsx: "automatic", jsxImportSource: "react", logLevel: "silent" });
-const ui = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
+const ui = await importBundle(bundle.outputFiles[0].text);
 const newRoot = installDom();
 
 test("session request counts show success and failure together, zero attempts separately from missing data", () => {
