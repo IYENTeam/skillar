@@ -1,0 +1,55 @@
+name: Desktop release
+
+# Builds the unsigned macOS arm64 desktop app from main and publishes the .dmg
+# as a GitHub Release asset with a stable name (skillar.sh links to it).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example desktop-v0.4.0)
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: shared
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run build && bun run build:sidecars darwin-arm64
+        working-directory: local
+      - run: bun install --frozen-lockfile && bun run build:web && bun run build:sidecar darwin-arm64
+        working-directory: desktop
+      - run: bunx tauri build --bundles app,dmg
+        working-directory: desktop
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          dmg=$(ls desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          cp "$dmg" skillar-macos-arm64.dmg
+          hdiutil verify skillar-macos-arm64.dmg
+          shasum -a 256 skillar-macos-arm64.dmg | tee skillar-macos-arm64.dmg.sha256
+          gh release create "$TAG" skillar-macos-arm64.dmg skillar-macos-arm64.dmg.sha256 \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "skillar desktop $TAG (macOS Apple Silicon, unsigned)" \
+            --notes "Unsigned macOS arm64 build of the skillar desktop app from $GITHUB_SHA. First open: Control+click skillar.app, choose Open, then Open again (macOS blocks unsigned apps on a plain double-click)."
