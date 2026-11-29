@@ -52,4 +52,4 @@ jobs:
           gh release create "$TAG" skillar-macos-arm64.dmg skillar-macos-arm64.dmg.sha256 \
             --target "$GITHUB_SHA" --latest=false \
             --title "skillar desktop $TAG (macOS Apple Silicon, unsigned)" \
-            --notes "Unsigned macOS arm64 build of the skillar desktop app from $GITHUB_SHA. First open: Control+click skillar.app, choose Open, then Open again (macOS blocks unsigned apps on a plain double-click)."
+            --notes "Unsigned macOS arm64 build of the skillar desktop app from $GITHUB_SHA. First open: Control+click skillar.app, choose Open, then Open again; on macOS 15+ use System Settings > Privacy & Security > Open Anyway. The app is ad-hoc signed, not notarized."

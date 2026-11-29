@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#B4321C"/><text x="512" y="660" font-family="Helvetica, Arial, sans-serif" font-size="520" font-weight="700" fill="#fff" text-anchor="middle">s</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#B4321C"/><g transform="translate(512 512) scale(10) translate(-32.875 -32)"><path fill="#fff" d="M17 13.75L35.25 32L17 50.25L23.75 57L48.75 32L23.75 7Z"/></g></svg>
