@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 for (const mode of ["development", "production"]) {
   test(`dashboard fixture query uses ${mode === "development" ? "fixtures in development" : "HTTP in production"}`, async t => {
@@ -23,7 +24,7 @@ for (const mode of ["development", "production"]) {
       bundle: true, write: false, platform: "browser", format: "esm",
       define: { "process.env.NODE_ENV": JSON.stringify(mode) }, logLevel: "silent",
     });
-    const { api } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+    const { api } = await importBundle(result.outputFiles[0].text);
     // When the actual API adapter reads health.
     const health = await api.health();
     // Then only development selects synthetic data; production uses HTTP.
