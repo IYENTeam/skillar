@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { PACKAGE_ROOT } from "./_helpers.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 // The dashboard ships as one esbuild bundle; the view modules are bundled the same way here so the
 // exported helpers run in node without a DOM (nothing touches `document` at module load).
@@ -20,7 +21,7 @@ async function loadModule(relative) {
     logLevel: "silent",
   });
   const code = result.outputFiles[0].text;
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  return importBundle(code);
 }
 
 const trace = await loadModule("dashboard/views/trace.tsx");

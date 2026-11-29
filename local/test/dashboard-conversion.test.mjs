@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { PACKAGE_ROOT } from "./_helpers.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 async function loadModule() {
   const result = await build({
@@ -17,7 +18,7 @@ async function loadModule() {
     target: "es2022",
     logLevel: "silent",
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+  return importBundle(result.outputFiles[0].text);
 }
 
 const { searchCandidateCounts, loadDigests } = await loadModule();

@@ -6,6 +6,7 @@ import { descendants, installDom } from "./helpers/dashboard-dom.mjs";
 import { bearer, http, startTestServer } from "./helpers/api.mjs";
 import { seedEvidence } from "./helpers/dashboard-evidence.mjs";
 import { channel, fakeScheduler, fakeTransport, fakeVisibility, modules, ready, replay, reportWire } from "./cloud-events-harness.test.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundled = await build({
   stdin: {
@@ -14,7 +15,7 @@ const bundled = await build({
   },
   bundle: true, write: false, format: "esm", platform: "node", jsx: "automatic", jsxImportSource: "react",
 });
-const ui = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const ui = await importBundle(bundled.outputFiles[0].text);
 const fixtures = JSON.parse(readFileSync(new URL("../dashboard/dev-fixtures.json", import.meta.url), "utf8"));
 const sessionId = "ses_ac514fa3a9";
 

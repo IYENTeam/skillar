@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundled = await build({
   entryPoints: [new URL("../dashboard/cloud.ts", import.meta.url).pathname],
   bundle: true, write: false, format: "esm", platform: "browser", target: "es2022",
 });
-const { createCloudApi } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const { createCloudApi } = await importBundle(bundled.outputFiles[0].text);
 const profile = { deviceId: "fixture-device", sourceDomain: "fixture-source" };
 const jobId = "11223344-1122-4122-8122-112233445566";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
