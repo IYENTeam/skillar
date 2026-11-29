@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { endpoint, gajaeTransport, omoTransport, parseArgs, remotePackage, resolveAgentDir } from "./runtime-install.mjs";
+import { endpoint, gajaeTransport, omoTransport, parseArgs, piTransport, remotePackage, resolveAgentDir } from "./runtime-install.mjs";
 
 export async function login(runtime, argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
@@ -9,7 +9,8 @@ export async function login(runtime, argv = process.argv.slice(2)) {
     return;
   }
   const agentDir = resolveAgentDir(runtime, options);
-  const transport = runtime === "oh-my-openagent" ? omoTransport(agentDir) : gajaeTransport(agentDir);
+  const transportFor = { "oh-my-openagent": omoTransport, "gajae-code": gajaeTransport, pi: piTransport };
+  const transport = transportFor[runtime](agentDir);
   const metadata = transport.args[transport.args.indexOf("--static-oauth-client-metadata") + 1];
   const args = ["--bun", "--package", remotePackage, "mcp-remote-client", endpoint(), "--transport", "http-only", "--static-oauth-client-metadata", metadata];
   if (options.dryRun) console.log(JSON.stringify({ command: ["bunx", ...args], env: transport.env }, null, 2));
