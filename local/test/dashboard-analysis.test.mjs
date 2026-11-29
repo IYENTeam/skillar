@@ -3,11 +3,12 @@ import test from "node:test";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { PACKAGE_ROOT } from "./_helpers.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 async function load(path) {
   const result = await build({ entryPoints: [fileURLToPath(new URL(path, PACKAGE_ROOT))],
     bundle: true, write: false, format: "esm", platform: "browser", jsx: "automatic", jsxImportSource: "react", logLevel: "silent" });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+  return importBundle(result.outputFiles[0].text);
 }
 const [bars, data, state, clock, histogram] = await Promise.all([
   load("dashboard/charts/bars.tsx"), load("dashboard/views/analysis-data.ts"), load("dashboard/state.ts"), load("dashboard/time.ts"), load("dashboard/views/sessions/histogram.tsx"),

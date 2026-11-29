@@ -3,9 +3,9 @@ name: Runtime validation
 on:
   push:
     branches: [main, dev, feat/dev-tools-mvp]
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'desktop/**', '.github/workflows/**']
   pull_request:
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'desktop/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:
@@ -62,4 +62,33 @@ jobs:
         with:
           name: skillar-${{ matrix.target }}
           path: local/dist/sidecars/${{ matrix.target }}/skillar
+          if-no-files-found: error
+
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: shared
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run build && bun run build:sidecars darwin-arm64
+        working-directory: local
+      - run: bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build:web && bun run build:sidecar darwin-arm64
+        working-directory: desktop
+      - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+        working-directory: desktop/src-tauri
+      - run: bunx tauri build --bundles app,dmg
+        working-directory: desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skillar-desktop-darwin-arm64
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error

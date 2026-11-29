@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundled = await build({
   entryPoints: [new URL("../dashboard/cloud.ts", import.meta.url).pathname],
   bundle: true, write: false, format: "esm", platform: "browser", target: "es2022",
 });
-const { createCloudApi } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const { createCloudApi } = await importBundle(bundled.outputFiles[0].text);
 const profile = { deviceId: "fixture-device", sourceDomain: "fixture-source" };
 
 test("health uses the real snapshot GET route and eval writes use a cloud receipt", async () => {

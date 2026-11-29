@@ -14,7 +14,7 @@ import { NegotiatingTransport, ResponseCache, protocolFetch } from "./protocol.j
 import { CallToolResultSchema, ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parse } from "yaml";
 import { z } from "zod";
-import { excerpt, searchSkills, type SearchDocument } from "./skill-search.js";
+import { excerpt, searchSkills, type SearchDocument } from "../../shared/dist/search/skill-search.js";
 
 const entrySchema = z.object({
   uri: z.string(),

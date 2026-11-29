@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { bearer, http, startTestServer } from "./helpers/api.mjs";
 import { descendants, installDom } from "./helpers/dashboard-dom.mjs";
 import { seedEvidence } from "./helpers/dashboard-evidence.mjs";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 // Mutate the actual bundled component code, not fixture values or expected assertions.
 export const mutations = {
@@ -56,7 +57,7 @@ const bundled = await build({
   }] : [],
 });
 // Load before installing the DOM: view-local styles are a browser concern.
-const ui = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const ui = await importBundle(bundled.outputFiles[0].text);
 const newRoot = installDom();
 let server, fixture, report;
 const reports = {};

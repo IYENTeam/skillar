@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
+import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundled = await build({
   entryPoints: [new URL("../dashboard/session-index-merge.ts", import.meta.url).pathname],
   bundle: true, write: false, format: "esm", platform: "browser", target: "es2022",
 });
-const { createMergedSessionIndex, compareMerged } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`);
+const { createMergedSessionIndex, compareMerged } = await importBundle(bundled.outputFiles[0].text);
 
 // 워커와 같은 의미의 가짜 출처: (lastEventMs DESC, sessionId ASC) 정렬, keyset cursor는 "그 항목 다음부터".
 function fake(rows, { rowsRead = 3, fail = false } = {}) {
