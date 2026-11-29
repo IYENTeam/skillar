@@ -5,35 +5,12 @@ import { test } from "node:test";
 import { parse } from "yaml";
 import { verify } from "../../scripts/verify.mjs";
 
-const bun = process.execPath;
 const expectedChecks = [
-  ["shared", "bun", ["install", "--frozen-lockfile"]],
-  ["shared", "bun", ["run", "build"]],
-  ["shared", "bun", ["run", "test"]],
-  ["server", "bun", ["install", "--frozen-lockfile"]],
-  ["worker", "npm", ["ci"]],
-  ["local", "bun", ["install", "--frozen-lockfile"]],
-  ["site", "npm", ["ci"]],
-  [".", bun, ["scripts/build-theme.mjs"]],
-  ["server", "bun", ["run", "build"]],
-  ["server", "bun", ["run", "test"]],
-  [".", bun, ["server/bench/search.mjs", "--check"]],
-  ["server", "bun", ["run", "build:codex-plugin"]],
-  ["worker", "npm", ["run", "typecheck"]],
-  ["worker", "npm", ["test"]],
-  ["site", "npm", ["test"]],
-  ["site", "npm", ["run", "build"]],
-  [".", bun, ["scripts/check-team-plugin.mjs"]],
-  ["local", "bun", ["run", "build"]],
-  ["local", "bun", ["run", "typecheck"]],
-  ["local", "bun", ["run", "test"]],
-  [".", bun, ["local/bench/search.mjs", "--check"]],
-  ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.team.jsonc", "--dry-run"]],
-  ["worker", "npx", ["--no-install", "wrangler", "versions", "upload", "--dry-run"]],
-  ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.oauth.jsonc", "--dry-run"]],
-  ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.activity.jsonc", "--dry-run"]],
-  ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.mcp-auth.jsonc", "--dry-run"]],
-  ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.mcp.jsonc", "--dry-run"]],
+  ["shared", "bun", ["run", "ci"]],
+  ["server", "bun", ["run", "ci"]],
+  ["worker", "npm", ["run", "ci"]],
+  ["local", "bun", ["run", "ci"]],
+  ["site", "npm", ["run", "ci"]],
 ];
 
 test("shared verifier runs the CI checks from its supplied root", () => {
@@ -60,7 +37,7 @@ test("shared verifier stops at the first failed check", () => {
       calls += 1;
       return { status: calls === 2 ? 9 : 0 };
     },
-  }), /bun run build failed \(9\)/);
+  }), /bun run ci failed \(9\)/);
   assert.equal(calls, 2);
 });
 
@@ -74,17 +51,30 @@ test("shared verifier preserves a process-start error and stops immediately", ()
   assert.equal(calls, 1);
 });
 
-test("runtime workflow invokes the shared verifier for main and dev source changes", () => {
+test("runtime workflow runs one ci job per runtime package", () => {
   const workflow = parse(readFileSync(new URL("../../.github/workflows/runtime.yml", import.meta.url), "utf8"));
   assert.deepEqual(workflow.on.push.branches, ["main", "dev", "feat/dev-tools-mvp"]);
-  for (const trigger of [workflow.on.push, workflow.on.pull_request]) assert.ok(trigger.paths.includes("scripts/**"));
+  for (const trigger of [workflow.on.push, workflow.on.pull_request]) {
+    assert.ok(trigger.paths.includes("scripts/**"));
+    assert.ok(!trigger.paths.includes("desktop/**"));
+  }
   assert.equal(workflow.permissions.contents, "read");
-  const [checkout, setupNode, setupBun, verifyStep] = workflow.jobs.runtime.steps;
-  assert.equal(checkout.uses, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
-  assert.equal(setupNode.uses, "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020");
-  assert.equal(setupNode.with.cache, "npm");
-  assert.equal(setupNode.with["cache-dependency-path"], "worker/package-lock.json\nsite/package-lock.json\n");
-  assert.equal(setupBun.uses, "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6");
-  assert.equal(verifyStep.run, "bun scripts/verify.mjs");
-  assert.equal(workflow.jobs.runtime.steps.length, 4);
+  assert.ok(!("runtime" in workflow.jobs));
+  const ci = { shared: "bun run ci", server: "bun run ci", worker: "npm run ci", local: "bun run ci", site: "npm run ci" };
+  for (const [name, run] of Object.entries(ci)) {
+    const [checkout, setup, step] = workflow.jobs[name].steps;
+    assert.equal(checkout.uses, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
+    assert.equal(setup.uses, "./.github/actions/setup");
+    assert.equal(step.run, run);
+    assert.equal(step["working-directory"], name);
+    assert.equal(workflow.jobs[name].steps.length, 3);
+  }
+  assert.equal(workflow.jobs.worker.steps[1].with["cache-dependency-path"], "worker/package-lock.json");
+  assert.equal(workflow.jobs.site.steps[1].with["cache-dependency-path"], "site/package-lock.json");
+});
+
+test("desktop validation runs in its own workflow limited to desktop-relevant paths", () => {
+  const workflow = parse(readFileSync(new URL("../../.github/workflows/desktop.yml", import.meta.url), "utf8"));
+  for (const trigger of [workflow.on.push, workflow.on.pull_request]) assert.ok(trigger.paths.includes("desktop/**"));
+  assert.equal(workflow.jobs.desktop["runs-on"], "macos-latest");
 });

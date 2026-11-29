@@ -7,7 +7,8 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "ci": "(cd ../shared && bun install --frozen-lockfile && bun run build) && (cd ../server && bun install --frozen-lockfile && bun run build) && (cd ../site && npm ci) && npm ci && npm run typecheck && npm test && npx --no-install wrangler deploy --config wrangler.team.jsonc --dry-run && npx --no-install wrangler versions upload --dry-run && npx --no-install wrangler deploy --config wrangler.oauth.jsonc --dry-run && npx --no-install wrangler deploy --config wrangler.activity.jsonc --dry-run && npx --no-install wrangler deploy --config wrangler.mcp-auth.jsonc --dry-run && npx --no-install wrangler deploy --config wrangler.mcp.jsonc --dry-run && bun ../scripts/check-team-plugin.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260903.1",

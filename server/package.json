@@ -15,7 +15,8 @@
     "build:codex-plugin": "bun build-codex-plugin.mjs",
     "typecheck": "bun --bun tsc -p tsconfig.json --noEmit",
     "start": "bun dist/index.js",
-    "test": "bun test --timeout 30000 ./test"
+    "test": "bun test --timeout 30000 ./test",
+    "ci": "(cd ../shared && bun install --frozen-lockfile && bun run build) && bun install --frozen-lockfile && bun run build && bun run test && bun bench/search.mjs --check && bun run build:codex-plugin"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",

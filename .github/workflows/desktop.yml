@@ -1,0 +1,48 @@
+name: Desktop
+
+# macOS desktop validation. Split out of runtime.yml so the expensive macOS
+# runner only spins up when the desktop app or its bundled sidecar inputs
+# (local/, shared/, scripts/) change.
+on:
+  push:
+    branches: [main, dev, feat/dev-tools-mvp]
+    paths:
+      - 'desktop/**'
+      - 'local/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'local/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - '.github/workflows/desktop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          shared: "true"
+          theme: "true"
+      - run: bun run build && bun run build:sidecars darwin-arm64
+        working-directory: local
+      - run: bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build:web && bun run build:sidecar darwin-arm64
+        working-directory: desktop
+      - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+        working-directory: desktop/src-tauri
+      - run: bunx tauri build --bundles app,dmg
+        working-directory: desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skillar-desktop-darwin-arm64
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error

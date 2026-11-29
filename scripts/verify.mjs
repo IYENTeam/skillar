@@ -2,35 +2,17 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Each runtime package owns its full CI sequence in the `ci` script of its
+// package.json; runtime.yml runs one job per package with exactly that script.
+// This runner invokes the same scripts in dependency order so a local run
+// matches CI.
 export function verify({ root = fileURLToPath(new URL("../", import.meta.url)), run = spawnSync } = {}) {
   const checks = [
-    ["shared", "bun", ["install", "--frozen-lockfile"]],
-    ["shared", "bun", ["run", "build"]],
-    ["shared", "bun", ["run", "test"]],
-    ["server", "bun", ["install", "--frozen-lockfile"]],
-    ["worker", "npm", ["ci"]],
-    ["local", "bun", ["install", "--frozen-lockfile"]],
-    ["site", "npm", ["ci"]],
-    [".", process.execPath, ["scripts/build-theme.mjs"]],
-    ["server", "bun", ["run", "build"]],
-    ["server", "bun", ["run", "test"]],
-    [".", process.execPath, ["server/bench/search.mjs", "--check"]],
-    ["server", "bun", ["run", "build:codex-plugin"]],
-    ["worker", "npm", ["run", "typecheck"]],
-    ["worker", "npm", ["test"]],
-    ["site", "npm", ["test"]],
-    ["site", "npm", ["run", "build"]],
-    [".", process.execPath, ["scripts/check-team-plugin.mjs"]],
-    ["local", "bun", ["run", "build"]],
-    ["local", "bun", ["run", "typecheck"]],
-    ["local", "bun", ["run", "test"]],
-    [".", process.execPath, ["local/bench/search.mjs", "--check"]],
-    ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.team.jsonc", "--dry-run"]],
-    ["worker", "npx", ["--no-install", "wrangler", "versions", "upload", "--dry-run"]],
-    ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.oauth.jsonc", "--dry-run"]],
-    ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.activity.jsonc", "--dry-run"]],
-    ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.mcp-auth.jsonc", "--dry-run"]],
-    ["worker", "npx", ["--no-install", "wrangler", "deploy", "--config", "wrangler.mcp.jsonc", "--dry-run"]],
+    ["shared", "bun", ["run", "ci"]],
+    ["server", "bun", ["run", "ci"]],
+    ["worker", "npm", ["run", "ci"]],
+    ["local", "bun", ["run", "ci"]],
+    ["site", "npm", ["run", "ci"]],
   ];
   for (const [directory, command, args] of checks) {
     console.log(`Running ${command} ${args.join(" ")} (${directory})`);
