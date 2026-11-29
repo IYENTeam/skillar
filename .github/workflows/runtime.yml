@@ -11,9 +11,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with: { bun-version: "1.4.5" }
       - run: sudo apt-get install -y -qq bpftrace >/dev/null
-      - name: trace SIGTERM senders
+      - name: trace SIGTERM senders + memory
         run: |
-          sudo bpftrace -e 'tracepoint:signal:signal_generate /args->sig == 15/ { printf("SIGTERM sender pid=%d comm=%s -> target pid=%d comm=%s\n", pid, comm, args->pid, args->comm); printf("%s\n", ustack(8)); }' > /tmp/sig.log 2>&1 &
+          sudo systemd-run --unit sigtrace bpftrace -e 'tracepoint:signal:signal_generate /args->sig == 15 || args->sig == 9/ { printf("%s sig=%d sender pid=%d comm=%s -> target pid=%d comm=%s\n", strftime("%H:%M:%S", nsecs), args->sig, pid, comm, args->pid, args->comm); }' 
+          sudo systemd-run --unit memlog bash -c 'while true; do echo "$(date +%T) $(free -m | awk "/Mem/{print \"used=\"\$3\" avail=\"\$7}") swap=$(free -m | awk "/Swap/{print \$3}")"; sleep 3; done'
+          systemctl is-active systemd-oomd earlyoom || true
           sleep 3
       - run: bun install --frozen-lockfile && bun run build
         working-directory: shared
@@ -26,5 +28,9 @@ jobs:
         working-directory: local
       - if: always()
         run: |
-          cat /tmp/sig.log
+          sudo journalctl -u sigtrace --no-pager -o cat | head -60
+          sudo journalctl -u memlog --no-pager -o cat | tail -40
+          sudo journalctl -u systemd-oomd --no-pager | tail -20
+          sudo dmesg | grep -iE "oom|killed process" | tail -20
+          nproc; free -m
           ps -eo pid,ppid,etime,args --forest | grep -iE "bun|skillar|node" | grep -v grep | head
