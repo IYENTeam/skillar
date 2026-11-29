@@ -7,7 +7,7 @@ import { Spinner, Toast, type ToastVariant } from "./controls/feedback";
 import { CodeBlock, MarkdownViewer, DiffViewer } from "./viewers";
 import "./controls/controls.css";
 import "./gallery.css";
-import { lineDiff } from "../../../site/src/skills/diff";
+import { lineDiff } from "./viewers/line-diff";
 
 const options = [{ value: "alpha", label: "Alpha" }, { value: "disabled", label: "Disabled", disabled: true },
   { value: "beta", label: "Beta" }, { value: "gamma", label: "Gamma" }] as const;
