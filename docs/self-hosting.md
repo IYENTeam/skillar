@@ -21,6 +21,11 @@ additional bindings, see [private account MCP](private-mcp.md).
    resources in your own Cloudflare account. Keep bindings such as `ACCOUNTS`,
    `ACTIVITY`, `ACTIVITY_RAW`, `SKILLS_BUCKET`, `OAUTH_KV`, `REPORT_FLOW` and
    `ACTIVITY_SERVICE` unchanged; set their resource targets for your installation.
+   For hosted MCP public search, point `PUBLIC_SKILLS_BUCKET` on both the
+   Activity and MCP resource Workers at the same published public release
+   bucket. Roll out the resource Worker first so it can read the new result
+   URIs before the Activity Worker starts returning them. Omit both bindings
+   for private-only installations.
 3. Set `PUBLIC_ORIGIN` to your exact HTTPS site origin. Set the optional
    `PUBLIC_ORIGIN_ALIAS` only if an additional host should authenticate. Set the
    same origins in the activity Worker config. Neither accepts wildcard hosts.

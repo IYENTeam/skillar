@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import { createPrivateSkillPackage } from "../../shared/dist/private-skill-package.js";
 import { browser, origin } from "./helpers/private-mcp-auth.mjs";
@@ -358,4 +359,45 @@ test("search provider routes query and candidate metadata only to the authentica
   assert.deepEqual(empty.candidates, []);
   assert.equal(empty.total, 0);
   assert.equal(calls.length, 3);
+});
+
+test("hosted search sends public and account-private candidates together and reads the original", async t => {
+  const requests = [];
+  const f = await fixture(t, { accounts: ["a", "b"], publicCatalog: true, outboundService: async req => {
+    const { messages } = await req.json();
+    const data = JSON.parse(messages[1].content);
+    requests.push(data.candidates.map(candidate => candidate.name).sort());
+    return Response.json({ choices: [{ message: { content: JSON.stringify(data.candidates.map(c => c.id)) } }] });
+  } });
+  const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
+  const commit = "c".repeat(40), release = "public-fixture";
+  const original = "---\nname: published-original\ndescription: Shared quartz guide\n---\nOriginal content\n";
+  const digest = value => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+  const path = "published-original/SKILL.md", uri = `skill://skillar/public/${path}`;
+  const file = { path, uri, digest: digest(original), size: Buffer.byteLength(original) };
+  const inventory = JSON.stringify({ schema_version: 1, commit, release, aliases: {}, files: [file], skills: [{
+    uri, frontmatter: { name: "published-original", description: "Shared quartz guide" }, resources: [file],
+  }] });
+  await bucket.put(`releases/${commit}/${path}`, original);
+  await bucket.put(`releases/${commit}/inventory.json`, inventory);
+  await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
+    sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
+  for (const account of ["a", "b"]) {
+    const value = await packet(`---\nname: private-${account}\ndescription: Private quartz ${account}\n---\nBody\n`);
+    assert.equal((await f.publish(value, null, browser(account))).status, 200);
+  }
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv, browser("a"))).status, 200);
+  const issued = await f.manage("POST", { name: "mixed catalog", expiresInDays: 1, recordActivity: false }, browser("a"));
+  assert.equal(issued.status, 201);
+  const reply = completed(await f.mcp(issued.body.token, "tools/call", {
+    name: "search_skills", arguments: { query: "quartz" },
+  }));
+  assert.equal(reply.isError, undefined, JSON.stringify(reply));
+  assert.deepEqual(requests, [["private-a", "published-original"]]);
+  assert.equal(reply.structuredContent.total, 2);
+  assert.deepEqual(reply.structuredContent.candidates.map(c => c.name).sort(), ["private-a", "published-original"]);
+  const publicUri = reply.structuredContent.candidates.find(c => c.name === "published-original").uri;
+  assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
+  const read = completed(await f.mcp(issued.body.token, "resources/read", { uri: publicUri }));
+  assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
 });

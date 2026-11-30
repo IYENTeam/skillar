@@ -8,6 +8,7 @@
   "preview_urls": false,
   "routes": [],
   "vars": { "PUBLIC_ORIGIN": "https://skillar.sh", "MCP_ENABLED": "false" },
+  "r2_buckets": [{ "binding": "PUBLIC_SKILLS_BUCKET", "bucket_name": "example-skills-bucket" }],
   "services": [
     { "binding": "MCP_AUTH", "service": "skillar-mcp-auth" },
     { "binding": "ACTIVITY_SERVICE", "service": "skillar-activity-foundation" }
