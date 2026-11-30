@@ -9,9 +9,10 @@ export const loginReturnPathSchema = z.string().max(8192).refine(value => {
   const url = new URL(value, 'https://return.invalid');
   if (url.origin !== 'https://return.invalid') return false;
   if (url.pathname === '/oauth/authorize') return url.search !== '' && url.hash === '';
-  if (url.pathname === '/connections/' || url.pathname === '/dashboard/') {
-    return url.search === '' && url.hash === '';
+  if (url.pathname === '/dashboard/') {
+    return url.search === '' && (url.hash === '' || url.hash === '#search-provider');
   }
+  if (url.pathname === '/connections/') return url.search === '' && url.hash === '';
   if (url.pathname === '/sessions/') {
     return url.search === '' && (url.hash === '' || url.hash.startsWith('#/'));
   }
