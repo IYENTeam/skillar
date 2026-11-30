@@ -61,7 +61,8 @@ async function fixture(t, overrides = {}) {
       if (path === "/git/trees/tree") return Response.json({ tree: [], truncated: false });
       if (path === "/git/trees") return Response.json({ sha: "new-tree" });
       if (path === "/git/commits") return Response.json({ sha: "d".repeat(40) });
-      if (path === "/git/refs/heads/main") return Response.json({ object: { sha: "d".repeat(40) } });
+      if (path === "/git/refs") return Response.json({});
+      if (path === "/pulls") return Response.json({ number: 17 });
       if (path.startsWith("/compare/")) return Response.json({ status: "diverged" });
       if (path === "/actions/workflows/publish.yml/runs") return Response.json({ workflow_runs: [{ status: "in_progress", html_url: "https://github.com/example-org/iyen-skills/actions/runs/1" }] });
     }
@@ -272,9 +273,10 @@ test("approved write consent persists through refresh without a server allowlist
   const names = (await (await f.rpc(token.access_token, "tools/list")).json()).result.tools.map(t => t.name);
   assert.ok(names.includes("create_skill"));
   const written = await f.tool(token.access_token, "create_skill", { name: "new-skill", markdown: "---\nname: new-skill\ndescription: A team workflow\n---\nHello\n" });
-  assert.equal(written.status, "accepted");
-  assert.equal(f.state.writes.length, 3);
-  assert.equal(f.state.writes.at(-1).body.force, false);
+  assert.equal(written.status, "pending_review");
+  assert.equal(f.state.writes.length, 4);
+  assert.equal(f.state.writes.at(-1).body.base, "main");
+  assert.equal(written.pull_request, 17);
   const pending = await f.tool(token.access_token, "get_skill_write_status", { commit: written.commit });
   assert.equal(pending.status, "pending");
   assert.equal(pending.workflow_status, "in_progress");
@@ -285,7 +287,7 @@ test("approved write consent persists through refresh without a server allowlist
   const denial = (await denied.json()).result;
   assert.equal(denial.isError, true);
   assert.match(denial.content[0].text, /GitHub did not allow/);
-  assert.equal(f.state.writes.length, 3, "Saved consent cannot bypass GitHub token permissions");
+  assert.equal(f.state.writes.length, 4, "Saved consent cannot bypass GitHub token permissions");
 });
 
 test("expiring GitHub App user token is refreshed and the replacement is used for repository requests", async t => {

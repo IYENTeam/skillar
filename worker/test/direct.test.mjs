@@ -1,3 +1,4 @@
+import { approvalKey, ownerBaseline, signInventory, sealInventory } from "./helpers/release-approval.mjs";
 import { useTestSearchProvider, fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import { before as beforeProvider, after as afterProvider } from "node:test";
 import assert from "node:assert/strict";
@@ -31,7 +32,7 @@ async function fixture(t, bearer = token, writes = false, outbound, native = fal
   const runtime = new Miniflare({ telemetry: { enabled: false }, logRequests: false, workers: [{ config: {
     type: "worker", name: "direct-test", compatibilityDate: "2026-09-03",
     manifest: { mainModule: "index.js", modules },
-    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value]).concat(Object.entries(fixtureSearchEnv).map(([key, value]) => [key, { type: "text", value }]))), exports: {},
+    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value]).concat([["SKILLAR_APPROVAL_KEY", { type: "text", value: approvalKey }]], Object.entries(fixtureSearchEnv).map(([key, value]) => [key, { type: "text", value }]))), exports: {},
   }, dev: { outboundService: { type: "fetcher", handler: request => new URL(request.url).origin === new URL(fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL).origin
     ? fixtureSearchResponse(request) : outbound ? outbound(request) : Response.error() } } }] });
   t.after(() => runtime.dispose());
@@ -48,7 +49,7 @@ async function fixture(t, bearer = token, writes = false, outbound, native = fal
   return { runtime, bucket, endpoint, rpc, publish };
 }
 
-async function release(bucket, letter, complete = true, legacy = false) {
+async function release(bucket, letter, complete = true, legacy = false, signed = true) {
   const uri = legacy ? "skill://gisul/gisul/flow/SKILL.md" : "skill://skillar/iyen/flow/SKILL.md";
   const root = uri.slice(0, -8);
   const commit = letter.repeat(40);
@@ -66,6 +67,7 @@ async function release(bucket, letter, complete = true, legacy = false) {
   files.push({ path: "release.json", digest: hash(metadata), size: Buffer.byteLength(metadata) });
   await bucket.put(`releases/${commit}/release.json`, metadata);
   const inventory = { schema_version: 1, commit, release: version, skills: [{ uri, frontmatter: { name: "flow", description: "R2 workflow" }, resources }], files, aliases: { "skill://skillar/codex/flow/SKILL.md": uri } };
+  if (signed) signInventory(inventory, () => JSON.parse(metadata).skills[0].manifest_digest);
   const inventoryBody = JSON.stringify(inventory);
   const identity = { commit, release: version, inventory_digest: hash(inventoryBody) };
   await bucket.put(`releases/${commit}/inventory.json`, inventoryBody);
@@ -310,6 +312,7 @@ test("publication rejects misleading frontmatter even when all file digests matc
   const { bucket, publish } = await fixture(t);
   const a = await release(bucket, "a", false);
   a.inventory.skills[0].frontmatter.description = "Metadata absent from the actual SKILL.md";
+  sealInventory(a.inventory);
   const bytes = JSON.stringify(a.inventory);
   await bucket.put(`releases/${a.identity.commit}/inventory.json`, bytes);
   const result = await publish("/admin/promote", { ...a.identity, inventory_digest: hash(bytes), expected_etag: null, sequence: 1 });
@@ -403,7 +406,7 @@ test("HTTP write discovery and calls require a distinct writer credential", asyn
 
 
 test("actual Worker runtime completes GitHub create and update without unsupported fetch options or redirects", async t => {
-  let head = "a".repeat(40), saved, pending;
+  let head = "a".repeat(40), saved, pending, proposed;
   const requests = [], changes = [];
   const markdown = "---\nname: demo\ndescription: Demo\n---\nRead [guide](references/guide.md).\n";
   const outbound = async request => {
@@ -418,17 +421,24 @@ test("actual Worker runtime completes GitHub create and update without unsupport
     if(path === "/git/blobs/body") return Response.json({encoding:"base64",content:Buffer.from(saved).toString("base64")});
     if(path === "/git/trees") { changes.push(body.tree); pending=body.tree.find(f=>f.path.endsWith("SKILL.md")).content; return Response.json({sha:"new-tree"}); }
     if(path === "/git/commits") return Response.json({sha:(saved ? "c" : "b").repeat(40)});
-    if(path === "/git/refs/heads/main") { assert.equal(body.force,false); head=body.sha; saved=pending; return Response.json({object:{sha:head}}); }
+    if(path === "/git/refs") { assert.match(body.ref, /^refs\/heads\/skillar\/skills\/demo\//); proposed=body; return Response.json({}); }
+    if(path === "/pulls") { assert.equal(body.base,"main"); assert.equal(`refs/heads/${body.head}`,proposed.ref); return Response.json({number:changes.length}); }
     throw new Error(`Unexpected Git path: ${path}`);
   };
   const {rpc,bucket}=await fixture(t,token,true,outbound);
   const writer={authorization:"Bearer fixture-write-token"};
   const created=await rpc("tools/call",{name:"create_skill",arguments:{name:"demo",markdown,files:{"references/guide.md":"Guide"}}},writer);
   assert.equal(created.body.result.isError,false,JSON.stringify(created.body));
-  assert.equal(JSON.parse(created.body.result.content[0].text).status,"accepted");
+  assert.equal(JSON.parse(created.body.result.content[0].text).status,"pending_review");
+  assert.equal(saved,undefined);
+  assert.equal(head,"a".repeat(40));
+  // Simulate an external merge before proposing an update.
+  head=proposed.sha; saved=pending;
   const updated=await rpc("tools/call",{name:"update_skill",arguments:{uri:"skill://skillar/iyen/demo/SKILL.md",markdown:markdown+"Updated",expected_digest:hash(markdown)}},writer);
   assert.equal(updated.body.result.isError,false,JSON.stringify(updated.body));
-  assert.equal(saved,markdown+"Updated"); assert.equal(changes[0].length,2); assert.equal(changes[1].length,1);
+  assert.equal(JSON.parse(updated.body.result.content[0].text).status,"pending_review");
+  assert.equal(saved,markdown); assert.equal(head,"b".repeat(40));
+  assert.equal(pending,markdown+"Updated"); assert.equal(changes[0].length,2); assert.equal(changes[1].length,1);
   assert.equal((await bucket.list()).objects.length,0,"MCP writes cannot bypass publication by modifying R2");
   let redirects=0;
   const rejected=await fixture(t,token,true,async()=>{redirects++; return new Response(null,{status:302,headers:{location:"https://other.example"}});});
@@ -449,4 +459,41 @@ test("legacy deployed bindings, immutable inventories and commit pins survive an
   const read = await f.rpc("resources/read", { uri: "skill://gisul/gisul/flow/SKILL.md", _meta: { "io.gisul/commit": a.identity.commit } });
   assert.equal(read.status, 200);
   assert.match(read.body.result.contents[0].text, /Release a/);
+});
+
+
+test("unsigned retained releases remain readable but cannot be rolled back, and a signed older digest cannot approve new content", async t => {
+  const { bucket, rpc, publish } = await fixture(t, token, false, undefined, true);
+  const a = await release(bucket, "a", true, false, false);
+  await activate(bucket, a.identity, 1);
+  const loaded = await rpc("tools/call", { name: "load_skill", arguments: { uri } });
+  assert.equal(JSON.parse(loaded.body.result.content[0].text).approval.label, "미확인");
+  const current = (await publish("/admin/current", undefined, "GET")).body;
+  assert.equal((await publish("/admin/rollback", {...a.identity, expected_etag: current.etag, sequence: 2})).status, 409);
+  const b = await release(bucket, "b", false);
+  b.inventory.skills[0].approval.digest = hash("older version");
+  sealInventory(b.inventory);
+  const bytes = JSON.stringify(b.inventory);
+  await bucket.put(`releases/${b.identity.commit}/inventory.json`, bytes);
+  assert.equal((await publish("/admin/promote", {...b.identity, inventory_digest: hash(bytes), expected_etag: current.etag, sequence: 2})).status, 409);
+  assert.deepEqual((await publish("/admin/current", undefined, "GET")).body, current);
+});
+
+test("an owner-baseline approval promotes its exact content, and changed content under that approval is refused", async t => {
+  const { bucket, publish } = await fixture(t);
+  const a = await release(bucket, "a", false);
+  const digest = a.inventory.skills[0].approval.digest;
+  a.inventory.skills[0].approval = ownerBaseline(a.inventory.skills[0], digest);
+  sealInventory(a.inventory);
+  const bytes = JSON.stringify(a.inventory);
+  await bucket.put(`releases/${a.identity.commit}/inventory.json`, bytes);
+  assert.equal((await publish("/admin/promote", { ...a.identity, inventory_digest: hash(bytes), expected_etag: null, sequence: 1 })).status, 200);
+  const current = (await publish("/admin/current", undefined, "GET")).body;
+  const b = await release(bucket, "b", false);
+  b.inventory.skills[0].approval = { ...ownerBaseline(b.inventory.skills[0], b.inventory.skills[0].approval.digest), content_digest: `sha256:${"0".repeat(64)}` };
+  sealInventory(b.inventory);
+  const changed = JSON.stringify(b.inventory);
+  await bucket.put(`releases/${b.identity.commit}/inventory.json`, changed);
+  assert.equal((await publish("/admin/promote", { ...b.identity, inventory_digest: hash(changed), expected_etag: current.etag, sequence: 2 })).status, 409);
+  assert.deepEqual((await publish("/admin/current", undefined, "GET")).body, current);
 });

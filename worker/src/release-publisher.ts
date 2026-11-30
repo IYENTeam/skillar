@@ -1,3 +1,4 @@
+import { requireReleaseApproval } from "./release-approval.ts";
 import { parse } from "yaml";
 import { BodyTooLargeError, jsonResponse, readBody, validBearer } from "./http.ts";
 import { assertCommit, putImmutableObject, readCurrent, readVerifiedObject, releaseKey, ReleaseError, sha256, switchCurrent, verifyInventory } from "./r2-objects.ts";
@@ -5,7 +6,7 @@ import type { CurrentRelease, ReleaseIdentity } from "./r2-objects.ts";
 import { manifestDigest, parseInventory, readInventory, readSnapshot } from "./release-reader.ts";
 
 export type PublishRequest = ReleaseIdentity & { expected_etag: string | null; sequence: number };
-export type PublisherEnv = { SKILLS_BUCKET: R2Bucket; SKILLAR_PUBLISH_TOKEN?: string; GISUL_PUBLISH_TOKEN?: string };
+export type PublisherEnv = { SKILLS_BUCKET: R2Bucket; SKILLAR_PUBLISH_TOKEN?: string; GISUL_PUBLISH_TOKEN?: string; SKILLAR_APPROVAL_KEY?: string };
 
 function equalMetadata(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -15,11 +16,12 @@ function equalMetadata(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && equalMetadata(left[key], right[key]));
 }
 
-export async function publishRelease(bucket: R2Bucket, input: PublishRequest, operation: "promote" | "rollback" | "verify"): Promise<CurrentRelease | ReleaseIdentity> {
+export async function publishRelease(bucket: R2Bucket, input: PublishRequest, operation: "promote" | "rollback" | "verify", approvalKey: string | undefined): Promise<CurrentRelease | ReleaseIdentity> {
   const identity: ReleaseIdentity = { commit: input.commit, release: input.release, inventory_digest: input.inventory_digest };
   // Rollback cannot turn an unverified upload into a completed release.
   const snapshot = operation === "rollback" ? await readSnapshot(bucket, identity.commit) : await readInventory(bucket, identity);
   if (snapshot.identity.release !== identity.release || snapshot.identity.inventory_digest !== identity.inventory_digest) throw new ReleaseError("Rollback identity differs from the retained release");
+  await requireReleaseApproval(snapshot.inventory, approvalKey);
   const releaseFile = snapshot.inventory.files.find(file => file.path === "release.json");
   if (!releaseFile) throw new ReleaseError("The validated builder release.json is required");
   const record = JSON.parse(new TextDecoder().decode(await readVerifiedObject(bucket, releaseKey(identity.commit, releaseFile.path), releaseFile))) as { commit: string; release: string; skills: Array<{ uri: string; manifest_digest: string }> };
@@ -90,7 +92,7 @@ export async function publisherFetch(request: Request, env: PublisherEnv): Promi
       assertCommit(body?.commit);
       if (typeof body.release !== "string" || !body.release || typeof body.inventory_digest !== "string" || !/^sha256:[a-f0-9]{64}$/.test(body.inventory_digest) || (body.expected_etag !== null && typeof body.expected_etag !== "string") || !Number.isSafeInteger(body.sequence) || body.sequence < 1) throw new ReleaseError("Invalid publication request", 400);
       const operation = url.pathname.endsWith("rollback") ? "rollback" : url.pathname.endsWith("verify") ? "verify" : "promote";
-      const result = await publishRelease(env.SKILLS_BUCKET, body, operation);
+      const result = await publishRelease(env.SKILLS_BUCKET, body, operation, env.SKILLAR_APPROVAL_KEY);
       return jsonResponse(request, result);
     }
     return jsonResponse(request, { error: "Not Found" }, 404);

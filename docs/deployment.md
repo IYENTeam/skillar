@@ -30,7 +30,7 @@ Install the production client over HTTPS:
 bun clients/codex/install.mjs --plugin --http-url https://deployment-8.example.test/mcp --bearer-token-file "$HOME/.config/gisul-worker-dev-tools/mcp-bearer"
 ```
 
-Reader credentials expose search, load and verified file reads. A write credential additionally exposes create_skill, update_skill and get_skill_write_status. Content changes go through `changeroa/iyen-skills` main and its gated `publish-r2.yml` GitHub Actions workflow on Ubuntu. Neither serving nor publishing requires the Mac mini. The Mac mini is only used as an authenticated Wrangler deployment workstation. Its old Node service is retained separately for rollback and is not in the production request path.
+Reader credentials expose search, load and verified file reads. A write credential additionally exposes create_skill, update_skill and get_skill_write_status. Skill writes open PRs in `changeroa/iyen-skills` and require a GitHub credential with Contents and Pull requests write access. The response is `pending_review`; after merge, check the merge commit against the gated `publish-r2.yml` GitHub Actions workflow on Ubuntu. Neither serving nor publishing requires the Mac mini. The Mac mini is only used as an authenticated Wrangler deployment workstation. Its old Node service is retained separately for rollback and is not in the production request path.
 
 ### Release contract
 
@@ -133,7 +133,7 @@ Plugin installation is a separate step; see [the Codex client](../clients/codex/
 
 ## Authenticated HTTP skill writes
 
-Set distinct `SKILLAR_WRITE_TOKEN` and `SKILLAR_GITHUB_TOKEN` Worker secrets. Keep the reader and publication secrets separate. Prefer a repository-scoped GitHub credential for `changeroa/iyen-skills` with Contents write and Actions read. Configure a writing client with a private token file containing the write token; never embed it in URLs or tracked config.
+Set distinct `SKILLAR_WRITE_TOKEN` and `SKILLAR_GITHUB_TOKEN` Worker secrets. Keep the reader and publication secrets separate. Prefer a repository-scoped GitHub credential for `changeroa/iyen-skills` with Contents write, Pull requests write, and Actions read. Configure a writing client with a private token file containing the write token; never embed it in URLs or tracked config.
 
 Writes are limited to `skills/<name>/SKILL.md` and, on creation, supporting text files inside that skill. They cannot change workflows or publication policy. All files are committed together to main using a non-forced reference update. Duplicate creation and stale SHA256 edits fail without overwriting. Existing resources are preserved on update. A lost ref-update response triggers one readback, never an automatic second write.
 

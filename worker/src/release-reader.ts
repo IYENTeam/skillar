@@ -1,10 +1,11 @@
+import type { ReleaseApproval } from "./release-approval.ts";
 import { packUri, validatePack, type PackDefinition } from "./pack-schema.ts";
 import { assertCommit, assertDigest, readCurrent, readVerifiedObject, releaseKey, ReleaseError, sha256 } from "./r2-objects.ts";
 import type { FileDigest, ReleaseIdentity } from "./r2-objects.ts";
 
 export type SkillResource = FileDigest & { uri: string };
 export type SkillRegistration = { created_by: string; created_at: string; updated_by: string; updated_at: string };
-export type SkillEntry = { uri: string; frontmatter: Record<string, unknown> & { name: string; description: string }; resources: SkillResource[]; registration?: SkillRegistration };
+export type SkillEntry = { uri: string; frontmatter: Record<string, unknown> & { name: string; description: string }; resources: SkillResource[]; approval?: ReleaseApproval; registration?: SkillRegistration };
 export type PackEntry = { uri: string; definition: PackDefinition; digest: string; size: number; registration?: SkillRegistration };
 export type ReleaseFile = FileDigest & { path: string; uri?: string };
 export type ReleaseInventory = {
@@ -15,6 +16,7 @@ export type ReleaseInventory = {
   packs?: PackEntry[];
   files: ReleaseFile[];
   aliases: Record<string, string>;
+  approval_signature?: string;
 };
 export type Snapshot = { identity: ReleaseIdentity; inventory: ReleaseInventory; files: Map<string, ReleaseFile> };
 
