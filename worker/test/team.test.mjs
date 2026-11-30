@@ -1,3 +1,4 @@
+import { fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -27,8 +28,9 @@ async function release(bucket, letter, registration, manual = false) {
 
 async function fixture(t, overrides = {}) {
   const state = { member: true, unavailable: false, revoked: false, identity: 42, repositoryForbidden: false, githubToken: "github-user-token", tokenExpiry: 28800, refreshes: 0, writes: [], calls: [] };
-  const env = Object.fromEntries(Object.entries({ SKILLAR_PUBLIC_URL: origin, SKILLAR_GITHUB_ORG: "example-org", GITHUB_CLIENT_ID: "github-client", GITHUB_CLIENT_SECRET: "github-secret", SKILLAR_SKILLS_REPOSITORY: "example-org/iyen-skills", SKILLAR_PUBLISH_WORKFLOW: "publish.yml", SKILLAR_BEARER_TOKEN: "legacy-reader", SKILLAR_PUBLISH_TOKEN: "publisher", SKILLAR_SERVER_VERSION: "team-fixture", ...overrides }).map(([name, value]) => [name, { type: "text", value }]));
+  const env = Object.fromEntries(Object.entries({ SKILLAR_PUBLIC_URL: origin, SKILLAR_GITHUB_ORG: "example-org", GITHUB_CLIENT_ID: "github-client", GITHUB_CLIENT_SECRET: "github-secret", SKILLAR_SKILLS_REPOSITORY: "example-org/iyen-skills", SKILLAR_PUBLISH_WORKFLOW: "publish.yml", SKILLAR_BEARER_TOKEN: "legacy-reader", SKILLAR_PUBLISH_TOKEN: "publisher", SKILLAR_SERVER_VERSION: "team-fixture", ...fixtureSearchEnv, ...overrides }).map(([name, value]) => [name, { type: "text", value }]));
   const runtime = new Miniflare({ telemetry: { enabled: false }, logRequests: false, workers: [{ config: { type: "worker", name: "team", compatibilityDate: "2026-09-03", compatibilityFlags: ["global_fetch_strictly_public"], manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: (await bundle).outputFiles[0].text } } }, env: { ...env, SKILLS_BUCKET: { type: "r2", name: "skills" }, OAUTH_KV: { type: "kv", id: "oauth" } }, exports: {} }, dev: { outboundService: { type: "fetcher", handler: async request => {
+    if (new URL(request.url).origin === new URL(fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL).origin) return fixtureSearchResponse(request);
     const url = new URL(request.url); state.calls.push({ host: url.host, path: url.pathname });
     if (url.href === "https://github.com/login/oauth/access_token") {
       const body = new URLSearchParams(await request.text());

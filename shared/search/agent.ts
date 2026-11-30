@@ -100,10 +100,12 @@ export async function selectPrivateSkills<T extends {
   publicOnly?: boolean;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
+  requireQuery?: boolean;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
-  const result = await selectSkills({ ...options, query, mode,
+  const emptyQuery = options.requireQuery && !query.trim() && hasSearchProvider(options.settings);
+  const result = emptyQuery ? { configured: true, matches: [] } : await selectSkills({ ...options, query, mode,
     candidates: async () => (await options.candidates()).map(({ uri, name, description, invocation, digest }) =>
       ({ uri, name, description, invocation, digest, automatic: invocation === "automatic" })),
   });
@@ -112,7 +114,7 @@ export async function selectPrivateSkills<T extends {
     elapsedMs: Date.now() - start,
     candidates: result.matches.slice(offset, offset + limit).map(({ uri, name, description, invocation, digest }, i) =>
       ({ uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1), matched: [] as string[] })),
-    ...(result.matches.length === 0 ? { abstained: { reason: "no_overlap" as const,
-      hint: result.configured ? "The search agent did not select any skills." : providerSetupHint } } : {}),
+    ...(result.matches.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
+      hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : providerSetupHint } } : {}),
   };
 }

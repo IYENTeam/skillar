@@ -1,8 +1,12 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
 import { modernClient } from "./helpers/mcp.mjs";
 import { bearer, fixtureText, http, jsonHeaders, startTestServer } from "./helpers/api.mjs";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 let s;
 before(async () => { s = await startTestServer(); });

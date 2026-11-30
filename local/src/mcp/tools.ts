@@ -54,7 +54,7 @@ export function createSearchTool(deps: ToolDeps) {
         return { content: [{ type: "text", text: JSON.stringify({ error: failure }) }], isError: true };
       }
       if (!parsed.success) throw parsed.error;
-      const all = await selectPrivateSkills({ settings: providerSettings(process.env), input: parsed.data,
+      const all = await selectPrivateSkills({ settings: providerSettings(process.env), input: parsed.data, requireQuery: true,
         candidates: () => deps.catalog.list(), signal: ctx.signal });
       const page = all.candidates;
       const event = searchEvent(ctx, { ...all, candidates: page }, { total: all.total }, now);

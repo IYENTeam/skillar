@@ -1,6 +1,10 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { headersFor, metadata, modernClient, TOKEN, uriOf, VERSION, wire, withDaemon } from "./helpers/mcp.mjs";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 const request = (params = {}, method = "tools/list") => ({ jsonrpc: "2.0", id: 1, method, params: { _meta: metadata(), ...params } });
 

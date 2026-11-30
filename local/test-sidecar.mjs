@@ -1,3 +1,4 @@
+import { startTestSearchProvider } from "../scripts/test-search-provider.mjs";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ const executable = resolve(process.argv[2] ?? "dist/sidecars/darwin-arm64/skilla
 const home = await mkdtemp(join(tmpdir(), "skillar-sidecar-"));
 const state = join(home, ".skillar");
 const dbPath = join(state, "skillar.db");
-let child;
+let child, provider;
 try {
   const root = join(home, "skills");
   await mkdir(join(root, "sidecar-smoke"), { recursive: true });
@@ -45,7 +46,8 @@ try {
     accountId: "fixture", deviceId: "fixture", generation: 1, token: "A".repeat(43),
     expiresAt: Math.floor(Date.now() / 1000) + 3600,
   }));
-  const env = { HOME: home, SKILLAR_HOME: state, SKILLAR_HERDR: "off", SKILLAR_NO_CLI: "1", PATH: "/usr/bin:/bin" };
+  provider = await startTestSearchProvider();
+  const env = { ...provider.env, HOME: home, SKILLAR_HOME: state, SKILLAR_HERDR: "off", SKILLAR_NO_CLI: "1", PATH: "/usr/bin:/bin" };
   child = Bun.spawn([executable, "serve"], { cwd: home, env, stdout: "inherit", stderr: "inherit" });
   const origin = `http://127.0.0.1:${port}`;
   let health;
@@ -92,5 +94,6 @@ try {
     const force = setTimeout(() => child.kill("SIGKILL"), 3000);
     try { await child.exited; } finally { clearTimeout(force); }
   }
+  await provider?.stop();
   await rm(home, { recursive: true, force: true });
 }

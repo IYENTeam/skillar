@@ -1,3 +1,5 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -5,6 +7,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, metadata, modernClient, startDaemon, uriOf, wire, withDaemon } from "./helpers/mcp.mjs";
 import { writeFixtureSkill } from "./_helpers.mjs";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 test("modern discovery advertises only the Skills extension, resources and search tool", () => withDaemon(async (daemon) => {
   const client = modernClient(daemon.port);
@@ -114,6 +118,17 @@ test("search supports offset pagination, abstention and actionable input validat
   const first = await call(client, "search_skills", { query: "review pull request code changes", limit: 1 });
   const second = await call(client, "search_skills", { query: "review pull request code changes", limit: 1, offset: 1 });
   assert.equal(first.body.candidates.length, 1);
+  assert.deepEqual(Object.keys(first.body).sort(), ["candidates", "note", "total", "trace_id"]);
+  assert.deepEqual(Object.fromEntries(Object.entries(first.body.candidates[0]).map(([key, value]) => [key, typeof value])),
+    { uri: "string", name: "string", description: "string", score: "number", rank: "number", invocation: "string", digest: "string" });
+  const empty = (await call(client, "search_skills", { query: "missing" })).body;
+  assert.deepEqual(Object.keys(empty).sort(), ["abstained", "candidates", "note", "total", "trace_id"]);
+  assert.equal(typeof empty.trace_id, "string");
+  assert.equal(typeof empty.note, "string");
+  assert.equal(typeof empty.abstained.hint, "string");
+  assert.equal(empty.abstained.reason, "no_overlap");
+  assert.deepEqual(empty.candidates, []);
+  assert.equal(empty.total, 0);
   assert.equal(second.body.candidates[0].rank, 2);
   assert.equal(first.body.total, second.body.total);
   assert.equal((await call(client, "search_skills", {})).body.abstained.reason, "empty_query");

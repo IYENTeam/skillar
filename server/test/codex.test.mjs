@@ -1,3 +1,5 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCodexBridge } from "../dist/codex.js";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 test("Codex bridge searches metadata, loads exact identity and pins supporting files", async () => {
   const uri = "skill://skillar/root0/review/SKILL.md";
@@ -37,6 +41,11 @@ test("Codex bridge searches metadata, loads exact identity and pins supporting f
   try {
     const found = data(await call("search_skills", { query: "review" }));
     assert.equal(found.skills.length, 2);
+    assert.deepEqual(Object.keys(found).sort(), ["commit", "limit", "note", "offset", "origin", "release", "skills", "totalMatches"]);
+    assert.deepEqual(Object.fromEntries(Object.entries(found.skills[0]).map(([key, value]) => [key, typeof value])),
+      { uri: "string", name: "string", description: "string" });
+    const empty = data(await call("search_skills", { query: "missing" }));
+    assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
     assert.notEqual(found.skills[0].uri, found.skills[1].uri);
     assert.equal(reads.length, 0, "discovery must not read file bodies");
     assert.equal((await call("read_skill_file", { skill_uri: uri, uri: file })).isError, true);

@@ -1,3 +1,5 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -6,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { makeSandbox } from "./_helpers.mjs";
 import { metadata, TOKEN, uriOf, withDaemon } from "./helpers/mcp.mjs";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 test("stdio forwards explicit cancellation even without a runtime session ID", { timeout: 10000 }, () => withDaemon(async (daemon) => {
   const sandbox = makeSandbox();
