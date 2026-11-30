@@ -207,3 +207,28 @@ test("new search uses existing search admission and read-only DO classification"
   assert.equal((await search(f, {}, who)).status, 429);
   assert.equal((await catalog(f, who)).status, 200);
 });
+
+test("dashboard search follows the account provider through setup and removal", async t => {
+  const f = await backendFixture(t, { searchProvider: true });
+  await f.seed("account-b");
+  const query = { query: "quartz", mode: "discovery", limit: 5 };
+  const run = async (who = browser()) => {
+    const { status, body } = await f.send("/search", "POST", query, who);
+    assert.equal(status, 200);
+    return privateSkillSearchResultSchema.parse(body);
+  };
+  const unconfigured = async who => {
+    const result = await run(who);
+    assert.deepEqual(result.candidates, []);
+    assert.match(result.abstained.hint, /skillar\.sh\/dashboard\/#search-provider/);
+  };
+  assert.equal((await f.publish(await packet())).status, 200);
+  await unconfigured();
+  await configure(f);
+  assert.deepEqual((await f.send("/search-provider")).body, { configured: true });
+  assert.equal((await run()).candidates.length, 1);
+  await unconfigured(browser("account-b"));
+  assert.deepEqual((await f.send("/search-provider", "DELETE")).body, { configured: false });
+  assert.deepEqual((await f.send("/search-provider")).body, { configured: false });
+  await unconfigured();
+});

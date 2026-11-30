@@ -1,3 +1,4 @@
+import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -126,7 +127,8 @@ for (const action of ["head", "pins", "delete"]) test(`${action} rechecks live c
 
 test("a new live generation cannot hydrate old generation search or resource authority", async t => {
   // Given a populated generation and its persisted projection.
-  const f = await fixture(t), value = await packet();
+  const f = await fixture(t, { searchProvider: true }), value = await packet();
+  assert.equal((await f.send("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   await f.publish(value);
   const query = { query: "quartz", mode: "discovery", limit: 5 };
   assert.equal((await f.send("/search", "POST", query)).body.candidates.length, 1);

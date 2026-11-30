@@ -10,6 +10,7 @@ import type { SessionUser } from "../../lib/account.ts";
 import { describeFailure, failureOf, isUnauthorized, readProfiles, readSession } from "./api";
 import type { SessionState } from "./api";
 import { CommandsDisclosure } from "./commands-panel";
+import { SearchProviderSettings } from "./search-provider";
 import { PrivatePacks } from "./packs";
 import { DevicesSection } from "./devices";
 import { SnapshotSection, SourcesSection } from "./sources";
@@ -176,6 +177,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
+      {!allSources && <SearchProviderSettings key={user.email} signal={signal} />}
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
         {hasViewableSources && !allSources && <aside className="dash-sources" aria-label="활동 출처">

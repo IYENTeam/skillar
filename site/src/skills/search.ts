@@ -1,6 +1,7 @@
 import {createElement as h} from "react";
 import type {ReactNode as ComponentChildren, JSX} from "react";
 import { useRef, useState } from "react";
+import { dashboardProviderHint, dashboardProviderPath } from "../../../shared/dist/search/agent.js";
 import { parsePrivateSkillUri } from "../../../shared/dist/private-skills.js";
 import type { PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
 import { classifyFailure, describeFailure, isUnauthorized, searchSkills, technicalDetail } from "./api.ts";
@@ -66,7 +67,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
       const outcome = await searchSkills(query, "discovery", 10, signal);
       setResult(outcome);
       setExpanded(outcome.candidates.length > 0);
-      setMessage(outcome.abstained !== undefined ? {
+      setMessage(outcome.abstained?.hint === dashboardProviderHint ? "검색하려면 검색 프로바이더를 먼저 설정하세요." : outcome.abstained !== undefined ? {
         empty_query: "할 일을 짧은 문장으로 입력하세요.",
         no_overlap: "검색어와 겹치는 스킬을 찾지 못했습니다. 스킬에서 쓰는 말로 바꾸거나 스킬 없이 계속하세요.",
         below_threshold: "충분히 관련 있는 스킬을 찾지 못했습니다. 할 일을 짧게 다시 쓰거나 스킬 없이 계속하세요.",
@@ -140,7 +141,8 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
       h("button", { className: "button secondary", type: "button", onClick: () => {
         setQuery(""); setResult(null); setMessage(""); setActive(-1); input.current?.focus();
       } }, "검색어 지우기"),
-    result?.abstained !== undefined && h("button", { className: "button secondary", type: "button",
+    result?.abstained?.hint === dashboardProviderHint && h("a", { href: dashboardProviderPath }, "검색 프로바이더 설정"),
+    result?.abstained !== undefined && result.abstained.hint !== dashboardProviderHint && h("button", { className: "button secondary", type: "button",
       onClick: () => input.current?.focus() }, "검색어 다시 쓰기"),
     technical !== null && h("details", { className: "technical" }, h("summary", null, "기술 정보"), h("code", null, technical)),
     result !== null && h("p", { className: "search__query" }, "검색한 문장: ", h("q", null, result.query)),
