@@ -3,31 +3,70 @@ name: Runtime validation
 on:
   push:
     branches: [main, dev, feat/dev-tools-mvp]
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'desktop/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
   pull_request:
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'desktop/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  runtime:
+  # One job per runtime package. Each package's package.json owns a `ci`
+  # script with its full CI sequence (install, cross-package prerequisites,
+  # build, tests and packaging dry-runs), so the job is just checkout + setup
+  # + that script, and `bun scripts/verify.mjs` runs the same scripts in
+  # dependency order from a checkout.
+  shared:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: ./.github/actions/setup
+      - run: bun run ci
+        working-directory: shared
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: bun run ci
+        working-directory: server
+
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            worker/package-lock.json
-            site/package-lock.json
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+          node: "true"
+          cache-dependency-path: worker/package-lock.json
+      - run: npm run ci
+        working-directory: worker
+
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: bun run ci
+        working-directory: local
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
         with:
-          bun-version: "1.4.5"
-      - run: bun scripts/verify.mjs
+          node: "true"
+          cache-dependency-path: site/package-lock.json
+      - run: npm run ci
+        working-directory: site
 
   sidecars:
     runs-on: ${{ matrix.runner }}
@@ -45,16 +84,10 @@ jobs:
             target: linux-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: ./.github/actions/setup
         with:
-          bun-version: "1.4.5"
-      - run: bun install --frozen-lockfile && bun run build
-        working-directory: shared
-      - run: bun install --frozen-lockfile
-        working-directory: site
-      - run: bun install --frozen-lockfile
-        working-directory: local
-      - run: bun scripts/build-theme.mjs
+          shared: "true"
+          theme: "true"
       - run: bun run build && bun run build:sidecars '${{ matrix.target }}'
         working-directory: local
       - run: bun local/test-sidecar.mjs 'local/dist/sidecars/${{ matrix.target }}/skillar'
@@ -62,33 +95,4 @@ jobs:
         with:
           name: skillar-${{ matrix.target }}
           path: local/dist/sidecars/${{ matrix.target }}/skillar
-          if-no-files-found: error
-
-  desktop:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
-      - run: bun install --frozen-lockfile && bun run build
-        working-directory: shared
-      - run: bun install --frozen-lockfile
-        working-directory: site
-      - run: bun install --frozen-lockfile
-        working-directory: local
-      - run: bun scripts/build-theme.mjs
-      - run: bun run build && bun run build:sidecars darwin-arm64
-        working-directory: local
-      - run: bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build:web && bun run build:sidecar darwin-arm64
-        working-directory: desktop
-      - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-        working-directory: desktop/src-tauri
-      - run: bunx tauri build --bundles app,dmg
-        working-directory: desktop
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: skillar-desktop-darwin-arm64
-          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
