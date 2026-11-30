@@ -30,6 +30,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: "true"
+          cache-dependency-path: |
+            site/package-lock.json
+            worker/package-lock.json
           shared: "true"
       # Restore only the chosen target's config. Pages uses site/wrangler.jsonc;
       # every Worker target uses worker/wrangler.<target>.production.jsonc.
