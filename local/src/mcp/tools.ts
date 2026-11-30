@@ -3,7 +3,7 @@ export { packageVersion } from "../runtime.js";
 import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
-import { selectPrivateSkills, providerSettings } from "../../../shared/dist/search/agent.js";
+import { selectPrivateSkills, providerSettings } from "../search/agent.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
