@@ -29,7 +29,19 @@ export function accountSearchProvider(storage: DurableObjectStorage, store: Priv
       const settings = input.parse(value);
       try { searchEndpoint(settings.SKILLAR_SEARCH_BASE_URL, true); }
       catch { throw new PrivateSkillError(400, "invalid_search_provider_url"); }
-      const { key, version } = await writeContentKey(env.ACTIVITY, principal, keyring());
+      const secret = keyring();
+      await store.live();
+      // An account can configure search before publishing its first skill.
+      await env.ACTIVITY.prepare(`INSERT INTO tenant_fences(account_id,generation,state)
+        VALUES (?,?,'active') ON CONFLICT(account_id) DO NOTHING`)
+        .bind(principal.accountId, principal.generation).run();
+      await store.live();
+      if (await env.ACTIVITY.prepare(`SELECT 1 FROM tenant_fences
+        WHERE account_id=? AND generation=? AND state='active'`)
+        .bind(principal.accountId, principal.generation).first() === null) {
+        throw new PrivateSkillError(403, "tenant_fenced");
+      }
+      const { key, version } = await writeContentKey(env.ACTIVITY, principal, secret);
       const envelope = await encryptContent(key, context, new TextEncoder().encode(JSON.stringify(settings)));
       await store.live();
       await storage.put(objectKey, { version, envelope });

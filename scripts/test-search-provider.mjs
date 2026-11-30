@@ -18,7 +18,7 @@ export async function fixtureSearchResponse(request) {
   const q = query.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
   const ids = (predicate = () => true) => candidates.filter(predicate).map(c => c.id);
   let selected;
-  if (["missing", "absent", "unknown subject", "banana smoothie recipe"].includes(q) || (q === "spec" && mode !== "legacy")) selected = [];
+  if (["missing", "absent", "unknown subject", "banana smoothie recipe", "zzqxv991"].includes(q) || (q === "spec" && mode !== "legacy")) selected = [];
   else if (q === "team review") selected = ids(c => c.description === "Team review").reverse();
   else if (q === "inspect" && candidates.length === 4) selected = mode === "legacy" ? [0, 2, 3, 1] : [2, 1, 3, 0];
   else if (q === "평가 설계") selected = mode === "automatic" ? [2, 1] : [2, 1, 3];

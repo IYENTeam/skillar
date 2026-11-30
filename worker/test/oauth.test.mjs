@@ -131,7 +131,7 @@ test("member login enables direct search/load/read and pins files across later r
   assert.equal(read.text, "Guide a"); assert.equal(read.commit, f.first.commit);
   const directory = await f.tool(token.access_token, "read_skill_file", { skill_uri: uri, uri: uri.replace("/SKILL.md", "/references"), load_id: loaded.load_id });
   assert.equal(directory.resources.length, 1);
-  const empty = await f.tool(token.access_token, "search_skills", { query: "absent" });
+  const empty = await f.tool(token.access_token, "search_skills", { query: "absent", commit: found.commit });
   assert.deepEqual(Object.keys(found).sort(), ["commit", "limit", "offset", "origin", "release", "server_version", "skills", "totalMatches"]);
   assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
   assert.deepEqual(Object.fromEntries(Object.entries(found.skills[0]).map(([key, value]) => [key, value === null ? null : typeof value])),

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
+import { fixtureSearchResponse } from "../../../scripts/test-search-provider.mjs";
 import { source } from "./private-skill-runtime.mjs";
 import { createPrivateSkillPackage } from "../../../shared/dist/private-skill-package.js";
 
@@ -55,8 +56,10 @@ async function migrate(db, url) {
   assert.equal(current, "");
   await db.batch(statements);
 }
-export async function fixture(t) {
-  const runtime = new Miniflare({ telemetry: { enabled: false }, workers: [{ config: {
+export async function fixture(t, { searchProvider = false } = {}) {
+  const runtime = new Miniflare({ telemetry: { enabled: false }, workers: [{
+    ...(searchProvider ? { dev: { outboundService: { type: "fetcher", handler: fixtureSearchResponse } } } : {}),
+    config: {
     type: "worker", name: "private-skill-backend", compatibilityDate: "2026-09-03",
     manifest: { mainModule: "index.js", modules: {
       "index.js": { type: "esm", contents: (await bundle).outputFiles[0].text },
@@ -65,6 +68,9 @@ export async function fixture(t) {
       ACCOUNTS: { type: "d1", name: "private-accounts" },
       ACTIVITY: { type: "d1", name: "private-activity" },
       ACTIVITY_RAW: { type: "r2", name: "private-bytes" },
+      ...(searchProvider ? { CONTENT_KEYRING: { type: "text", value: JSON.stringify({
+        current: 1, keys: { 1: Buffer.alloc(32, 7).toString("base64url") },
+      }) } } : {}),
       PRIVATE_SKILLS_ENABLED: { type: "text", value: "true" },
       PRIVATE_SKILL_CATALOG: { type: "durable-object", worker: "private-skill-backend", exportName: "PrivateSkillCatalog" },
       RATE: { type: "durable-object", worker: "private-skill-backend", exportName: "RateProbe" },

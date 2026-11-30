@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { fixture, packet, browser, skillId, otherId, uri, now } from "./helpers/private-skill-backend.mjs";
+import { fixture as backendFixture, packet, browser, skillId, otherId, uri, now } from "./helpers/private-skill-backend.mjs";
+import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
 import {
   privateSkillCatalogSchema, privateSkillDetailSchema, privateSkillSearchResultSchema,
 } from "../../shared/dist/private-skills.js";
+
+async function configure(f, who = browser()) {
+  const result = await f.send("/search-provider", "POST", fixtureSearchEnv, who);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+}
+async function fixture(t) {
+  const f = await backendFixture(t, { searchProvider: true });
+  await configure(f);
+  return f;
+}
 
 const search = (f, input = {}, who = browser()) => f.send("/mcp/search", "POST", input, who);
 const catalog = (f, who = browser()) => f.send("/mcp/catalog", "GET", undefined, who);
@@ -52,27 +63,32 @@ test("catalog returns original Unicode metadata and immutable resource descripto
   assert.equal((await f.send("/resources/read", "POST", { uri: uri(value) })).status, 503);
 });
 
-test("search pages native rankings beyond fifty with a true pre-pagination total", async t => {
+test("search pages provider selections beyond fifty with a true pre-pagination total", async t => {
   // Given 55 real publications, advancing the fixture clock only at admission boundaries.
   const f = await fixture(t), value = await packet();
   for (let i = 0; i < 55; i++) {
     if (i % 20 === 0) await f.config({ now: now + i * 60000 });
     assert.equal((await f.publish(value, null, browser(), randomUUID())).status, 200);
   }
-  // When native ranking is paged, including a page wholly beyond its end.
+  // When provider selections are paged, including a page wholly beyond its end.
   const first = await search(f, { query: "quartz", limit: 50 });
   const tail = await search(f, { query: "quartz", limit: 50, offset: 50 });
   const middle = await search(f, { query: "quartz", limit: 3, offset: 7 });
   const empty = await search(f, { query: "quartz", offset: Number.MAX_SAFE_INTEGER });
   const defaults = await search(f, { query: "quartz" });
   const legacy = await f.send("/search", "POST", { query: "quartz", mode: "discovery", limit: 50 });
-  // Then page rank, score, digest, order and matched terms equal the existing native search.
+  // Then pagination preserves the provider order and the existing candidate schema.
   for (const result of [first, tail, middle, empty]) {
     assert.equal(result.status, 200);
     assert.equal(result.body.total, 55);
     assert.match(result.body.traceId, /^[0-9a-f-]{36}$/);
   }
-  assert.deepEqual(first.body.candidates, legacy.body.candidates);
+  for (const { body: { total, ...result } } of [first, empty]) {
+    assert.equal(total, 55);
+    privateSkillSearchResultSchema.parse(result);
+  }
+  assert.equal(first.body.candidates.length, 50);
+  assert.equal(legacy.body.candidates.length, 50);
   assert.deepEqual(middle.body.candidates, first.body.candidates.slice(7, 10));
   assert.deepEqual(tail.body.candidates.map(c => c.rank), [51, 52, 53, 54, 55]);
   assert.equal(new Set([...first.body.candidates, ...tail.body.candidates].map(c => c.uri)).size, 55);
@@ -85,7 +101,7 @@ test("search pages native rankings beyond fifty with a true pre-pagination total
   privateSkillDetailSchema.parse((await f.send(`/${first.body.candidates[0].uri.split("/")[3]}`)).body);
 });
 
-test("search uses exact Local defaults bounds and abstention policy", async t => {
+test("search preserves Local defaults and bounds and excludes explicit-only entries in automatic mode", async t => {
   // Given a real explicit-only publication.
   const f = await fixture(t);
   await f.publish(await packet("", [], markdown("배포", true)));
@@ -98,7 +114,8 @@ test("search uses exact Local defaults bounds and abstention policy", async t =>
   assert.equal(absent.body.query, "");
   assert.equal(absent.body.mode, "discovery");
   assert.equal(absent.body.abstained.reason, "empty_query");
-  assert.equal(automatic.body.abstained.reason, "explicit_only");
+  assert.equal(automatic.body.total, 0);
+  assert.deepEqual(automatic.body.candidates, []);
   assert.equal(unknown.body.abstained.reason, "no_overlap");
   assert.equal(explicit.body.total, 1);
   assert.equal(explicit.body.candidates[0].invocation, "explicit");
@@ -140,7 +157,7 @@ test("catalog and projection refresh new heads pins unpins deletion and eviction
   assert.equal((await f.send("/resources/read", "POST", { uri: uri(old) })).status, 404);
 });
 
-test("account metadata and FTS statistics stay isolated even with identical skill IDs", async t => {
+test("catalog and provider results stay isolated even with identical skill IDs", async t => {
   // Given A's warm corpus and B's independent user/session/account.
   const f = await fixture(t), value = await packet();
   await f.publish(value);
@@ -151,20 +168,24 @@ test("account metadata and FTS statistics stay isolated even with identical skil
   // When B publishes independent Unicode metadata under A's same UUID.
   const foreign = await packet("", [], markdown("工具"));
   assert.equal((await f.publish(foreign, null, browser("account-b"))).status, 200);
+  await configure(f, browser("account-b"));
+  const found = await search(f, { query: "quartz" }, browser("account-b"));
   const other = await catalog(f, browser("account-b")), after = await search(f, { query: "quartz" });
-  // Then neither metadata nor native rank/score leaks across accounts.
+  // Then neither account's metadata affects the other account's results.
   assert.equal(other.body.skills[0].name, "工具");
   assert.equal((await catalog(f)).body.skills[0].name, "deploy");
+  assert.deepEqual(found.body.candidates.map(c => c.name), ["工具"]);
   assert.deepEqual(after.body.candidates, before.body.candidates);
   assert.equal((await f.send("/resources/read", "POST", { uri: uri(value) }, browser("account-b"))).status, 404);
 });
 
 for (const route of ["catalog", "search"]) {
   test(`${route} final live fence rejects a browser revoked during D1 snapshot`, async t => {
-    // Given a primary session and a revocation exactly at the snapshot batch boundary.
+    // Revoke the session during the relevant metadata read.
     const f = await fixture(t);
     await f.publish(await packet());
-    await f.hook({ point: "batch", sql: "DELETE FROM sessions WHERE id=?", args: [browser().sessionId] });
+    await f.hook({ point: route === "catalog" ? "batch" : "projection",
+      sql: "DELETE FROM sessions WHERE id=?", args: [browser().sessionId] });
     // When the native DO completes its metadata/projection work.
     const result = route === "catalog" ? await catalog(f) : await search(f, { query: "quartz" });
     // Then the final authority fence releases neither metadata nor candidates.

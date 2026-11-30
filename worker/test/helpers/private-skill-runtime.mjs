@@ -32,6 +32,9 @@ function wrapped(env) {
     ACCOUNTS:{
       prepare(sql) {
         const statement=db.prepare(sql);
+        if(sql.includes("SELECT v.entry_json FROM private_skill_versions")) return {bind(...args) {
+          return {async all() {const result=await statement.bind(...args).all();await trip(env,"projection");return result;}};
+        }};
         if(!sql.includes("DELETE FROM account_control_outbox WHERE control_id=?")) return statement;
         return {bind(...args) {return {async run() {
           await trip(env,"ack");return statement.bind(...args).run();

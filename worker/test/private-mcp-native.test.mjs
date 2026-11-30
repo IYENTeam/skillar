@@ -70,7 +70,8 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
 test("MCP search and reads refresh publication versions and deletion without a daemon or redeploy", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse });
   const first = await packet(), second = await packet(markdown + "New version.\r\n");
-  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const configured = await f.api("/search-provider", "POST", fixtureSearchEnv);
+  assert.equal(configured.status, 200, JSON.stringify(configured.body));
   const issued = await f.pat();
   let head = (await f.publish(first)).body.skill.head;
   const found = completed(await f.mcp(issued.token, "tools/call", {

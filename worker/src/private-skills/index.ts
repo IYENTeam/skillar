@@ -103,7 +103,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const input = mcpSearchSchema.parse(await privateJson(request));
       const settings = await accountSearchProvider(this.ctx.storage, store).read();
       try {
-        output = await selectPrivateSkills({ settings, input, publicOnly: true, signal: request.signal,
+        output = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true, signal: request.signal,
           candidates: async () => {
             const entries = await store.projection();
             await store.live();
