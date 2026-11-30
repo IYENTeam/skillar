@@ -1,4 +1,4 @@
-import { approvalKey, signInventory, sealInventory } from "./helpers/release-approval.mjs";
+import { approvalKey, ownerBaseline, signInventory, sealInventory } from "./helpers/release-approval.mjs";
 import { useTestSearchProvider, fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import { before as beforeProvider, after as afterProvider } from "node:test";
 import assert from "node:assert/strict";
@@ -476,5 +476,24 @@ test("unsigned retained releases remain readable but cannot be rolled back, and 
   const bytes = JSON.stringify(b.inventory);
   await bucket.put(`releases/${b.identity.commit}/inventory.json`, bytes);
   assert.equal((await publish("/admin/promote", {...b.identity, inventory_digest: hash(bytes), expected_etag: current.etag, sequence: 2})).status, 409);
+  assert.deepEqual((await publish("/admin/current", undefined, "GET")).body, current);
+});
+
+test("an owner-baseline approval promotes its exact content, and changed content under that approval is refused", async t => {
+  const { bucket, publish } = await fixture(t);
+  const a = await release(bucket, "a", false);
+  const digest = a.inventory.skills[0].approval.digest;
+  a.inventory.skills[0].approval = ownerBaseline(a.inventory.skills[0], digest);
+  sealInventory(a.inventory);
+  const bytes = JSON.stringify(a.inventory);
+  await bucket.put(`releases/${a.identity.commit}/inventory.json`, bytes);
+  assert.equal((await publish("/admin/promote", { ...a.identity, inventory_digest: hash(bytes), expected_etag: null, sequence: 1 })).status, 200);
+  const current = (await publish("/admin/current", undefined, "GET")).body;
+  const b = await release(bucket, "b", false);
+  b.inventory.skills[0].approval = { ...ownerBaseline(b.inventory.skills[0], b.inventory.skills[0].approval.digest), content_digest: `sha256:${"0".repeat(64)}` };
+  sealInventory(b.inventory);
+  const changed = JSON.stringify(b.inventory);
+  await bucket.put(`releases/${b.identity.commit}/inventory.json`, changed);
+  assert.equal((await publish("/admin/promote", { ...b.identity, inventory_digest: hash(changed), expected_etag: current.etag, sequence: 2 })).status, 409);
   assert.deepEqual((await publish("/admin/current", undefined, "GET")).body, current);
 });
