@@ -225,7 +225,7 @@ test("dashboard search follows the account provider through setup and removal", 
   assert.equal((await f.publish(await packet())).status, 200);
   await unconfigured();
   await configure(f);
-  assert.deepEqual((await f.send("/search-provider")).body, { configured: true });
+  assert.deepEqual((await f.send("/search-provider")).body, { configured: true, model: fixtureSearchEnv.SKILLAR_SEARCH_MODEL });
   assert.equal((await run()).candidates.length, 1);
   await unconfigured(browser("account-b"));
   assert.deepEqual((await f.send("/search-provider", "DELETE")).body, { configured: false });

@@ -218,18 +218,20 @@ test("dashboard provider storage accepts a bodyless delete and never releases a 
       assert.equal(request.body, null);
       configured = false;
     }
-    return Response.json({ configured });
+    return Response.json(configured ? { configured: true, model: "saved-fixture" } : { configured: false });
   };
   const path = "/api/skills/search-provider";
   const saved = await f.request(path, { method: "POST", headers: { origin, "content-type": "application/json" },
     body: { SKILLAR_SEARCH_API_KEY: "fixture-key" } });
-  assert.deepEqual(await saved.json(), { configured: true });
-  assert.deepEqual(await (await f.request(path)).json(), { configured: true });
+  assert.deepEqual(await saved.json(), { configured: true, model: "saved-fixture" });
+  assert.deepEqual(await (await f.request(path)).json(), { configured: true, model: "saved-fixture" });
   const deleted = await f.request(path, { method: "DELETE", headers: { origin } });
   assert.deepEqual(await deleted.json(), { configured: false });
   assert.equal(deleted.headers.get("cache-control"), "no-store");
-  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true, SKILLAR_SEARCH_API_KEY: "unexpected-key" });
+  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true, model: "saved-fixture", SKILLAR_SEARCH_API_KEY: "unexpected-key" });
   const leaked = await f.request(path);
   assert.equal(leaked.status, 503);
   assert.doesNotMatch(await leaked.text(), /unexpected-key/);
+  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true });
+  assert.equal((await f.request(path)).status, 503);
 });

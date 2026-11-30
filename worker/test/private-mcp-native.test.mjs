@@ -323,12 +323,12 @@ test("search provider routes query and candidate metadata only to the authentica
     const settings = {
       SKILLAR_SEARCH_BASE_URL: `https://provider-${account}.example.com/v1`,
       SKILLAR_SEARCH_API_KEY: `synthetic-key-${account}`,
-      SKILLAR_SEARCH_MODEL: `model-${account}`,
+      SKILLAR_SEARCH_MODEL: ` model-${account} `,
     };
     for (const method of ["POST", "GET"]) {
       const reply = await f.api("/search-provider", method, method === "POST" ? settings : undefined, browser(account));
       assert.equal(reply.status, 200);
-      assert.deepEqual(reply.body, { configured: true });
+      assert.deepEqual(reply.body, { configured: true, model: `model-${account}` });
     }
   }
   const search = async (account, query) => {

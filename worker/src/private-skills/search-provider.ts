@@ -23,8 +23,18 @@ export function accountSearchProvider(storage: DurableObjectStorage, store: Priv
     if (!env.CONTENT_KEYRING) throw new PrivateSkillError(503, "search_provider_storage_unavailable");
     return env.CONTENT_KEYRING;
   };
+  const read = async () => {
+    const raw = await storage.get(objectKey);
+    if (raw === undefined) return undefined;
+    const { version, envelope } = record.parse(raw);
+    const key = await readContentKey(env.ACTIVITY, principal, keyring(), version);
+    return input.parse(JSON.parse(new TextDecoder().decode(await decryptContent(key, context, envelope))));
+  };
   return {
-    async status() { return { configured: (await storage.get(objectKey)) !== undefined }; },
+    async status() {
+      const settings = await read();
+      return settings === undefined ? { configured: false } : { configured: true, model: settings.SKILLAR_SEARCH_MODEL };
+    },
     async write(value: unknown) {
       const settings = input.parse(value);
       try { searchEndpoint(settings.SKILLAR_SEARCH_BASE_URL, true); }
@@ -45,19 +55,13 @@ export function accountSearchProvider(storage: DurableObjectStorage, store: Priv
       const envelope = await encryptContent(key, context, new TextEncoder().encode(JSON.stringify(settings)));
       await store.live();
       await storage.put(objectKey, { version, envelope });
-      return { configured: true };
+      return { configured: true, model: settings.SKILLAR_SEARCH_MODEL };
     },
     async remove() {
       await store.live();
       await storage.delete(objectKey);
       return { configured: false };
     },
-    async read() {
-      const raw = await storage.get(objectKey);
-      if (raw === undefined) return undefined;
-      const { version, envelope } = record.parse(raw);
-      const key = await readContentKey(env.ACTIVITY, principal, keyring(), version);
-      return input.parse(JSON.parse(new TextDecoder().decode(await decryptContent(key, context, envelope))));
-    },
+    read,
   };
 }

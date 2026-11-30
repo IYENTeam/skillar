@@ -16,6 +16,10 @@ import { ActivityRequestError, readBody } from "./activity-body.ts";
 
 const errorSchema = z.strictObject({ error: z.string().regex(/^[a-z][a-z0-9_]{0,99}$/) });
 const deletedSchema = z.strictObject({ deleted: z.literal(true) });
+const searchProviderStatusSchema = z.discriminatedUnion("configured", [
+  z.strictObject({ configured: z.literal(false) }),
+  z.strictObject({ configured: z.literal(true), model: z.string().min(1).max(256) }),
+]);
 type Authority =
   | { readonly kind: "unauthorized" }
   | { readonly kind: "insufficient_scope" }
@@ -46,7 +50,7 @@ async function authority(
 function releasedSchema(method: string, suffix: string): z.ZodType {
   if (suffix === "" && method === "GET") return privateSkillCatalogSchema;
   if (suffix === "/identity" && method === "GET") return privateSkillIdentitySchema;
-  if (suffix === "/search-provider") return z.strictObject({ configured: z.boolean() });
+  if (suffix === "/search-provider") return searchProviderStatusSchema;
   if (suffix === "/search") return privateSkillSearchResultSchema;
   if (suffix === "/resources/read") return privateSkillReadSchema;
   if (/^\/[^/]+\/versions\/[^/]+$/.test(suffix) && method === "GET") return privateSkillExportSchema;
