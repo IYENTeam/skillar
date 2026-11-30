@@ -1,1 +1,1 @@
-export { providerSettings, selectPrivateSkills } from "../../../shared/dist/search/agent.js";
+export { hasSearchProvider, localProviderHint, providerSettings, searchEndpoint, selectPrivateSkills } from "../../../shared/dist/search/agent.js";

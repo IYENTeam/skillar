@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -52,10 +52,24 @@ test("packed CLI, cloud wire and private search execute without an unpublished s
   const home = join(directory, "home");
   mkdirSync(home);
   const env = sandboxEnv(home);
-  const status = await exec(process.execPath, [join(installed, "dist/cli/main.js"), "sync", "status"], {
-    cwd: installed, env,
-  });
+  const cli = join(installed, "dist/cli/main.js");
+  const status = await exec(process.execPath, [cli, "sync", "status"], { cwd: installed, env });
   assert.deepEqual(JSON.parse(status.stdout), { connected: false, deviceId: null, commandsEnabled: false, progress: null });
+  const fixtureKey = "packed-provider-fixture-key";
+  const saved = spawnSync(process.execPath, [cli, "search-provider", "set", "--base-url",
+    "https://provider.example/v1", "--model", "test-model"], {
+    cwd: installed, env, input: `${fixtureKey}\n`, encoding: "utf8",
+  });
+  assert.equal(saved.status, 0, saved.stderr);
+  assert.ok(!(saved.stdout + saved.stderr).includes(fixtureKey));
+  const config = join(env.SKILLAR_HOME, "search-provider.json");
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), {
+    SKILLAR_SEARCH_BASE_URL: "https://provider.example/v1",
+    SKILLAR_SEARCH_MODEL: "test-model",
+    SKILLAR_SEARCH_API_KEY: fixtureKey,
+  });
+  await exec(process.execPath, [cli, "search-provider", "clear"], { cwd: installed, env });
+  assert.equal(existsSync(config), false);
   const wire = await exec(process.execPath, ["--input-type=module", "-e", `
     const {Database}=await import("bun:sqlite");
     const {readFileSync}=await import("node:fs");

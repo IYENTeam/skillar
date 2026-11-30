@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { hasSearchProvider, providerSettings } from "../../../shared/dist/search/agent.js";
+import { hasSearchProvider, providerSettings } from "./agent.js";
 import { resolveSkillarHome } from "../config.js";
 
 export const providerFile = "search-provider.json";

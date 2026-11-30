@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { searchEndpoint } from "../../../shared/dist/search/agent.js";
+import { searchEndpoint } from "../search/agent.js";
 import { ensureSkillarHome, resolveSkillarHome } from "../config.js";
 import { providerConfig, providerFile } from "../search/provider.js";
 import type { Io } from "./serve.js";
