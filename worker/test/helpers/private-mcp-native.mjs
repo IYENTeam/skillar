@@ -28,8 +28,9 @@ async function migrate(db, name) {
   assert.equal(current, "");
   await db.batch(statements);
 }
-export async function createPrivateMcpNativeFixture(t, { outboundService, accounts } = {}) {
+export async function createPrivateMcpNativeFixture(t, { outboundService, accounts, publicCatalog } = {}) {
   const [activity, resource] = await bundles;
+  const publicBinding = publicCatalog ? { PUBLIC_SKILLS_BUCKET: { type: "r2", name: "native-mcp-public" } } : {};
   const worker = (name, bundle, env, exports = {}) => ({
     ...(outboundService && name === "private-mcp-native-activity" ? { dev: { outboundService: { type: "fetcher", handler: outboundService } } } : {}),
     config: {
@@ -40,6 +41,7 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
   } });
   const f = await createPrivateMcpAuthFixture(t, { accounts, workers: [
     worker("private-mcp-native-activity", activity, {
+      ...publicBinding,
       ...privateMcpAuthBindings,
       ACTIVITY: { type: "d1", name: "native-mcp-activity", id: "native-mcp-activity" },
       ACTIVITY_RAW: { type: "r2", name: "native-mcp-bytes" },
@@ -61,6 +63,7 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
     }, { PrivateSkillCatalog: { type: "durable-object", storage: "sqlite" },
       AccountHub: { type: "durable-object", storage: "sqlite" } }),
     worker("private-mcp-native-resource", resource, {
+      ...publicBinding,
       PUBLIC_ORIGIN: privateMcpAuthBindings.PUBLIC_ORIGIN, MCP_ENABLED: privateMcpAuthBindings.MCP_ENABLED,
       MCP_AUTH: { type: "worker", worker: "private-mcp-authorization" },
       ACTIVITY_SERVICE: { type: "worker", worker: "private-mcp-native-activity" },

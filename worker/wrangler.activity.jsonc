@@ -36,8 +36,8 @@
     "database_id": "00000000-0000-0000-0000-000000000001",
     "migrations_dir": "../site/migrations"
   }],
-  "r2_buckets": [{
-    "binding": "ACTIVITY_RAW",
-    "bucket_name": "example-activity-raw"
-  }]
+  "r2_buckets": [
+    { "binding": "PUBLIC_SKILLS_BUCKET", "bucket_name": "example-skills-bucket" },
+    { "binding": "ACTIVITY_RAW", "bucket_name": "example-activity-raw" }
+  ]
 }

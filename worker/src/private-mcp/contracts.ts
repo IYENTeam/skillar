@@ -14,6 +14,7 @@ export interface McpAuthEnv {
 export interface McpResourceEnv {
   readonly MCP_AUTH: AuthorizationServerBinding<McpContext>;
   readonly ACTIVITY_SERVICE: Fetcher;
+  readonly PUBLIC_SKILLS_BUCKET?: R2Bucket;
   readonly PUBLIC_ORIGIN: string;
   readonly MCP_ENABLED?: string;
 }
