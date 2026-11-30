@@ -13,6 +13,7 @@ export interface DirectEnv extends ProviderSettings {
   SKILLAR_BEARER_TOKEN: string;
   GISUL_BEARER_TOKEN?: string;
   SKILLAR_PUBLISH_TOKEN?: string;
+  SKILLAR_APPROVAL_KEY?: string;
   GISUL_PUBLISH_TOKEN?: string;
   SKILLAR_WRITE_TOKEN?: string;
   GISUL_WRITE_TOKEN?: string;

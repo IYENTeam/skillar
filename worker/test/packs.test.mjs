@@ -1,3 +1,4 @@
+import { approvalKey, signInventory, sealInventory } from './helpers/release-approval.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
@@ -34,11 +35,13 @@ async function stage(bucket, letter, defs = [definition(),definition('frontend-p
   for (const d of defs) {const f=await put(`packs/${d.name}.json`,JSON.stringify(d));packs.push({uri:packUri(d.name),definition:d,digest:f.digest,size:f.size});}
   await put('release.json',JSON.stringify({commit,release,skills:await Promise.all(skills.map(async s=>({uri:s.uri,manifest_digest:await manifestDigest(s)})))}));
   const inventory={schema_version:1,commit,release,skills,files,packs,aliases:{}};
+  const digests = new Map(await Promise.all(skills.map(async skill => [skill.uri, await manifestDigest(skill)])));
+  signInventory(inventory, skill => digests.get(skill.uri));
   const body=JSON.stringify(inventory),identity={commit,release,inventory_digest:hash(body)};
   await bucket.put(`releases/${commit}/inventory.json`,body);
   return {identity,inventory};
 }
-async function promote(bucket, staged, sequence) {return publishRelease(bucket,{...staged.identity,sequence,expected_etag:(await readCurrent(bucket))?.etag??null},'promote');}
+async function promote(bucket, staged, sequence) {return publishRelease(bucket,{...staged.identity,sequence,expected_etag:(await readCurrent(bucket))?.etag??null},'promote',approvalKey);}
 const read=(bucket,name,args)=>packRead(bucket,name,args,'https://fixture','fixture-server');
 
 test('native discovery and combined resolution are body-lazy, deduplicated, condition-preserving and pinned', async t=>{
@@ -78,7 +81,7 @@ test('combined incompatible entry roles fail and old skill-only catalogs remain 
  const {bucket}=await fixture(t),d=definition('frontend-pack','client');d.members[0]=member('tests','scope');d.members=d.members.filter(m=>m.phase!=='investigate'||m.uri!==uri('tests'));
  const a=await stage(bucket,'a',[definition(),d]);await promote(bucket,a,1);
  await assert.rejects(read(bucket,'load_pack',{uris:[packUri('backend-pack'),packUri('frontend-pack')]}),/Conflicting|shared scope/);
- const b=await stage(bucket,'b',[]);delete b.inventory.packs;const body=JSON.stringify(b.inventory);b.identity.inventory_digest=hash(body);await bucket.put(`releases/${b.identity.commit}/inventory.json`,body);await promote(bucket,b,2);
+ const b=await stage(bucket,'b',[]);delete b.inventory.packs;sealInventory(b.inventory);const body=JSON.stringify(b.inventory);b.identity.inventory_digest=hash(body);await bucket.put(`releases/${b.identity.commit}/inventory.json`,body);await promote(bucket,b,2);
  assert.equal((await read(bucket,'search_packs',{query:'review'})).totalMatches,0);
  await assert.rejects(read(bucket,'load_pack',{uris:[packUri('backend-pack')]}),/Unknown pack/);
 });
@@ -121,7 +124,7 @@ test('Codex MCP exposes native pack tools with reader/writer authorization and a
 
 test('verified staged snapshots never claim active publication',async t=>{
  const {bucket}=await fixture(t),a=await stage(bucket,'a');await promote(bucket,a,1);
- const b=await stage(bucket,'b');await publishRelease(bucket,{...b.identity,sequence:2,expected_etag:(await readCurrent(bucket)).etag},'verify');
+ const b=await stage(bucket,'b');await publishRelease(bucket,{...b.identity,sequence:2,expected_etag:(await readCurrent(bucket)).etag},'verify',approvalKey);
  const staged=await read(bucket,'search_packs',{query:'backend-pack',commit:b.identity.commit});
  assert.equal(staged.publication_status,'verified_snapshot');assert.equal(staged.packs[0].publication_status,'verified_snapshot');assert.equal(staged.active_commit,a.identity.commit);
  assert.equal((await read(bucket,'load_pack',{uris:[packUri('backend-pack')],commit:b.identity.commit})).publication_status,'verified_snapshot');

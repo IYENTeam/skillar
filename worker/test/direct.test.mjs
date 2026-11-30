@@ -1,3 +1,4 @@
+import { approvalKey, signInventory, sealInventory } from "./helpers/release-approval.mjs";
 import { useTestSearchProvider, fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import { before as beforeProvider, after as afterProvider } from "node:test";
 import assert from "node:assert/strict";
@@ -31,7 +32,7 @@ async function fixture(t, bearer = token, writes = false, outbound, native = fal
   const runtime = new Miniflare({ telemetry: { enabled: false }, logRequests: false, workers: [{ config: {
     type: "worker", name: "direct-test", compatibilityDate: "2026-09-03",
     manifest: { mainModule: "index.js", modules },
-    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value]).concat(Object.entries(fixtureSearchEnv).map(([key, value]) => [key, { type: "text", value }]))), exports: {},
+    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value]).concat([["SKILLAR_APPROVAL_KEY", { type: "text", value: approvalKey }]], Object.entries(fixtureSearchEnv).map(([key, value]) => [key, { type: "text", value }]))), exports: {},
   }, dev: { outboundService: { type: "fetcher", handler: request => new URL(request.url).origin === new URL(fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL).origin
     ? fixtureSearchResponse(request) : outbound ? outbound(request) : Response.error() } } }] });
   t.after(() => runtime.dispose());
@@ -48,7 +49,7 @@ async function fixture(t, bearer = token, writes = false, outbound, native = fal
   return { runtime, bucket, endpoint, rpc, publish };
 }
 
-async function release(bucket, letter, complete = true, legacy = false) {
+async function release(bucket, letter, complete = true, legacy = false, signed = true) {
   const uri = legacy ? "skill://gisul/gisul/flow/SKILL.md" : "skill://skillar/iyen/flow/SKILL.md";
   const root = uri.slice(0, -8);
   const commit = letter.repeat(40);
@@ -66,6 +67,7 @@ async function release(bucket, letter, complete = true, legacy = false) {
   files.push({ path: "release.json", digest: hash(metadata), size: Buffer.byteLength(metadata) });
   await bucket.put(`releases/${commit}/release.json`, metadata);
   const inventory = { schema_version: 1, commit, release: version, skills: [{ uri, frontmatter: { name: "flow", description: "R2 workflow" }, resources }], files, aliases: { "skill://skillar/codex/flow/SKILL.md": uri } };
+  if (signed) signInventory(inventory, () => JSON.parse(metadata).skills[0].manifest_digest);
   const inventoryBody = JSON.stringify(inventory);
   const identity = { commit, release: version, inventory_digest: hash(inventoryBody) };
   await bucket.put(`releases/${commit}/inventory.json`, inventoryBody);
@@ -310,6 +312,7 @@ test("publication rejects misleading frontmatter even when all file digests matc
   const { bucket, publish } = await fixture(t);
   const a = await release(bucket, "a", false);
   a.inventory.skills[0].frontmatter.description = "Metadata absent from the actual SKILL.md";
+  sealInventory(a.inventory);
   const bytes = JSON.stringify(a.inventory);
   await bucket.put(`releases/${a.identity.commit}/inventory.json`, bytes);
   const result = await publish("/admin/promote", { ...a.identity, inventory_digest: hash(bytes), expected_etag: null, sequence: 1 });
@@ -456,4 +459,22 @@ test("legacy deployed bindings, immutable inventories and commit pins survive an
   const read = await f.rpc("resources/read", { uri: "skill://gisul/gisul/flow/SKILL.md", _meta: { "io.gisul/commit": a.identity.commit } });
   assert.equal(read.status, 200);
   assert.match(read.body.result.contents[0].text, /Release a/);
+});
+
+
+test("unsigned retained releases remain readable but cannot be rolled back, and a signed older digest cannot approve new content", async t => {
+  const { bucket, rpc, publish } = await fixture(t, token, false, undefined, true);
+  const a = await release(bucket, "a", true, false, false);
+  await activate(bucket, a.identity, 1);
+  const loaded = await rpc("tools/call", { name: "load_skill", arguments: { uri } });
+  assert.equal(JSON.parse(loaded.body.result.content[0].text).approval.label, "미확인");
+  const current = (await publish("/admin/current", undefined, "GET")).body;
+  assert.equal((await publish("/admin/rollback", {...a.identity, expected_etag: current.etag, sequence: 2})).status, 409);
+  const b = await release(bucket, "b", false);
+  b.inventory.skills[0].approval.digest = hash("older version");
+  sealInventory(b.inventory);
+  const bytes = JSON.stringify(b.inventory);
+  await bucket.put(`releases/${b.identity.commit}/inventory.json`, bytes);
+  assert.equal((await publish("/admin/promote", {...b.identity, inventory_digest: hash(bytes), expected_etag: current.etag, sequence: 2})).status, 409);
+  assert.deepEqual((await publish("/admin/current", undefined, "GET")).body, current);
 });
