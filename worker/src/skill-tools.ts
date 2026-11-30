@@ -1,7 +1,7 @@
-import { selectSkills, type ProviderSettings } from "../../shared/search/agent.ts";
+import { hasSearchProvider, selectSkills, type ProviderSettings } from "../../shared/search/agent.ts";
 import { excerpt, type SearchMode } from "../../shared/search/skill-search.ts";
 import { canonicalUri, manifestDigest, readDirectory, readResource, readSnapshot, resolveAlias } from "./release-reader.ts";
-import { ReleaseError } from "./r2-objects.ts";
+import { assertCommit, ReleaseError } from "./r2-objects.ts";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
 const commit = { type: "string", pattern: "^[a-f0-9]{40}$" };
@@ -21,12 +21,15 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
   if (Object.keys(args).some(key => !Object.hasOwn(definition.inputSchema.properties, key))) throw new ReleaseError("Unknown tool argument", 400);
   const load = name === "read_skill_file" && typeof args.load_id === "string" ? /^([a-f0-9]{40})\.([a-f0-9]{64})$/.exec(args.load_id) : null;
   if (name === "read_skill_file" && !load) throw new ReleaseError("Call load_skill first and pass its load_id", 400);
-  const snapshot = await readSnapshot(bucket, load ? load[1] : args.commit);
-  const meta = { origin, release: snapshot.identity.release, commit: snapshot.identity.commit, server_version: serverVersion };
   if (name === "search_skills") {
     const { query, offset = 0, limit = 5, mode = "legacy" } = args;
     if ((query !== undefined && (typeof query !== "string" || query.length > 2048)) || !Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
     if ((mode === "automatic" || mode === "discovery") && !(query as string | undefined)?.trim()) throw new ReleaseError("Automatic discovery requires a subject", 400);
+    if (args.commit !== undefined) assertCommit(args.commit);
+    if (!hasSearchProvider(settings)) {
+      return { origin, release: "", commit: "", server_version: serverVersion, skills: [], totalMatches: 0, offset, limit };
+    }
+    const snapshot = await readSnapshot(bucket, args.commit);
     const { matches } = await selectSkills({ settings, signal, query: query as string | undefined, mode: mode as SearchMode,
       candidates: () => snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description,
       keywords: Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((s): s is string => typeof s === "string") : [],
@@ -34,8 +37,10 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
     });
     const registrations = new Map(snapshot.inventory.skills.map(entry => [entry.uri, entry.registration ?? unknownRegistration]));
     const skills = matches.slice(offset as number, (offset as number) + (limit as number)).map(({ uri, name, description, automatic, digest }) => ({ uri, name, ...excerpt(description, (query as string | undefined)?.toLowerCase().split(/\s+/).filter(Boolean) ?? []), ...registrations.get(uri), ...(mode === "legacy" ? {} : { invocation: automatic ? "automatic" : "explicit", digest }) }));
-    return { ...meta, skills, totalMatches: matches.length, offset, limit, ...((offset as number) + skills.length < matches.length ? { nextOffset: (offset as number) + skills.length } : {}) };
+    return { origin, release: snapshot.identity.release, commit: snapshot.identity.commit, server_version: serverVersion, skills, totalMatches: matches.length, offset, limit, ...((offset as number) + skills.length < matches.length ? { nextOffset: (offset as number) + skills.length } : {}) };
   }
+  const snapshot = await readSnapshot(bucket, load ? load[1] : args.commit);
+  const meta = { origin, release: snapshot.identity.release, commit: snapshot.identity.commit, server_version: serverVersion };
   const requested = canonicalUri(name === "load_skill" ? args.uri : args.skill_uri);
   const uri = resolveAlias(snapshot.inventory, requested);
   const entry = snapshot.inventory.skills.find(skill => skill.uri === uri)!;
