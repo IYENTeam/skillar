@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 const endpoint = "/api/skills/search-provider";
-type ProviderStatus = { configured: false } | { configured: true; model: string };
+type ProviderStatus = { configured: false } | { configured: true; model?: string };
 type Lookup = { kind: "loading" | "failed" } | { kind: "loaded"; status: ProviderStatus };
 
 async function updateProvider(method: "GET" | "POST" | "DELETE", signal: AbortSignal, payload?: object): Promise<ProviderStatus> {
@@ -12,8 +12,9 @@ async function updateProvider(method: "GET" | "POST" | "DELETE", signal: AbortSi
   const value: unknown = await response.json();
   if (value && typeof value === "object" && "configured" in value) {
     if (value.configured === false && method !== "POST") return { configured: false };
-    if (value.configured === true && method !== "DELETE" && "model" in value && typeof value.model === "string" && value.model.length > 0) {
-      return { configured: true, model: value.model };
+    if (value.configured === true && method !== "DELETE") {
+      if (!("model" in value)) return { configured: true };
+      if (typeof value.model === "string" && value.model.length > 0) return { configured: true, model: value.model };
     }
   }
   throw new Error("invalid_search_provider_response");
@@ -70,10 +71,13 @@ export function SearchProviderSettings({ signal }: { readonly signal: AbortSigna
         setAttempt(value => value + 1);
       }}>설정 다시 읽기</button>
     </div>}
-    {status?.configured && <dl className="search-provider__model">
+    {status?.configured && status.model !== undefined && <dl className="search-provider__model">
       <dt>현재 저장된 모델</dt>
       <dd>{status.model}</dd>
     </dl>}
+    {status?.configured && status.model === undefined && <p className="note" role="status">
+      검색 프로바이더가 설정되어 있습니다. 현재 저장된 모델명은 표시할 수 없습니다.
+    </p>}
     {status?.configured === false && <p className="note" role="status">검색 프로바이더가 설정되지 않았습니다.</p>}
     {status && <form autoComplete="off" onSubmit={event => { event.preventDefault(); void change("POST", event.currentTarget); }}>
       <fieldset className="consent__group" disabled={saving}>

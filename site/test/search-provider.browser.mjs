@@ -31,6 +31,7 @@ await once(server, 'listening');
 const origin = `http://127.0.0.1:${server.address().port}`;
 const evidence = process.env.SCREENSHOT_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });
+const legacyWorker = process.env.LEGACY_WORKER === "1";
 let browser;
 try {
   browser = await chromium.launch({ ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}) });
@@ -61,7 +62,7 @@ try {
             failLookup = false;
             return route.fulfill({ status: 503, json: { error: 'unavailable' } });
           }
-          return route.fulfill({ json: model ? { configured: true, model } : { configured: false } });
+          return route.fulfill({ json: model ? { configured: true, ...(!legacyWorker && { model }) } : { configured: false } });
         }
         case '/api/skills/search': return route.fulfill({ json: {
           traceId: 'fixture', query: request.postDataJSON().query, mode: 'discovery', elapsedMs: 1,
@@ -93,6 +94,16 @@ try {
     const saveButton = settings.getByRole('button', { name: '저장', exact: true });
     const deleteButton = settings.getByRole('button', { name: '설정 삭제', exact: true });
     const keyField = settings.locator('[name="api-key"]');
+    const assertConfigured = async () => {
+      if (legacyWorker) {
+        await settings.getByText('검색 프로바이더가 설정되어 있습니다. 현재 저장된 모델명은 표시할 수 없습니다.').waitFor();
+        assert.equal(await storedModel.count(), 0);
+        assert.equal(await unconfigured.count(), 0);
+      } else {
+        await storedModel.getByText('fixture-model', { exact: true }).waitFor();
+      }
+      await deleteButton.waitFor();
+    };
     const capture = async state => {
       if (evidence) await settings.screenshot({ path: resolve(evidence, `${colorScheme}-${viewport.width}-${state}.png`) });
     };
@@ -116,7 +127,7 @@ try {
     };
     await assertFocus(saveButton);
     await page.keyboard.press('Enter');
-    await storedModel.getByText('fixture-model', { exact: true }).waitFor();
+    await assertConfigured();
     assert.equal(await keyField.inputValue(), '');
     assert.equal(await unconfigured.count(), 0);
     await capture('saved');
@@ -126,7 +137,7 @@ try {
     await page.getByText('Fixture result', { exact: true }).waitFor();
     assert.equal(await notice.count(), 0);
     await openFromMenu();
-    await storedModel.getByText('fixture-model', { exact: true }).waitFor();
+    await assertConfigured();
     assert.equal(await keyField.inputValue(), '');
     assert.equal(await deleteButton.locator('svg[aria-hidden="true"]').count(), 1);
     const actions = settings.locator('.search-provider__actions');
@@ -160,7 +171,7 @@ try {
     await notice.waitFor();
     assert.deepEqual(changes, [{ SKILLAR_SEARCH_BASE_URL: 'https://provider.example/v1',
       SKILLAR_SEARCH_MODEL: ' fixture-model ', SKILLAR_SEARCH_API_KEY: key }, 'DELETE']);
-    console.log(`Search provider settings workflow passed at ${viewport.width}px (${colorScheme})`);
+    console.log(`Search provider settings workflow passed at ${viewport.width}px (${colorScheme}, ${legacyWorker ? "legacy" : "model-capable"} Worker)`);
     await page.close();
   }
 } finally {

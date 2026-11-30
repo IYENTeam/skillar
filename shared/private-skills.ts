@@ -12,6 +12,7 @@ export const PRIVATE_SKILL_MAX_RESOURCES = 512;
 export const PRIVATE_SKILL_MAX_REQUEST_BYTES = 24 * 1024 * 1024;
 export const PRIVATE_SKILL_MAX_URI_LENGTH = 8192;
 export const PRIVATE_SKILL_SERVICE_PREFIX = "/v1/private-skills";
+export const PRIVATE_SEARCH_PROVIDER_MODEL_HEADER = "x-skillar-search-provider-model";
 export const privateSkillIdSchema = z.string().uuid().toLowerCase().brand<"PrivateSkillId">();
 export const privateSkillDigestSchema = z.string().regex(/^[a-f0-9]{64}$/).brand<"PrivateSkillDigest">();
 
