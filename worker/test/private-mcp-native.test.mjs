@@ -324,12 +324,17 @@ test("search provider routes query and candidate metadata only to the authentica
     const settings = {
       SKILLAR_SEARCH_BASE_URL: `https://provider-${account}.example.com/v1`,
       SKILLAR_SEARCH_API_KEY: `synthetic-key-${account}`,
-      SKILLAR_SEARCH_MODEL: `model-${account}`,
+      SKILLAR_SEARCH_MODEL: ` model-${account} `,
     };
     for (const method of ["POST", "GET"]) {
-      const reply = await f.api("/search-provider", method, method === "POST" ? settings : undefined, browser(account));
+      const reply = await f.forward("activity", "https://activity.internal/v1/private-skills/search-provider", {
+        method, body: method === "POST" ? settings : undefined, headers: {
+          "content-type": "application/json", "x-skillar-principal": JSON.stringify(browser(account)),
+          "x-skillar-search-provider-model": "1",
+        },
+      });
       assert.equal(reply.status, 200);
-      assert.deepEqual(reply.body, { configured: true });
+      assert.deepEqual(reply.body, { configured: true, model: `model-${account}` });
     }
   }
   const search = async (account, query) => {

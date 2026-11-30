@@ -4,7 +4,8 @@ import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import {
-  PRIVATE_SKILL_SERVICE_PREFIX, PRIVATE_SKILL_MAX_URI_LENGTH, privateSkillIdSchema, privateSkillDigestSchema,
+  PRIVATE_SKILL_SERVICE_PREFIX, PRIVATE_SEARCH_PROVIDER_MODEL_HEADER, PRIVATE_SKILL_MAX_URI_LENGTH,
+  privateSkillIdSchema, privateSkillDigestSchema,
 } from "../../../shared/private-skills.ts";
 import { requestPrincipal, requireAuthority } from "./authority.ts";
 import { PrivateSkillError, privateHeaders } from "./contracts.ts";
@@ -87,8 +88,9 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     else if (path === "/mcp/catalog" && method === "GET") output = await mcpCatalog(store);
     else if (path === "/search-provider" && principal.kind === "browser") {
       const provider = accountSearchProvider(this.ctx.storage, store);
-      if (method === "GET") output = await provider.status();
-      else if (method === "POST") output = await provider.write(await privateJson(request));
+      const includeModel = request.headers.get(PRIVATE_SEARCH_PROVIDER_MODEL_HEADER) === "1";
+      if (method === "GET") output = await provider.status(includeModel);
+      else if (method === "POST") output = await provider.write(await privateJson(request), includeModel);
       else if (method === "DELETE") output = await provider.remove();
       else throw new PrivateSkillError(405, "method_not_allowed");
     } else if (search) {

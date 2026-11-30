@@ -23,9 +23,21 @@ export function accountSearchProvider(storage: DurableObjectStorage, store: Priv
     if (!env.CONTENT_KEYRING) throw new PrivateSkillError(503, "search_provider_storage_unavailable");
     return env.CONTENT_KEYRING;
   };
+  const read = async () => {
+    const raw = await storage.get(objectKey);
+    if (raw === undefined) return undefined;
+    const { version, envelope } = record.parse(raw);
+    const key = await readContentKey(env.ACTIVITY, principal, keyring(), version);
+    return input.parse(JSON.parse(new TextDecoder().decode(await decryptContent(key, context, envelope))));
+  };
   return {
-    async status() { return { configured: (await storage.get(objectKey)) !== undefined }; },
-    async write(value: unknown) {
+    async status(includeModel: boolean) {
+      // Legacy Pages validates the boolean-only response and does not need decryption.
+      if (!includeModel) return { configured: (await storage.get(objectKey)) !== undefined };
+      const settings = await read();
+      return settings === undefined ? { configured: false } : { configured: true, model: settings.SKILLAR_SEARCH_MODEL };
+    },
+    async write(value: unknown, includeModel: boolean) {
       const settings = input.parse(value);
       try { searchEndpoint(settings.SKILLAR_SEARCH_BASE_URL, true); }
       catch { throw new PrivateSkillError(400, "invalid_search_provider_url"); }
@@ -45,19 +57,13 @@ export function accountSearchProvider(storage: DurableObjectStorage, store: Priv
       const envelope = await encryptContent(key, context, new TextEncoder().encode(JSON.stringify(settings)));
       await store.live();
       await storage.put(objectKey, { version, envelope });
-      return { configured: true };
+      return includeModel ? { configured: true, model: settings.SKILLAR_SEARCH_MODEL } : { configured: true };
     },
     async remove() {
       await store.live();
       await storage.delete(objectKey);
       return { configured: false };
     },
-    async read() {
-      const raw = await storage.get(objectKey);
-      if (raw === undefined) return undefined;
-      const { version, envelope } = record.parse(raw);
-      const key = await readContentKey(env.ACTIVITY, principal, keyring(), version);
-      return input.parse(JSON.parse(new TextDecoder().decode(await decryptContent(key, context, envelope))));
-    },
+    read,
   };
 }

@@ -5,7 +5,7 @@ import { browserPrincipal } from "../lib/activity-auth.ts";
 import { issueDeviceGrant, exchangeDeviceGrant } from "../lib/device-auth.ts";
 import { onRequest } from "../functions/api/[[path]].ts";
 import { activityDb } from "./helpers/activity-db.mjs";
-import { PRIVATE_SKILL_MAX_REQUEST_BYTES } from "../../shared/dist/private-skills.js";
+import { PRIVATE_SKILL_MAX_REQUEST_BYTES, PRIVATE_SEARCH_PROVIDER_MODEL_HEADER } from "../../shared/dist/private-skills.js";
 
 const origin = "https://skillar.sh", now = 1_800_000_000;
 async function fixture(t) {
@@ -211,6 +211,7 @@ test("dashboard provider storage accepts a bodyless delete and never releases a 
   const f = await fixture(t);
   let configured = false;
   f.env.ACTIVITY_SERVICE.fetch = async request => {
+    assert.equal(request.headers.get(PRIVATE_SEARCH_PROVIDER_MODEL_HEADER), "1");
     if (request.method === "POST") {
       assert.equal((await request.json()).SKILLAR_SEARCH_API_KEY, "fixture-key");
       configured = true;
@@ -218,18 +219,40 @@ test("dashboard provider storage accepts a bodyless delete and never releases a 
       assert.equal(request.body, null);
       configured = false;
     }
-    return Response.json({ configured });
+    return Response.json(configured ? { configured: true, model: "saved-fixture" } : { configured: false });
   };
   const path = "/api/skills/search-provider";
   const saved = await f.request(path, { method: "POST", headers: { origin, "content-type": "application/json" },
     body: { SKILLAR_SEARCH_API_KEY: "fixture-key" } });
-  assert.deepEqual(await saved.json(), { configured: true });
-  assert.deepEqual(await (await f.request(path)).json(), { configured: true });
+  assert.deepEqual(await saved.json(), { configured: true, model: "saved-fixture" });
+  assert.deepEqual(await (await f.request(path)).json(), { configured: true, model: "saved-fixture" });
   const deleted = await f.request(path, { method: "DELETE", headers: { origin } });
   assert.deepEqual(await deleted.json(), { configured: false });
   assert.equal(deleted.headers.get("cache-control"), "no-store");
-  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true, SKILLAR_SEARCH_API_KEY: "unexpected-key" });
+  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true, model: "saved-fixture", SKILLAR_SEARCH_API_KEY: "unexpected-key" });
   const leaked = await f.request(path);
   assert.equal(leaked.status, 503);
   assert.doesNotMatch(await leaked.text(), /unexpected-key/);
+});
+
+test("new Pages supports boolean-only status from a legacy Activity Worker", async t => {
+  const f = await fixture(t);
+  let configured = false;
+  f.env.ACTIVITY_SERVICE.fetch = async request => {
+    if (request.method === "POST") configured = true;
+    if (request.method === "DELETE") configured = false;
+    return Response.json({ configured });
+  };
+  const path = "/api/skills/search-provider";
+  const check = async (method, configured) => {
+    const response = await f.request(path, { method, headers: { origin, "content-type": "application/json" },
+      ...(method === "POST" ? { body: { SKILLAR_SEARCH_API_KEY: "fixture-key" } } : {}) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { configured });
+  };
+  await check("GET", false);
+  await check("POST", true);
+  await check("GET", true);
+  await check("DELETE", false);
+  await check("GET", false);
 });
