@@ -53,12 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-        with:
-          node: "true"
-          cache-dependency-path: worker/package-lock.json
-      # local tests import worker/test helpers (esbuild), so worker deps are needed here too.
-      - run: npm ci
-        working-directory: worker
       - run: bun run ci
         working-directory: local
 

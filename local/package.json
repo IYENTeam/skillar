@@ -39,7 +39,7 @@
     "typecheck": "bun --bun tsc -p tsconfig.json --noEmit && bun --bun tsc -p dashboard/tsconfig.json",
     "test": "bun test --isolate --parallel=2 --timeout 90000 ./test && bun test ./test/sync-performance.mjs",
     "start": "bun dist/cli/main.js serve",
-    "ci": "(cd ../shared && bun install --frozen-lockfile && bun run build) && (cd ../site && bun install --frozen-lockfile) && bun install --frozen-lockfile && bun ../scripts/build-theme.mjs && bun run build && bun run typecheck && bun run test && bun bench/search.mjs --check"
+    "ci": "(cd ../shared && bun install --frozen-lockfile && bun run build) && (cd ../worker && npm ci --no-audit --no-fund) && (cd ../site && bun install --frozen-lockfile) && bun install --frozen-lockfile && bun ../scripts/build-theme.mjs && bun run build && bun run typecheck && bun run test && bun bench/search.mjs --check"
   },
   "dependencies": {
     "express": "^5.2.1",
