@@ -403,7 +403,7 @@ test("HTTP write discovery and calls require a distinct writer credential", asyn
 
 
 test("actual Worker runtime completes GitHub create and update without unsupported fetch options or redirects", async t => {
-  let head = "a".repeat(40), saved, pending;
+  let head = "a".repeat(40), saved, pending, proposed;
   const requests = [], changes = [];
   const markdown = "---\nname: demo\ndescription: Demo\n---\nRead [guide](references/guide.md).\n";
   const outbound = async request => {
@@ -418,17 +418,24 @@ test("actual Worker runtime completes GitHub create and update without unsupport
     if(path === "/git/blobs/body") return Response.json({encoding:"base64",content:Buffer.from(saved).toString("base64")});
     if(path === "/git/trees") { changes.push(body.tree); pending=body.tree.find(f=>f.path.endsWith("SKILL.md")).content; return Response.json({sha:"new-tree"}); }
     if(path === "/git/commits") return Response.json({sha:(saved ? "c" : "b").repeat(40)});
-    if(path === "/git/refs/heads/main") { assert.equal(body.force,false); head=body.sha; saved=pending; return Response.json({object:{sha:head}}); }
+    if(path === "/git/refs") { assert.match(body.ref, /^refs\/heads\/skillar\/skills\/demo\//); proposed=body; return Response.json({}); }
+    if(path === "/pulls") { assert.equal(body.base,"main"); assert.equal(`refs/heads/${body.head}`,proposed.ref); return Response.json({number:changes.length}); }
     throw new Error(`Unexpected Git path: ${path}`);
   };
   const {rpc,bucket}=await fixture(t,token,true,outbound);
   const writer={authorization:"Bearer fixture-write-token"};
   const created=await rpc("tools/call",{name:"create_skill",arguments:{name:"demo",markdown,files:{"references/guide.md":"Guide"}}},writer);
   assert.equal(created.body.result.isError,false,JSON.stringify(created.body));
-  assert.equal(JSON.parse(created.body.result.content[0].text).status,"accepted");
+  assert.equal(JSON.parse(created.body.result.content[0].text).status,"pending_review");
+  assert.equal(saved,undefined);
+  assert.equal(head,"a".repeat(40));
+  // Simulate an external merge before proposing an update.
+  head=proposed.sha; saved=pending;
   const updated=await rpc("tools/call",{name:"update_skill",arguments:{uri:"skill://skillar/iyen/demo/SKILL.md",markdown:markdown+"Updated",expected_digest:hash(markdown)}},writer);
   assert.equal(updated.body.result.isError,false,JSON.stringify(updated.body));
-  assert.equal(saved,markdown+"Updated"); assert.equal(changes[0].length,2); assert.equal(changes[1].length,1);
+  assert.equal(JSON.parse(updated.body.result.content[0].text).status,"pending_review");
+  assert.equal(saved,markdown); assert.equal(head,"b".repeat(40));
+  assert.equal(pending,markdown+"Updated"); assert.equal(changes[0].length,2); assert.equal(changes[1].length,1);
   assert.equal((await bucket.list()).objects.length,0,"MCP writes cannot bypass publication by modifying R2");
   let redirects=0;
   const rejected=await fixture(t,token,true,async()=>{redirects++; return new Response(null,{status:302,headers:{location:"https://other.example"}});});

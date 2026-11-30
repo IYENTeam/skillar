@@ -23,8 +23,8 @@ const namePattern = "^[a-z0-9]+(?:-[a-z0-9]+)*$";
 const digestPattern = "^sha256:[a-f0-9]{64}$";
 const textSchema = { type: "string", minLength: 1, maxLength: 512 * 1024 };
 export const writeTools = [
-  { name: "create_skill", description: "Create a skill and optional supporting text files in canonical Git main. Returns accepted, not published; inspect get_skill_write_status and reload after publication. Never overwrites existing skills.", inputSchema: { type: "object", required: ["name", "markdown"], additionalProperties: false, properties: { name: { type: "string", pattern: namePattern, maxLength: 64 }, source: { type: "string", enum: ["skillar"] }, markdown: textSchema, files: { type: "object", maxProperties: 127, additionalProperties: { type: "string" } } } }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
-  { name: "update_skill", description: "Update SKILL.md in canonical Git main using a previously loaded expected_digest. Preserves supporting files. Returns accepted until gated publication completes. Conflicts require reload and reconciliation.", inputSchema: { type: "object", required: ["uri", "markdown", "expected_digest"], additionalProperties: false, properties: { uri: { type: "string" }, markdown: textSchema, expected_digest: { type: "string", pattern: digestPattern } } }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
+  { name: "create_skill", description: "Open a pull request to create a skill and optional supporting text files. A pull request is not a publication. Never overwrites existing skills.", inputSchema: { type: "object", required: ["name", "markdown"], additionalProperties: false, properties: { name: { type: "string", pattern: namePattern, maxLength: 64 }, source: { type: "string", enum: ["skillar"] }, markdown: textSchema, files: { type: "object", maxProperties: 127, additionalProperties: { type: "string" } } } }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+  { name: "update_skill", description: "Open a pull request to update SKILL.md using a previously loaded expected_digest. Preserves supporting files. Conflicts require reload and reconciliation.", inputSchema: { type: "object", required: ["uri", "markdown", "expected_digest"], additionalProperties: false, properties: { uri: { type: "string" }, markdown: textSchema, expected_digest: { type: "string", pattern: digestPattern } } }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
   { name: "get_skill_write_status", description: "Check a returned Git commit against the active release and publication workflow. Accepted or a successful workflow alone does not mean published.", inputSchema: { type: "object", required: ["commit"], additionalProperties: false, properties: { commit: { type: "string", pattern: "^[a-f0-9]{40}$" } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
 ];
 
@@ -38,7 +38,7 @@ export function gitClient(env: WriteEnv): GitCall {
       response = await fetch(`${apiRoot}${path}`, { method, headers: { authorization: `Bearer ${(env.SKILLAR_GITHUB_TOKEN ?? env.GISUL_GITHUB_TOKEN)}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "skillar-worker", "x-github-api-version": "2022-11-28" }, redirect: "manual", signal: AbortSignal.timeout(15_000), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     } catch (error) {
       console.error("GitHub transport failed", { method, path, reason: error instanceof Error ? error.message : "unknown" });
-      throw new ReleaseError(`GitHub request outcome is unknown (${method} ${path}); inspect main before retrying a write`, 502);
+      throw new ReleaseError(`GitHub request outcome is unknown (${method} ${path}); inspect GitHub before retrying a write`, 502);
     }
     if (response.status === 403 || response.status === 404) throw new ReleaseError("GitHub did not allow this repository operation. Check the connected account's repository access, App installation, or branch protection; repeated retries will not grant permission.", 403);
     if (!response.ok) throw new ReleaseError([409, 422].includes(response.status) ? "Git changed concurrently or rejected the write; reload and reconcile before retrying" : `GitHub request failed (${response.status})`, [409, 422].includes(response.status) ? 409 : 502);
@@ -122,13 +122,17 @@ export async function skillWrite(env: WriteEnv, tool: string, args: unknown, git
     if (!supportingPath(target) || ![...files].some(file => file === root + target || file.startsWith(root + target + "/"))) throw new ReleaseError(`Missing or invalid supporting reference: ${target}`, 400);
   }
   const nextTree = await git("/git/trees", "POST", { base_tree: parent.tree.sha, tree: [...changes].map(([path, content]) => ({ path, mode: path === existing?.path ? existing.mode : "100644", type: "blob", content })) });
-  const commit = await git("/git/commits", "POST", { message: `${tool === "create_skill" ? "Add" : "Update"} ${name} skill via authenticated MCP`, tree: nextTree.sha, parents: [head] });
+  const title = `${tool === "create_skill" ? "Add" : "Update"} ${name} skill`;
+  const commit = await git("/git/commits", "POST", { message: `${title} via authenticated MCP`, tree: nextTree.sha, parents: [head] });
   assertCommit(commit.sha);
-  try { await git("/git/refs/heads/main", "PATCH", { sha: commit.sha, force: false }); }
-  catch (error) {
-    // A response may be lost after GitHub accepted the update. Read before any retry.
-    const actual = (await git("/git/ref/heads/main")).object.sha;
-    if (actual !== commit.sha) throw new ReleaseError(`Write not confirmed; inspect commit ${commit.sha} and main before retrying. ${error instanceof ReleaseError ? error.message : "Git update failed"}`, error instanceof ReleaseError ? error.status : 502);
+  const branch = `skillar/skills/${name}/${crypto.randomUUID()}`;
+  let pull;
+  try {
+    await git("/git/refs", "POST", { ref: `refs/heads/${branch}`, sha: commit.sha });
+    pull = await git("/pulls", "POST", { title, head: branch, base: "main", body: "Proposed through authenticated Skillar MCP. Review before merging." });
+  } catch (error) {
+    throw new ReleaseError(`Pull request not confirmed; inspect branch ${branch} (commit ${commit.sha}) before retrying. ${error instanceof ReleaseError ? error.message : "GitHub operation failed"}`, error instanceof ReleaseError ? error.status : 502);
   }
-  return { status: "accepted", commit: commit.sha, uri: `skill://skillar/iyen/${name}/SKILL.md`, digest: await sha256(args.markdown), files: changes.size, url: `${webRoot}/commit/${commit.sha}`, note: "Saved to canonical Git main. Publication runs validation and integrity checks asynchronously; call get_skill_write_status, then load_skill to verify the published bytes." };
+  if (!Number.isSafeInteger(pull?.number) || pull.number < 1) throw new ReleaseError(`GitHub did not confirm a pull request number; inspect branch ${branch} before retrying`, 502);
+  return { status: "pending_review", commit: commit.sha, uri: `skill://skillar/iyen/${name}/SKILL.md`, digest: await sha256(args.markdown), files: changes.size, pull_request: pull.number, url: `${webRoot}/pull/${pull.number}`, note: "Review and merge the pull request. Use its merge commit with get_skill_write_status, then reload the skill to verify the published bytes." };
 }
