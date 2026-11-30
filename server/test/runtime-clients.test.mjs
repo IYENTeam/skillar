@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { install as installOmo } from "../../clients/oh-my-openagent/install.mjs";
 import { install as installGajae } from "../../clients/gajae-code/install.mjs";
-import { applyFiles, endpoint, gajaeTransport, omoTransport, planMcp, resolveAgentDir } from "../../clients/runtime-install.mjs";
+import { install as installPi } from "../../clients/pi/install.mjs";
+import { applyFiles, endpoint, gajaeTransport, omoTransport, piTransport, planMcp, resolveAgentDir } from "../../clients/runtime-install.mjs";
 
 const configuredEndpoint = "https://fixture.example/mcp";
 process.env.SKILLAR_MCP_URL = configuredEndpoint;
@@ -27,10 +28,10 @@ async function fixture(t) {
   return root;
 }
 
-test("dry runs neither create profiles nor require a GJC executable", async t => {
+test("dry runs neither create profiles nor require the host executables", async t => {
   const root = await fixture(t);
-  for (const install of [installOmo, installGajae]) {
-    const agentDir = join(root, install === installOmo ? "omo" : "gjc");
+  for (const [host, install] of [["omo", installOmo], ["gjc", installGajae], ["pi", installPi]]) {
+    const agentDir = join(root, host);
     const result = await install({ agentDir, dryRun: true });
     assert.ok(result.files.every(file => file.action === "create"));
     await assert.rejects(access(agentDir), { code: "ENOENT" });
@@ -80,7 +81,7 @@ test("a conflicting loader or registration prevents all installation writes", as
   await rm(join(agentDir, "skills"), { recursive: true });
   const previous = JSON.stringify({ mcpServers: { skillar: { command: "my-existing-adapter" } } });
   await writeFile(join(agentDir, "mcp.json"), previous);
-  for (const install of [installOmo, installGajae]) await assert.rejects(install({ agentDir }), /different skillar registration/);
+  for (const install of [installOmo, installGajae, installPi]) await assert.rejects(install({ agentDir }), /different skillar registration/);
   assert.equal(await readFile(join(agentDir, "mcp.json"), "utf8"), previous);
   assert.deepEqual(await readdir(agentDir), ["mcp.json"]);
 });
@@ -109,6 +110,19 @@ test("a config edited after planning is not overwritten", async t => {
   await writeFile(path, '{"mcpServers":{"new-server":{"command":"keep"}}}');
   await assert.rejects(applyFiles([plan]), /changed during installation/);
   assert.ok(JSON.parse(await readFile(path, "utf8")).mcpServers["new-server"]);
+});
+
+test("Pi uses its own profile and eagerly discovers Skillar through the login bridge", () => {
+  assert.equal(resolveAgentDir("pi", {}, { GJC_CODING_AGENT_DIR: "/other" }, "/example"), "/example/.pi/agent");
+  assert.equal(resolveAgentDir("pi", {}, { PI_CODING_AGENT_DIR: "~/custom" }, "/example"), "/example/custom");
+  assert.equal(resolveAgentDir("pi", { agentDir: "/explicit" }, { PI_CODING_AGENT_DIR: "/other" }), "/explicit");
+  const config = piTransport("/profile with spaces");
+  assert.equal(config.command, "bunx");
+  assert.ok(config.args.includes(configuredEndpoint));
+  assert.equal(config.env.MCP_REMOTE_CONFIG_DIR, "/profile with spaces/skillar/auth");
+  assert.equal(config.lifecycle, "eager");
+  assert.equal(config.directTools, true);
+  assert.equal(JSON.parse(config.args.at(-1)).scope, "skills:read");
 });
 
 test("profile selection and OAuth caches follow runtime-owned directories", () => {

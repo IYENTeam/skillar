@@ -29,6 +29,13 @@ export function parseArgs(args) {
 
 export function resolveAgentDir(runtime, options = {}, env = process.env, home = homedir()) {
   if (options.agentDir) return resolve(options.agentDir);
+  if (runtime === "pi") {
+    const path = env.PI_CODING_AGENT_DIR?.trim();
+    if (!path) return join(home, ".pi", "agent");
+    if (path === "~") return home;
+    if (path.startsWith("~/")) return resolve(home, path.slice(2));
+    return resolve(path);
+  }
   const names = runtime === "oh-my-openagent"
     ? ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"]
     : ["GJC_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"];
@@ -48,6 +55,12 @@ export function gajaeTransport(agentDir, env = process.env) {
 export function omoTransport(agentDir, env = process.env) {
   const { timeout, ...transport } = oauthBridgeTransport(agentDir, omoOauthMetadata, env);
   return { ...transport, connectTimeoutMs: timeout, requestTimeoutMs: timeout };
+}
+
+export function piTransport(agentDir, env = process.env) {
+  const metadata = JSON.stringify({ client_name: "Skillar for Pi", scope: "skills:read" });
+  const { timeout, ...transport } = oauthBridgeTransport(agentDir, metadata, env);
+  return { ...transport, lifecycle: "eager", directTools: true };
 }
 
 function oauthBridgeTransport(agentDir, metadata, env) {

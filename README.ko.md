@@ -136,6 +136,7 @@ skillar eval                                    # 검색 품질 측정
 | Codex | [팀 자체 호스팅 HTTPS + OAuth 플러그인](docs/team-plugin.md) · [Codex 클라이언트](clients/codex/README.md) |
 | oh-my-openagent / OmO 5 (`omo-ai`) | [OAuth stdio 브리지와 탐색 확장](clients/oh-my-openagent/README.md) |
 | Gajae Code (`gjc`) | [OAuth stdio 브리지와 워크플로 연동](clients/gajae-code/README.md) |
+| pi | [OAuth stdio 브리지와 설치 방법](clients/pi/README.md) |
 | OpenClaw | [OAuth stdio 브리지와 부트스트랩 탐색 훅](clients/openclaw/README.md) |
 
 Worker는 `SKILLS_BUCKET`, 읽기용 `SKILLAR_BEARER_TOKEN`, 별도의 게시용 `SKILLAR_PUBLISH_TOKEN`을 사용합니다. `server/ops/`는 새 설치용 템플릿이며 실제 자격 증명이나 운영 중인 배포의 증거가 아닙니다.

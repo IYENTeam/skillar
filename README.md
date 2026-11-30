@@ -138,6 +138,7 @@ The local CLI needs no hosted registry. This repository also contains a separate
 | Codex | [Self-hosted team HTTPS + OAuth plugin](docs/team-plugin.md) · [Codex client](clients/codex/README.md) |
 | oh-my-openagent / OmO 5 (`omo-ai`) | [OAuth stdio bridge and discovery extension](clients/oh-my-openagent/README.md) |
 | Gajae Code (`gjc`) | [OAuth stdio bridge and workflow integration](clients/gajae-code/README.md) |
+| pi | [OAuth stdio bridge and installation](clients/pi/README.md) |
 | OpenClaw | [OAuth stdio bridge and bootstrap discovery hook](clients/openclaw/README.md) |
 
 The Worker uses `SKILLS_BUCKET`, a reader `SKILLAR_BEARER_TOKEN`, and a separate `SKILLAR_PUBLISH_TOKEN` for publication. `server/ops/` contains new-install templates, not live credentials or proof of an active deployment.
