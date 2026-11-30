@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
+import { dashboardProviderHint, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
 import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
@@ -15,7 +15,6 @@ import { publish, changeHead, pinVersion } from "./mutations.ts";
 import { deleteSkill, deleteVersion } from "./deletion.ts";
 import { exportVersion, readResource } from "./objects.ts";
 import { createPrivateSkillSearch } from "./search-index.ts";
-import type { PrivateSkillSearch } from "./search-index.ts";
 import { admitPrivateSkill } from "./rate-limit.ts";
 import { mcpCatalog } from "./mcp.ts";
 import { mcpSearchSchema } from "../private-mcp/catalog-contracts.ts";
@@ -35,12 +34,6 @@ const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/
 
 /** One actor per account, across generations, serializes the complete async operation. */
 export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
-  private search: PrivateSkillSearch | null;
-  private projection: string | null = null;
-  constructor(ctx: DurableObjectState, env: CatalogEnv) {
-    super(ctx, env);
-    this.search = createPrivateSkillSearch(ctx.storage);
-  }
   fetch(request: Request): Promise<Response> {
     return this.ctx.blockConcurrencyWhile(async () => {
       try { return await this.dispatch(request); }
@@ -56,9 +49,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           await storedDeletion(this.env.ACCOUNTS, target) === null) {
         throw new PrivateSkillError(403, "account_not_revoked");
       }
-      this.search?.rebuild([]);
-      this.search = null;
-      this.projection = null;
+      createPrivateSkillSearch(this.ctx.storage).rebuild([]);
       await this.ctx.storage.deleteAll();
       return Response.json({ purged: true }, { headers: privateHeaders });
     }
@@ -99,31 +90,24 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       else if (method === "POST") output = await provider.write(await privateJson(request));
       else if (method === "DELETE") output = await provider.remove();
       else throw new PrivateSkillError(405, "method_not_allowed");
-    } else if (mcpSearch) {
-      const input = mcpSearchSchema.parse(await privateJson(request));
+    } else if (search) {
+      const body = await privateJson(request);
+      const input = mcpSearch ? mcpSearchSchema.parse(body) : { ...searchSchema.parse(body), offset: 0 };
       const settings = await accountSearchProvider(this.ctx.storage, store).read();
       try {
-        output = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true, signal: request.signal,
+        const { total, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
+          signal: request.signal, setupHint: dashboardProviderHint,
           candidates: async () => {
             const entries = await store.projection();
             await store.live();
             return entries;
           },
         });
+        output = mcpSearch ? { ...result, total } : result;
       } catch (error) {
         if (error instanceof SearchProviderError) throw new PrivateSkillError(502, "search_provider_unavailable");
         throw error;
       }
-    } else if (search) {
-      const value = searchSchema.parse(await privateJson(request));
-      const catalog = await store.catalog();
-      const revision = `${principal.generation}:${catalog.revision}`;
-      if (this.search === null) this.search = createPrivateSkillSearch(this.ctx.storage);
-      if (this.projection !== revision) {
-        this.search.rebuild(await store.projection());
-        this.projection = revision;
-      }
-      output = this.search.search(value.query, { mode: value.mode, limit: value.limit });
     } else if (resource) output = await readResource(store, resourceSchema.parse(await privateJson(request)).uri);
     else {
       const segments = path.split("/");

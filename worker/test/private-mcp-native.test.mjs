@@ -353,7 +353,7 @@ test("search provider routes query and candidate metadata only to the authentica
   }
   assert.equal(calls.length, 2);
   assert.deepEqual(d.candidates, []);
-  assert.match(d.abstained.hint, /Configure the search agent provider/);
+  assert.match(d.abstained.hint, /https:\/\/skillar\.sh\/dashboard\/#search-provider\b/);
   const empty = await search("a", "empty selection");
   assert.deepEqual(empty.candidates, []);
   assert.equal(empty.total, 0);

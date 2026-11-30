@@ -86,7 +86,7 @@ export async function privateSkillPagesRequest(request: Request, env: ActivityEn
     }
   }
   let body: string | undefined;
-  if (request.method !== "GET") {
+  if (request.method !== "GET" && !(suffix === "/search-provider" && request.method === "DELETE")) {
     try { body = JSON.stringify(await readBody(request, PRIVATE_SKILL_MAX_REQUEST_BYTES)); }
     catch (error) {
       if (error instanceof ActivityRequestError) {

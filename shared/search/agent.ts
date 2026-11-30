@@ -14,6 +14,9 @@ export function hasSearchProvider(settings?: ProviderSettings): boolean {
 }
 
 export const providerSetupHint = "Configure the search agent provider (SKILLAR_SEARCH_BASE_URL, SKILLAR_SEARCH_API_KEY, SKILLAR_SEARCH_MODEL) before searching.";
+export const dashboardProviderPath = "/dashboard/#search-provider";
+export const dashboardProviderHint = `Configure your search agent provider at https://skillar.sh${dashboardProviderPath} before searching.`;
+export const localProviderHint = "Configure with skillar search-provider set --base-url <url> --model <model> (pipe the API key on stdin).";
 export class SearchProviderError extends Error {}
 
 type Metadata = { name: string; description: string; automatic: boolean };
@@ -101,6 +104,7 @@ export async function selectPrivateSkills<T extends {
   signal?: AbortSignal;
   fetcher?: typeof fetch;
   requireQuery?: boolean;
+  setupHint?: string;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
@@ -115,6 +119,6 @@ export async function selectPrivateSkills<T extends {
     candidates: result.matches.slice(offset, offset + limit).map(({ uri, name, description, invocation, digest }, i) =>
       ({ uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1), matched: [] as string[] })),
     ...(result.matches.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
-      hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : providerSetupHint } } : {}),
+      hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
   };
 }

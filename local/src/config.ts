@@ -38,7 +38,7 @@ export function resolveSkillarHome(env: NodeJS.ProcessEnv): string {
   // Reuse the complete legacy store in place: never split tokens, backups or history.
   const preferred = join(resolveHome(env), ".skillar");
   const legacy = join(resolveHome(env), ".gisool");
-  if (["config.json", "token", "skillar.db", "gisool.db"].some(file => existsSync(join(preferred, file)))) return preferred;
+  if (["config.json", "token", "skillar.db", "gisool.db", "search-provider.json"].some(file => existsSync(join(preferred, file)))) return preferred;
   return existsSync(legacy) ? legacy : preferred;
 }
 

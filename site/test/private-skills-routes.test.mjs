@@ -206,3 +206,30 @@ test("unexpected private backend fields cannot cross the public response boundar
   assert.equal(response.status, 503);
   assert.equal((await response.text()).includes("SENTINEL"), false);
 });
+
+test("dashboard provider storage accepts a bodyless delete and never releases a key", async t => {
+  const f = await fixture(t);
+  let configured = false;
+  f.env.ACTIVITY_SERVICE.fetch = async request => {
+    if (request.method === "POST") {
+      assert.equal((await request.json()).SKILLAR_SEARCH_API_KEY, "fixture-key");
+      configured = true;
+    } else if (request.method === "DELETE") {
+      assert.equal(request.body, null);
+      configured = false;
+    }
+    return Response.json({ configured });
+  };
+  const path = "/api/skills/search-provider";
+  const saved = await f.request(path, { method: "POST", headers: { origin, "content-type": "application/json" },
+    body: { SKILLAR_SEARCH_API_KEY: "fixture-key" } });
+  assert.deepEqual(await saved.json(), { configured: true });
+  assert.deepEqual(await (await f.request(path)).json(), { configured: true });
+  const deleted = await f.request(path, { method: "DELETE", headers: { origin } });
+  assert.deepEqual(await deleted.json(), { configured: false });
+  assert.equal(deleted.headers.get("cache-control"), "no-store");
+  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({ configured: true, SKILLAR_SEARCH_API_KEY: "unexpected-key" });
+  const leaked = await f.request(path);
+  assert.equal(leaked.status, 503);
+  assert.doesNotMatch(await leaked.text(), /unexpected-key/);
+});

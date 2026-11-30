@@ -3,7 +3,8 @@ export { packageVersion } from "../runtime.js";
 import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
-import { selectPrivateSkills, providerSettings } from "../search/agent.js";
+import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
+import { localSearchProvider } from "../search/provider.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
@@ -54,7 +55,7 @@ export function createSearchTool(deps: ToolDeps) {
         return { content: [{ type: "text", text: JSON.stringify({ error: failure }) }], isError: true };
       }
       if (!parsed.success) throw parsed.error;
-      const all = await selectPrivateSkills({ settings: providerSettings(process.env), input: parsed.data, requireQuery: true,
+      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: parsed.data, requireQuery: true,
         candidates: () => deps.catalog.list(), signal: ctx.signal });
       const page = all.candidates;
       const event = searchEvent(ctx, { ...all, candidates: page }, { total: all.total }, now);

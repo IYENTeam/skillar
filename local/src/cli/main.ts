@@ -25,6 +25,8 @@ Usage:
   skillar doctor [--json]                     check service, daemon, packs, index and backups
   skillar service install|remove|status       manage the LaunchAgent / systemd user unit
   skillar mcp-stdio                           stdio MCP proxy to the local daemon
+  skillar search-provider set --base-url <url> --model <model>  read the API key from stdin
+  skillar search-provider clear              remove the saved local search provider
   skillar export <dir> [--with-history]
   skillar import <dir> [--dry-run]
   skillar repair-loads --from <ms> --to <ms> [--limit <n>] [--session <id>...] [--after <event-id>] [--json]
@@ -204,6 +206,8 @@ export async function runMain(argv: string[], opts: { env?: NodeJS.ProcessEnv; i
       }
       case "sync":
         return await (await import("./sync.js")).runSync(rest, env, io);
+      case "search-provider":
+        return await (await import("./search-provider.js")).runSearchProvider(rest, io, env);
       case "skills":
         return await (await import("./private-skills.js")).runPrivateSkills(rest, io, env);
       default:

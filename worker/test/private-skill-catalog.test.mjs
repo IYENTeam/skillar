@@ -1,3 +1,4 @@
+import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -68,7 +69,8 @@ test("two writers have one CAS winner and revision prevents head ABA", async t =
 
 test("pins advance CAS and keep old digest resources searchable through new heads and eviction", async t => {
   // Given an old digest pinned before a new head is published.
-  const f = await fixture(t), first = await packet("oldmarker"), next = await packet("newmarker");
+  const f = await fixture(t, { searchProvider: true }), first = await packet("oldmarker"), next = await packet("newmarker");
+  assert.equal((await f.send("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const base = (await f.publish(first)).body.skill.head;
   const pinned = await f.send(`/${skillId}/pins`, "POST", { base, targetDigest: first.manifestDigest, pinned: true });
   const published = await f.publish(next, pinned.body.skill.head);
@@ -96,7 +98,8 @@ test("pins advance CAS and keep old digest resources searchable through new head
 
 test("authoritative catalog revision replaces search projection after mutations", async t => {
   // Given an existing projected catalog.
-  const f = await fixture(t), first = await packet("first");
+  const f = await fixture(t, { searchProvider: true }), first = await packet("first");
+  assert.equal((await f.send("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   await f.publish(first);
   const search = () => f.send("/search", "POST", { query: "quartz", mode: "discovery", limit: 50 });
   assert.equal((await search()).body.candidates.length, 1);
