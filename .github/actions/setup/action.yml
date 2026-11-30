@@ -1,0 +1,50 @@
+name: CI setup
+description: >-
+  Bun (and optionally Node) toolchain plus the shared/theme builds the
+  workflows were copying step for step. Inputs cover only what varies per job.
+inputs:
+  node:
+    description: Also set up Node 24 with npm caching ("true"/"false").
+    required: false
+    default: "false"
+  cache-dependency-path:
+    description: Lockfile path(s) for the npm cache; used when node is "true".
+    required: false
+    default: ""
+  shared:
+    description: Install and build shared/ ("true"/"false").
+    required: false
+    default: "false"
+  theme:
+    description: >-
+      Install site + local dependencies and build the dashboard theme
+      ("true"/"false").
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: "1.4.5"
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+    - if: inputs.shared == 'true'
+      shell: bash
+      working-directory: shared
+      run: bun install --frozen-lockfile && bun run build
+    - if: inputs.theme == 'true'
+      shell: bash
+      working-directory: site
+      run: bun install --frozen-lockfile
+    - if: inputs.theme == 'true'
+      shell: bash
+      working-directory: local
+      run: bun install --frozen-lockfile
+    - if: inputs.theme == 'true'
+      shell: bash
+      run: bun scripts/build-theme.mjs

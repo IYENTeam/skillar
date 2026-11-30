@@ -7,7 +7,8 @@
   "scripts": {
     "build": "bun --bun tsc -p tsconfig.json",
     "typecheck": "bun --bun tsc -p tsconfig.json --noEmit",
-    "test": "bun test --timeout 30000 ./test"
+    "test": "bun test --timeout 30000 ./test",
+    "ci": "bun install --frozen-lockfile && bun run build && bun run test"
   },
   "dependencies": { "yaml": "^2.9.1", "zod": "^4.1.11" },
   "devDependencies": { "typescript": "^5.9.3" }

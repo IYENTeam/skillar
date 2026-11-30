@@ -9,7 +9,8 @@
     "test": "node --test test/*.test.mjs",
     "test:palette": "node test/command-palette.browser.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "dev:pages": "wrangler pages dev dist --port 8788"
+    "dev:pages": "wrangler pages dev dist --port 8788",
+    "ci": "(cd ../shared && bun install --frozen-lockfile && bun run build) && npm ci && (cd ../local && bun install --frozen-lockfile) && bun ../scripts/build-theme.mjs && npm test && npm run build"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.16",

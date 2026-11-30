@@ -27,32 +27,25 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: ./.github/actions/setup
         with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
+          node: "true"
+          shared: "true"
+      # Restore only the chosen target's config. Pages uses site/wrangler.jsonc;
+      # every Worker target uses worker/wrangler.<target>.production.jsonc.
       - name: Restore private deployment configuration
         env:
           SKILLAR_PRODUCTION_CONFIGS: ${{ secrets.SKILLAR_PRODUCTION_CONFIGS }}
+          TARGET: ${{ inputs.target }}
         run: |
           node --input-type=module <<'JS'
           import { writeFileSync } from 'node:fs';
+          const target = process.env.TARGET;
+          const path = target === 'pages' ? 'site/wrangler.jsonc' : `worker/wrangler.${target}.production.jsonc`;
           const configs = JSON.parse(process.env.SKILLAR_PRODUCTION_CONFIGS);
-          for (const path of [
-            'site/wrangler.jsonc',
-            'worker/wrangler.production.jsonc',
-            'worker/wrangler.activity.production.jsonc',
-            'worker/wrangler.oauth.production.jsonc',
-            'worker/wrangler.parity-probes.production.jsonc',
-            'worker/wrangler.team.production.jsonc',
-            'worker/wrangler.mcp-auth.production.jsonc',
-            'worker/wrangler.mcp.production.jsonc',
-          ]) writeFileSync(path, configs[path], { mode: 0o600 });
+          if (typeof configs[path] !== 'string') throw new Error(`Missing deployment configuration for ${target}`);
+          writeFileSync(path, configs[path], { mode: 0o600 });
           JS
-      - run: bun install --frozen-lockfile && bun run build
-        working-directory: shared
       - if: inputs.target == 'pages'
         run: bun install --frozen-lockfile
         working-directory: local
