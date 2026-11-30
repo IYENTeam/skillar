@@ -1,3 +1,5 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -6,6 +8,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createCodexBridge } from "../dist/codex.js";
 import { searchSkills } from "../../shared/dist/search/skill-search.js";
 
+useTestSearchProvider(beforeProvider, afterProvider);
+
 const make = (source, name, keywords = [], manual = false) => {
   const uri = `skill://skillar/${source}/${name}/SKILL.md`;
   return { uri, frontmatter: { name, description: "Inspect a proposed evaluation", keywords,
@@ -13,7 +17,7 @@ const make = (source, name, keywords = [], manual = false) => {
     resources: [{ uri, size: 0, digest: `sha256:${createHash("sha256").update("").digest("hex")}` }] };
 };
 
-test("ranked discovery preserves exact identities, uses bilingual keywords and respects invocation policy", async t => {
+test("provider selection preserves exact identities and respects invocation policy", async t => {
   const entries = [make("a", "inspector"), make("z", "inspect", ["평가 설계"]),
     make("b", "inspect", ["평가 설계"]), make("c", "inspect-manual", ["평가 설계"], true)];
   let requests = 0;
@@ -34,7 +38,7 @@ test("ranked discovery preserves exact identities, uses bilingual keywords and r
   assert.deepEqual(legacy.skills.map(item => item.uri), entries.map(item => item.uri).sort());
   assert.deepEqual(Object.keys(legacy.skills[0]).sort(), ["description", "name", "uri"]);
   const ranked = await search({ query: "inspect", mode: "explicit" });
-  assert.deepEqual(ranked.skills.slice(0, 2).map(item => item.uri), [entries[2].uri, entries[1].uri], "exact same-named sources stay distinct and rank before substrings");
+  assert.deepEqual(ranked.skills.slice(0, 2).map(item => item.uri), [entries[2].uri, entries[1].uri], "same-named sources stay distinct and preserve provider order");
   const manual = ranked.skills.find(item => item.uri === entries[3].uri);
   assert.equal(manual.invocation, "explicit");
   const discovery = await search({ query: "평가 설계", mode: "discovery" });
@@ -48,8 +52,8 @@ test("ranked discovery preserves exact identities, uses bilingual keywords and r
   assert.equal(next.skills[0].uri, entries[1].uri);
   assert.equal(next.nextOffset, undefined);
   assert.equal((await search({ query: "unknown subject", mode: "automatic" })).totalMatches, 0);
-  assert.equal((await search({ query: "spec", mode: "automatic" })).totalMatches, 0, "short Latin terms cannot match inside another word such as inspector");
-  assert.equal((await search({ query: "spec" })).totalMatches, 4, "legacy clients retain substring behavior");
+  assert.equal((await search({ query: "spec", mode: "automatic" })).totalMatches, 0, "the provider returned no IDs in automatic mode");
+  assert.equal((await search({ query: "spec" })).totalMatches, 4, "legacy mode also follows the provider selection");
   const before = requests;
   for (const args of [{ mode: "automatic" }, { mode: "automatic", query: "  " }, { mode: "discovery" }, { mode: "discovery", query: "  " }, { mode: "typo" }]) {
     assert.equal((await client.callTool({ name: "search_skills", arguments: args })).isError, true);

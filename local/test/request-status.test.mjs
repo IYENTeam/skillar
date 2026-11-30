@@ -1,8 +1,12 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { distImport } from "./_helpers.mjs";
 import { call, modernClient, withDaemon, uriOf, wire, metadata } from "./helpers/mcp.mjs";
 import { openStore, event, NOW } from "./helpers/store.mjs";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 const { requestRecords, summarizeRequests, hasStatus } = await distImport("request-status.js");
 const lifecycle = (id, status, extra = {}, ts = 10) => ({ id: `${id}-${status}`, ts, kind: "skill_request",

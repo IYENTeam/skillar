@@ -14,7 +14,9 @@ import { NegotiatingTransport, ResponseCache, protocolFetch } from "./protocol.j
 import { CallToolResultSchema, ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parse } from "yaml";
 import { z } from "zod";
-import { excerpt, searchSkills, type SearchDocument } from "../../shared/dist/search/skill-search.js";
+import { excerpt, type SearchDocument } from "../../shared/dist/search/skill-search.js";
+
+import { selectSkills, providerSetupHint, providerSettings } from "../../shared/dist/search/agent.js";
 
 const entrySchema = z.object({
   uri: z.string(),
@@ -141,7 +143,7 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
   }
 
   server.registerTool("search_skills", {
-    description: "Find remote skills by task subject without reading bodies. Use discovery for ranked candidates, including invocation=explicit skills that require a user request before application. Automatic filters those out; explicit is for user-requested skills. Use a few subject/outcome terms; if empty, retry once with a shorter subject. Omitted mode preserves legacy matching. Search does not activate skills. Continue with the same query, mode, commit and nextOffset; load only a relevant exact URI with its commit.",
+    description: "Find remote skills by task subject without reading bodies. Use discovery for ranked candidates, including invocation=explicit skills that require a user request before application. Automatic filters those out; explicit is for user-requested skills. Use a few subject/outcome terms; if empty, retry once with a shorter subject. The configured provider receives the query and candidate metadata. Search does not activate skills. Continue with the same query, mode, commit and nextOffset; load only a relevant exact URI with its commit.",
     inputSchema: {
       query: z.string().max(2048).optional(),
       mode: z.enum(["legacy", "automatic", "explicit", "discovery"]).default("legacy"),
@@ -151,37 +153,39 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
     }, annotations,
   }, async ({ query, mode, commit, limit, offset }) => observe("search", { query, mode, limit, offset }, async () => {
     if ((mode === "automatic" || mode === "discovery") && !query?.trim()) throw new Error("Automatic discovery requires a subject; do not enumerate the whole catalog");
-    const documents: SearchDocument[] = [];
-    let cursor: string | undefined;
-    const cursors = new Set<string>();
-    let pages = 0;
     let meta: Metadata | undefined = commit ? { commit } : undefined;
-    do {
-      const params = { ...(cursor ? { cursor } : {}), ...pinnedParams(meta) };
-      const result = await cache.read("skills/list", params, () => client.request({ method: "skills/list", params }, z.object({ ...cacheFields, skills: z.array(entrySchema), nextCursor: z.string().optional(), _meta: metadataSchema.optional() })));
-      if (pages === 0) {
-        if (commit && result._meta?.commit !== commit) throw new Error("Requested catalog commit is unavailable; do not substitute current content");
-        meta = result._meta;
-      }
-      else if (meta?.commit !== result._meta?.commit || meta?.release !== result._meta?.release) throw new Error("Catalog release changed during pagination; retry search_skills");
-      for (const raw of result.skills) {
-        const entry = validateEntry(raw);
-        const keywords = Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((word): word is string => typeof word === "string") : [];
-        documents.push({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description, keywords,
-          automatic: entry.frontmatter["disable-model-invocation"] !== true,
-          digest: entry.resources.find(file => file.uri === entry.uri)!.digest });
-      }
-      cursor = result.nextCursor;
-      if (cursor && cursors.has(cursor)) throw new Error("Server repeated its pagination cursor");
-      if (cursor) cursors.add(cursor);
-      if (++pages >= 100 && cursor) throw new Error("Catalog exceeds 100 pages; use a known skill URI directly");
-    } while (cursor);
-    const matches = searchSkills(documents, query, mode);
+    const { matches, configured } = await selectSkills({ settings: providerSettings(process.env), query, mode, candidates: async () => {
+      const documents: SearchDocument[] = [];
+      let cursor: string | undefined;
+      const cursors = new Set<string>();
+      let pages = 0;
+      do {
+        const params = { ...(cursor ? { cursor } : {}), ...pinnedParams(meta) };
+        const result = await cache.read("skills/list", params, () => client.request({ method: "skills/list", params }, z.object({ ...cacheFields, skills: z.array(entrySchema), nextCursor: z.string().optional(), _meta: metadataSchema.optional() })));
+        if (pages === 0) {
+          if (commit && result._meta?.commit !== commit) throw new Error("Requested catalog commit is unavailable; do not substitute current content");
+          meta = result._meta;
+        }
+        else if (meta?.commit !== result._meta?.commit || meta?.release !== result._meta?.release) throw new Error("Catalog release changed during pagination; retry search_skills");
+        for (const raw of result.skills) {
+          const entry = validateEntry(raw);
+          const keywords = Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((word): word is string => typeof word === "string") : [];
+          documents.push({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description, keywords,
+            automatic: entry.frontmatter["disable-model-invocation"] !== true,
+            digest: entry.resources.find(file => file.uri === entry.uri)!.digest });
+        }
+        cursor = result.nextCursor;
+        if (cursor && cursors.has(cursor)) throw new Error("Server repeated its pagination cursor");
+        if (cursor) cursors.add(cursor);
+        if (++pages >= 100 && cursor) throw new Error("Catalog exceeds 100 pages; use a known skill URI directly");
+      } while (cursor);
+      return documents;
+    } });
     const skills = matches.slice(offset, offset + limit).map(({ uri, name, description, automatic, digest }) => ({
       uri, name, ...excerpt(description, query?.toLowerCase().split(/\s+/).filter(Boolean) ?? []), ...(mode === "legacy" ? {} : { invocation: automatic ? "automatic" : "explicit", digest }),
     }));
     const nextOffset = offset + skills.length < matches.length ? offset + skills.length : undefined;
-    return respond({ origin, release: meta?.release ?? null, commit: meta?.commit ?? null, skills, totalMatches: matches.length, offset, limit, nextOffset, note: "A partial or empty catalog does not exclude skills available by URI." });
+    return respond({ origin, release: meta?.release ?? null, commit: meta?.commit ?? null, skills, totalMatches: matches.length, offset, limit, nextOffset, note: configured ? "A partial or empty catalog does not exclude skills available by URI." : providerSetupHint });
   }));
 
   server.registerTool("load_skill", {

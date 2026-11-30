@@ -1,3 +1,4 @@
+import { fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -27,8 +28,9 @@ async function release(bucket, letter, registration, manual = false) {
 
 async function fixture(t, overrides = {}) {
   const state = { member: true, unavailable: false, revoked: false, identity: 42, repositoryForbidden: false, githubToken: "github-user-token", tokenExpiry: 28800, refreshes: 0, writes: [], calls: [] };
-  const env = Object.fromEntries(Object.entries({ SKILLAR_PUBLIC_URL: origin, SKILLAR_GITHUB_USER_IDS: "42", GITHUB_CLIENT_ID: "github-client", GITHUB_CLIENT_SECRET: "github-secret", SKILLAR_SKILLS_REPOSITORY: "example-org/iyen-skills", SKILLAR_PUBLISH_WORKFLOW: "publish.yml", SKILLAR_BEARER_TOKEN: "legacy-reader", SKILLAR_WRITE_TOKEN: "legacy-writer", SKILLAR_GITHUB_TOKEN: "machine-github-token", SKILLAR_PUBLISH_TOKEN: "publisher", SKILLAR_SERVER_VERSION: "team-fixture", ...overrides }).map(([name, value]) => [name, { type: "text", value }]));
+  const env = Object.fromEntries(Object.entries({ SKILLAR_PUBLIC_URL: origin, SKILLAR_GITHUB_USER_IDS: "42", GITHUB_CLIENT_ID: "github-client", GITHUB_CLIENT_SECRET: "github-secret", SKILLAR_SKILLS_REPOSITORY: "example-org/iyen-skills", SKILLAR_PUBLISH_WORKFLOW: "publish.yml", SKILLAR_BEARER_TOKEN: "legacy-reader", SKILLAR_WRITE_TOKEN: "legacy-writer", SKILLAR_GITHUB_TOKEN: "machine-github-token", SKILLAR_PUBLISH_TOKEN: "publisher", SKILLAR_SERVER_VERSION: "team-fixture", ...fixtureSearchEnv, ...overrides }).map(([name, value]) => [name, { type: "text", value }]));
   const runtime = new Miniflare({ telemetry: { enabled: false }, logRequests: false, workers: [{ config: { type: "worker", name: "team", compatibilityDate: "2026-09-03", compatibilityFlags: ["global_fetch_strictly_public"], manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: (await bundle).outputFiles[0].text } } }, env: { ...env, SKILLS_BUCKET: { type: "r2", name: "skills" }, OAUTH_KV: { type: "kv", id: "oauth" } }, exports: {} }, dev: { outboundService: { type: "fetcher", handler: async request => {
+    if (new URL(request.url).origin === new URL(fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL).origin) return fixtureSearchResponse(request);
     const url = new URL(request.url); state.calls.push({ host: url.host, path: url.pathname });
     if (url.href === "https://github.com/login/oauth/access_token") {
       const body = new URLSearchParams(await request.text());
@@ -129,7 +131,12 @@ test("member login enables direct search/load/read and pins files across later r
   assert.equal(read.text, "Guide a"); assert.equal(read.commit, f.first.commit);
   const directory = await f.tool(token.access_token, "read_skill_file", { skill_uri: uri, uri: uri.replace("/SKILL.md", "/references"), load_id: loaded.load_id });
   assert.equal(directory.resources.length, 1);
-  const empty = await f.tool(token.access_token, "search_skills", { query: "absent" }); assert.equal(empty.totalMatches, 0);
+  const empty = await f.tool(token.access_token, "search_skills", { query: "absent", commit: found.commit });
+  assert.deepEqual(Object.keys(found).sort(), ["commit", "limit", "offset", "origin", "release", "server_version", "skills", "totalMatches"]);
+  assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
+  assert.deepEqual(Object.fromEntries(Object.entries(found.skills[0]).map(([key, value]) => [key, value === null ? null : typeof value])),
+    { uri: "string", name: "string", description: "string", invocation: "string", digest: "string",
+      created_by: null, created_at: null, updated_by: null, updated_at: null });
   const outside = await (await f.rpc(token.access_token, "tools/call", { name: "read_skill_file", arguments: { skill_uri: uri, uri: "skill://skillar/iyen/other/SKILL.md", load_id: loaded.load_id } })).json();
   assert.equal(outside.result.isError, true);
   assert.equal((await f.fetch(`/callback?state=${token.flow.state}&code=replay`, { headers: { cookie: token.flow.cookie } })).status, 400);

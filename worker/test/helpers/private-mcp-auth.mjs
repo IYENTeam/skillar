@@ -50,7 +50,7 @@ async function migrate(db, name) {
 
 // Additional workers may share privateMcpAuthBindings.ACCOUNTS/OAUTH_KV and bind
 // AUTH to worker "private-mcp-authorization". This helper adds no resource server.
-export async function createPrivateMcpAuthFixture(t, { workers = [] } = {}) {
+export async function createPrivateMcpAuthFixture(t, { workers = [], accounts = ["a", "b"] } = {}) {
   const [driver, auth] = await bundles;
   const env = privateMcpAuthBindings;
   const worker = (name, output, bindings) => ({ config: {
@@ -70,7 +70,7 @@ export async function createPrivateMcpAuthFixture(t, { workers = [] } = {}) {
   const db = await runtime.getD1Database("ACCOUNTS");
   for (const name of ["0001_accounts.sql", "0002_activity_accounts.sql", "0003_activity_consent.sql",
     "0004_account_events.sql", "0005_private_skills.sql", "0006_mcp_connections.sql"]) await migrate(db, name);
-  for (const account of ["a", "b"]) {
+  for (const account of accounts) {
     await db.batch([
       db.prepare("INSERT INTO users VALUES (?,?, 'Synthetic Google user','',0,0)")
         .bind(`google-${account}`, `${account}@example.invalid`),
@@ -83,7 +83,7 @@ export async function createPrivateMcpAuthFixture(t, { workers = [] } = {}) {
   await db.prepare("INSERT INTO sessions VALUES (?, 'google-a', ?)")
     .bind("c".repeat(32), Math.floor(Date.now() / 1000) + 3600).run();
   const authDb = await runtime.getD1Database("ACCOUNTS", "private-mcp-authorization");
-  assert.equal((await authDb.prepare("SELECT count(*) AS total FROM accounts").first()).total, 2);
+  assert.equal((await authDb.prepare("SELECT count(*) AS total FROM accounts").first()).total, accounts.length);
   const call = async (operation, path = "/", options = {}) => {
     const response = await runtime.dispatchFetch("http://fixture.internal/", {
       method: "POST", redirect: "manual", headers: { "content-type": "application/json" },

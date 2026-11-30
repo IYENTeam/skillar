@@ -1,3 +1,5 @@
+import { useTestSearchProvider } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -13,6 +15,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { parseUpstreamOptions } from '../dist/codex.js';
 import { pluginConnection } from '../../clients/codex/install-plugin.mjs';
 import { modernParams, MODERN_VERSION } from "../dist/protocol.js";
+
+useTestSearchProvider(beforeProvider, afterProvider);
 
 test('HTTP configuration rejects insecure endpoints, embedded credentials and ambiguous modes', () => {
   const args = ['--origin', 'worker', '--http-url', 'https://skills.example/mcp', '--bearer-token-file', '/secrets/skillar'];

@@ -1,3 +1,5 @@
+import { useTestSearchProvider, fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
+import { before as beforeProvider, after as afterProvider } from "node:test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
@@ -15,6 +17,8 @@ import { NegotiatingTransport, protocolFetch, modernParams } from "../../server/
 import { createCodexBridge } from "../../server/dist/codex.js";
 import { gajaeTransport, remotePackage } from "../../clients/runtime-install.mjs";
 
+useTestSearchProvider(beforeProvider, afterProvider);
+
 const hash = text => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const token = "direct-worker-fixture-token";
 const publishToken = "release-publisher-fixture-token";
@@ -27,8 +31,9 @@ async function fixture(t, bearer = token, writes = false, outbound, native = fal
   const runtime = new Miniflare({ telemetry: { enabled: false }, logRequests: false, workers: [{ config: {
     type: "worker", name: "direct-test", compatibilityDate: "2026-09-03",
     manifest: { mainModule: "index.js", modules },
-    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value])), exports: {},
-  }, ...(outbound ? { dev: { outboundService: { type: "fetcher", handler: outbound } } } : {}) }] });
+    env: Object.fromEntries(Object.entries({ SKILLAR_NATIVE_TOOLS: { type: "text", value: String(native) }, ...(writes ? { SKILLAR_WRITE_TOKEN: { type: "text", value: "fixture-write-token" }, SKILLAR_GITHUB_TOKEN: { type: "text", value: "fixture-github-token" } } : {}), SKILLS_BUCKET: { type: "r2", name: "SKILLS_BUCKET" }, SKILLAR_BEARER_TOKEN: { type: "text", value: bearer }, SKILLAR_ALLOWED_ORIGINS: { type: "text", value: "https://client.example" }, SKILLAR_PUBLISH_TOKEN: { type: "text", value: publishToken } }).map(([key, value]) => [legacy ? key.replace(/^SKILLAR_/, "GISUL_") : key, value]).concat(Object.entries(fixtureSearchEnv).map(([key, value]) => [key, { type: "text", value }]))), exports: {},
+  }, dev: { outboundService: { type: "fetcher", handler: request => new URL(request.url).origin === new URL(fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL).origin
+    ? fixtureSearchResponse(request) : outbound ? outbound(request) : Response.error() } } }] });
   t.after(() => runtime.dispose());
   const bucket = await runtime.getR2Bucket("SKILLS_BUCKET");
   const endpoint = new URL("/mcp", await runtime.ready);

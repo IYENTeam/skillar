@@ -28,15 +28,17 @@ async function migrate(db, name) {
   assert.equal(current, "");
   await db.batch(statements);
 }
-export async function createPrivateMcpNativeFixture(t) {
+export async function createPrivateMcpNativeFixture(t, { outboundService, accounts } = {}) {
   const [activity, resource] = await bundles;
-  const worker = (name, bundle, env, exports = {}) => ({ config: {
+  const worker = (name, bundle, env, exports = {}) => ({
+    ...(outboundService && name === "private-mcp-native-activity" ? { dev: { outboundService: { type: "fetcher", handler: outboundService } } } : {}),
+    config: {
     type: "worker", name, compatibilityDate: "2026-09-03", compatibilityFlags: ["nodejs_compat"],
     manifest: { mainModule: "index.js", modules: { "index.js": {
       type: "esm", contents: bundle.outputFiles[0].text,
     } } }, env, exports,
   } });
-  const f = await createPrivateMcpAuthFixture(t, { workers: [
+  const f = await createPrivateMcpAuthFixture(t, { accounts, workers: [
     worker("private-mcp-native-activity", activity, {
       ...privateMcpAuthBindings,
       ACTIVITY: { type: "d1", name: "native-mcp-activity", id: "native-mcp-activity" },

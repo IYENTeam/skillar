@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 // relative imports into dist; keep the local package's declared zod dependency.
 for (const facade of [
   "sync/cloud-wire", "sync/command-wire", "analysis/kernel", "api/report-kernel", "catalog/fields",
-  "search/index", "search/fts", "search/lexical", "search/fusion", "search/guidance", "skills/package",
+  "search/agent", "search/index", "search/fts", "search/lexical", "search/fusion", "search/guidance", "skills/package",
 ]) {
   await build({
     entryPoints: [fileURLToPath(new URL(`src/${facade}.ts`, import.meta.url))],

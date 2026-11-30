@@ -1,3 +1,4 @@
+import { hasSearchProvider, providerSetupHint, type ProviderSettings } from "../../shared/search/agent.ts";
 import { packRead, packReadTools } from "./pack-tools.ts";
 import { packWrite, packWriteTools } from "./pack-writer.ts";
 import { corsHeaders, jsonResponse, readBody, validBearer } from "./http.ts";
@@ -7,7 +8,7 @@ import { skillWrite, writeTools } from "./skill-writer.ts";
 import { publisherFetch } from "./release-publisher.ts";
 import { readTools, skillRead } from "./skill-tools.ts";
 
-export interface DirectEnv {
+export interface DirectEnv extends ProviderSettings {
   SKILLS_BUCKET: R2Bucket;
   SKILLAR_BEARER_TOKEN: string;
   GISUL_BEARER_TOKEN?: string;
@@ -104,7 +105,11 @@ export async function serveMcp(request: Request, env: DirectEnv, trusted?: { can
         catch (error) { return respond({ content: [{ type: "text", text: error instanceof ReleaseError ? error.message : "Pack could not be read or verified" }], isError: true }); }
       }
       if (native && readTools.some(tool => tool.name === params.name)) {
-        try { return respond({ content: [{ type: "text", text: JSON.stringify(await skillRead(env.SKILLS_BUCKET, String(params.name), params.arguments ?? {}, url.origin, serverInfo.version)) }], isError: false }); }
+        try {
+          const result = await skillRead(env.SKILLS_BUCKET, String(params.name), params.arguments ?? {}, url.origin, serverInfo.version, env, request.signal);
+          return respond({ content: [{ type: "text", text: JSON.stringify(result) },
+            ...(params.name === "search_skills" && !hasSearchProvider(env) ? [{ type: "text", text: providerSetupHint }] : [])], isError: false });
+        }
         catch (error) { return respond({ content: [{ type: "text", text: error instanceof ReleaseError ? error.message : "Skill could not be read or verified" }], isError: true }); }
       }
       if (!canWrite) return rpcError(request, rpc.id, -32001, "A configured write credential is required", 403);

@@ -1,3 +1,4 @@
+import { startTestSearchProvider } from "../../../scripts/test-search-provider.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -189,7 +190,9 @@ test("daemon end to end: MCP, OTLP and hook ingest, dashboard API, restart, and 
 
   const sb = sandbox(t);
   const port = await freePort();
-  const tokenEnv = sb.env;
+  const provider = await startTestSearchProvider();
+  t.after(() => provider.stop());
+  const tokenEnv = { ...sb.env, ...provider.env };
   writeConfig(tokenEnv, port, sb.roots);
   let daemon = await startDaemon(tokenEnv, port);
   const token = readFileSync(join(tokenEnv.SKILLAR_HOME, "token"), "utf8").trim();
