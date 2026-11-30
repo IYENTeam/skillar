@@ -32,7 +32,7 @@ export function createDispatcher(deps: ToolDeps) {
       case "tools/call": {
         const { name, arguments: args } = toolParams.parse(params);
         if (name !== SEARCH_TOOL.name) throw new RpcError(-32602, `Unknown tool: ${name}`);
-        result = search(args, ctx);
+        result = await search(args, ctx);
         break;
       }
       case "skills/list":

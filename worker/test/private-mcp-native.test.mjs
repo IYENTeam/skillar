@@ -302,3 +302,56 @@ test("malformed local trace metadata returns invalid params before recording a r
   }
   assert.equal((await f.db.prepare("SELECT count(*) AS n FROM device_streams").first()).n, 0);
 });
+
+test("search provider routes query and candidate metadata only to the authenticated account's endpoint", async t => {
+  const calls = [];
+  const f = await fixture(t, { accounts: ["a", "b", "d"], outboundService: async req => {
+    const { model, messages } = await req.json();
+    const data = JSON.parse(messages[1].content);
+    calls.push({ url: req.url, authorization: req.headers.get("authorization"), model, ...data });
+    return Response.json({ choices: [{ message: { content: data.query === "empty selection" ? "[]" : "[2,0,0]" } }] });
+  } });
+  for (const account of ["a", "b", "d"]) {
+    const value = await packet(`---\nname: skill-${account}\ndescription: private metadata ${account}\n---\nprivate body ${account}\n`);
+    assert.equal((await f.publish(value, null, browser(account))).status, 200);
+  }
+  for (const account of ["a", "b"]) {
+    const settings = {
+      SKILLAR_SEARCH_BASE_URL: `https://provider-${account}.example.com/v1`,
+      SKILLAR_SEARCH_API_KEY: `synthetic-key-${account}`,
+      SKILLAR_SEARCH_MODEL: `model-${account}`,
+    };
+    for (const method of ["POST", "GET"]) {
+      const reply = await f.api("/search-provider", method, method === "POST" ? settings : undefined, browser(account));
+      assert.equal(reply.status, 200);
+      assert.deepEqual(reply.body, { configured: true });
+    }
+  }
+  const search = async (account, query) => {
+    const issued = await f.manage("POST", { name: "isolated search", expiresInDays: 1, recordActivity: false }, browser(account));
+    assert.equal(issued.status, 201);
+    const result = completed(await f.mcp(issued.body.token, "tools/call", {
+      name: "search_skills", arguments: { query },
+    }));
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    return result.structuredContent;
+  };
+  const [a, b, d] = await Promise.all([search("a", "query a"), search("b", "query b"), search("d", "query d")]);
+  assert.ok(a && b && d, JSON.stringify(calls));
+  for (const [account, result] of [["a", a], ["b", b]]) {
+    assert.equal(result.total, 1);
+    assert.equal(result.candidates[0].name, `skill-${account}`);
+    assert.deepEqual(calls.find(call => call.query === `query ${account}`), {
+      url: `https://provider-${account}.example.com/v1/chat/completions`,
+      authorization: `Bearer synthetic-key-${account}`, model: `model-${account}`, mode: "discovery",
+      query: `query ${account}`, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
+    });
+  }
+  assert.equal(calls.length, 2);
+  assert.deepEqual(d.candidates, []);
+  assert.match(d.abstained.hint, /Configure the search agent provider/);
+  const empty = await search("a", "empty selection");
+  assert.deepEqual(empty.candidates, []);
+  assert.equal(empty.total, 0);
+  assert.equal(calls.length, 3);
+});

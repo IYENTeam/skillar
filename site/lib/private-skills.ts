@@ -46,6 +46,7 @@ async function authority(
 function releasedSchema(method: string, suffix: string): z.ZodType {
   if (suffix === "" && method === "GET") return privateSkillCatalogSchema;
   if (suffix === "/identity" && method === "GET") return privateSkillIdentitySchema;
+  if (suffix === "/search-provider") return z.strictObject({ configured: z.boolean() });
   if (suffix === "/search") return privateSkillSearchResultSchema;
   if (suffix === "/resources/read") return privateSkillReadSchema;
   if (/^\/[^/]+\/versions\/[^/]+$/.test(suffix) && method === "GET") return privateSkillExportSchema;
@@ -70,6 +71,7 @@ export async function privateSkillPagesRequest(request: Request, env: ActivityEn
   const device = url.pathname.startsWith("/v1/");
   const prefix = device ? "/v1/skills" : "/api/skills";
   const suffix = url.pathname.slice(prefix.length).replace(/\/$/, "");
+  if (device && suffix === "/search-provider") return activityError(404, "not_found");
   const readOnly = request.method === "GET" ||
     (request.method === "POST" && (suffix === "/search" || suffix === "/resources/read"));
   const authorized = await authority(request, env, device, !readOnly);

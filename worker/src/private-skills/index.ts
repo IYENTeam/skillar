@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
+import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import {
@@ -91,9 +93,29 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     };
     else if ((path === "" || path === "/") && method === "GET") output = await store.catalog();
     else if (path === "/mcp/catalog" && method === "GET") output = await mcpCatalog(store);
-    else if (search) {
-      const body = await privateJson(request);
-      const value = mcpSearch ? mcpSearchSchema.parse(body) : searchSchema.parse(body);
+    else if (path === "/search-provider" && principal.kind === "browser") {
+      const provider = accountSearchProvider(this.ctx.storage, store);
+      if (method === "GET") output = await provider.status();
+      else if (method === "POST") output = await provider.write(await privateJson(request));
+      else if (method === "DELETE") output = await provider.remove();
+      else throw new PrivateSkillError(405, "method_not_allowed");
+    } else if (mcpSearch) {
+      const input = mcpSearchSchema.parse(await privateJson(request));
+      const settings = await accountSearchProvider(this.ctx.storage, store).read();
+      try {
+        output = await selectPrivateSkills({ settings, input, publicOnly: true, signal: request.signal,
+          candidates: async () => {
+            const entries = await store.projection();
+            await store.live();
+            return entries;
+          },
+        });
+      } catch (error) {
+        if (error instanceof SearchProviderError) throw new PrivateSkillError(502, "search_provider_unavailable");
+        throw error;
+      }
+    } else if (search) {
+      const value = searchSchema.parse(await privateJson(request));
       const catalog = await store.catalog();
       const revision = `${principal.generation}:${catalog.revision}`;
       if (this.search === null) this.search = createPrivateSkillSearch(this.ctx.storage);
@@ -101,9 +123,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         this.search.rebuild(await store.projection());
         this.projection = revision;
       }
-      output = "offset" in value
-        ? this.search.page(value.query ?? "", value)
-        : this.search.search(value.query, { mode: value.mode, limit: value.limit });
+      output = this.search.search(value.query, { mode: value.mode, limit: value.limit });
     } else if (resource) output = await readResource(store, resourceSchema.parse(await privateJson(request)).uri);
     else {
       const segments = path.split("/");

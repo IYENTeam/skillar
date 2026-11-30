@@ -1,4 +1,5 @@
-import { excerpt, searchSkills, type SearchMode } from "../../shared/search/skill-search.ts";
+import { selectSkills, type ProviderSettings } from "../../shared/search/agent.ts";
+import { excerpt, type SearchMode } from "../../shared/search/skill-search.ts";
 import { canonicalUri, manifestDigest, readDirectory, readResource, readSnapshot, resolveAlias } from "./release-reader.ts";
 import { ReleaseError } from "./r2-objects.ts";
 
@@ -12,7 +13,7 @@ export const readTools = [
   { name: "read_skill_file", description: "Read a declared text file or list a directory from the loaded skill's immutable release. Pass the exact skill URI and load_id returned by load_skill.", inputSchema: { type: "object", additionalProperties: false, required: ["skill_uri", "uri", "load_id"], properties: { skill_uri: string, uri: string, load_id: string } }, annotations },
 ];
 
-export async function skillRead(bucket: R2Bucket, name: string, input: unknown, origin: string, serverVersion: string): Promise<Record<string, unknown>> {
+export async function skillRead(bucket: R2Bucket, name: string, input: unknown, origin: string, serverVersion: string, settings?: ProviderSettings, signal?: AbortSignal): Promise<Record<string, unknown>> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ReleaseError("Expected tool arguments", 400);
   const args = input as Record<string, unknown>;
   const definition = readTools.find(tool => tool.name === name);
@@ -26,10 +27,11 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
     const { query, offset = 0, limit = 5, mode = "legacy" } = args;
     if ((query !== undefined && (typeof query !== "string" || query.length > 2048)) || !Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
     if ((mode === "automatic" || mode === "discovery") && !(query as string | undefined)?.trim()) throw new ReleaseError("Automatic discovery requires a subject", 400);
-    const documents = snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description,
+    const { matches } = await selectSkills({ settings, signal, query: query as string | undefined, mode: mode as SearchMode,
+      candidates: () => snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description,
       keywords: Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((s): s is string => typeof s === "string") : [],
-      automatic: entry.frontmatter["disable-model-invocation"] !== true, digest: entry.resources.find(file => file.uri === entry.uri)!.digest }));
-    const matches = searchSkills(documents, query as string | undefined, mode as SearchMode);
+      automatic: entry.frontmatter["disable-model-invocation"] !== true, digest: entry.resources.find(file => file.uri === entry.uri)!.digest })),
+    });
     const registrations = new Map(snapshot.inventory.skills.map(entry => [entry.uri, entry.registration ?? unknownRegistration]));
     const skills = matches.slice(offset as number, (offset as number) + (limit as number)).map(({ uri, name, description, automatic, digest }) => ({ uri, name, ...excerpt(description, (query as string | undefined)?.toLowerCase().split(/\s+/).filter(Boolean) ?? []), ...registrations.get(uri), ...(mode === "legacy" ? {} : { invocation: automatic ? "automatic" : "explicit", digest }) }));
     return { ...meta, skills, totalMatches: matches.length, offset, limit, ...((offset as number) + skills.length < matches.length ? { nextOffset: (offset as number) + skills.length } : {}) };

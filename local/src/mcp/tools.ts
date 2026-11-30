@@ -3,7 +3,7 @@ export { packageVersion } from "../runtime.js";
 import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
-import { SEARCH_TOOL_GUIDANCE } from "../search/guidance.js";
+import { selectPrivateSkills, providerSettings } from "../../../shared/dist/search/agent.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
@@ -29,16 +29,16 @@ export const searchSchema = z.object({
 
 export const SEARCH_TOOL = {
   name: "search_skills",
-  description: `Find local skills for the current task without reading their bodies. ${SEARCH_TOOL_GUIDANCE} Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
+  description: `Find local skills for the current task without reading their bodies. The configured provider selects candidates from query and skill metadata. Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
   inputSchema: z.toJSONSchema(searchSchema, { target: "draft-2020-12", io: "input" }),
-  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
 
 /** This daemon has one authorization context; clientInfo never partitions the rate limit. */
 export function createSearchTool(deps: ToolDeps) {
   let windowStart = 0;
   let calls = 0;
-  return (args: Record<string, unknown> | undefined, ctx: McpCallContext) => {
+  return async (args: Record<string, unknown> | undefined, ctx: McpCallContext) => {
     const attempt = beginRequest(deps.ingest, ctx, "search");
     try {
       const now = deps.ingest.now?.() ?? Date.now();
@@ -54,18 +54,18 @@ export function createSearchTool(deps: ToolDeps) {
         return { content: [{ type: "text", text: JSON.stringify({ error: failure }) }], isError: true };
       }
       if (!parsed.success) throw parsed.error;
-      const { query, mode, limit, offset } = parsed.data;
-      const all = deps.search.search(query ?? "", { mode, limit: Math.max(1, deps.catalog.list().length) });
-      const page = all.candidates.slice(offset, offset + limit);
-      const event = searchEvent(ctx, { ...all, candidates: page }, { total: all.candidates.length }, now);
+      const all = await selectPrivateSkills({ settings: providerSettings(process.env), input: parsed.data,
+        candidates: () => deps.catalog.list(), signal: ctx.signal });
+      const page = all.candidates;
+      const event = searchEvent(ctx, { ...all, candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest);
-      attempt.finish("succeeded", { total: all.candidates.length, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
+      attempt.finish("succeeded", { total: all.total, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
       const body = {
         trace_id: all.traceId,
         candidates: page.map(({ uri, name, description, score, rank, invocation, digest }) => ({ uri, name, description, score, rank, invocation, digest })),
         ...(all.abstained ? { abstained: all.abstained } : {}),
-        total: all.candidates.length,
+        total: all.total,
         note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",
       };
       return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };

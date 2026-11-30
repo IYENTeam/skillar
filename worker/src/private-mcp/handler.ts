@@ -11,7 +11,6 @@ import type { McpContext } from "../../../shared/mcp-auth.ts";
 import { decodePrivateSkillBytes } from "../../../shared/private-skill-package.ts";
 import { parsePrivateSkillUri } from "../../../shared/private-skills.ts";
 import { splitSkillMarkdown } from "../../../shared/skill-fields.ts";
-import { SEARCH_TOOL_GUIDANCE } from "../../../shared/search/guidance.ts";
 import type { McpResourceEnv } from "./contracts.ts";
 import type { McpCatalog } from "./catalog-contracts.ts";
 import { mcpSearchSchema } from "./catalog-contracts.ts";
@@ -102,10 +101,10 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
-    description: `Find private published skills without reading their bodies. ${SEARCH_TOOL_GUIDANCE} ` +
+    description: `Find private published skills without reading their bodies. The configured provider receives the query and candidate metadata. ` +
       "Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with resources/read.",
     inputSchema: mcpSearchSchema,
-    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
     const result = await backend.search(input, ctx.mcpReq.signal);
     const candidates = result.candidates.map(candidate => ({
