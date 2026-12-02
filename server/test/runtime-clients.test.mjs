@@ -116,13 +116,12 @@ test("Pi uses its own profile and eagerly discovers Skillar through the login br
   assert.equal(resolveAgentDir("pi", {}, { GJC_CODING_AGENT_DIR: "/other" }, "/example"), "/example/.pi/agent");
   assert.equal(resolveAgentDir("pi", {}, { PI_CODING_AGENT_DIR: "~/custom" }, "/example"), "/example/custom");
   assert.equal(resolveAgentDir("pi", { agentDir: "/explicit" }, { PI_CODING_AGENT_DIR: "/other" }), "/explicit");
-  const config = piTransport("/profile with spaces");
-  assert.equal(config.command, "bunx");
-  assert.ok(config.args.includes(configuredEndpoint));
-  assert.equal(config.env.MCP_REMOTE_CONFIG_DIR, "/profile with spaces/skillar/auth");
+  const config = piTransport();
+  assert.equal(config.command, "bun");
+  assert.deepEqual(config.args.slice(2), ["pi", configuredEndpoint, "file"]);
+  assert.equal(piTransport("keychain").args.at(-1), "keychain");
   assert.equal(config.lifecycle, "eager");
   assert.equal(config.directTools, true);
-  assert.equal(JSON.parse(config.args.at(-1)).scope, "skills:read");
 });
 
 test("profile selection and OAuth caches follow runtime-owned directories", () => {

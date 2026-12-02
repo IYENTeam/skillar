@@ -1,5 +1,3 @@
 #!/usr/bin/env bun
-import { login } from "../oauth-login.mjs";
-
-try { await login("pi"); }
-catch (error) { console.error(error.message); process.exitCode = 1; }
+process.argv.splice(2, 0, 'pi');
+await import('../hosted/login.mjs');

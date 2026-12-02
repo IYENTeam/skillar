@@ -8,11 +8,12 @@ const adapter = "npm:pi-mcp-adapter@2.10.0";
 
 export async function install(options = {}) {
   const agentDir = resolveAgentDir("pi", options);
-  const files = [await planMcp(join(agentDir, "mcp.json"), piTransport(agentDir))];
+  const store = options.store ?? "file";
+  const files = [await planMcp(join(agentDir, "mcp.json"), piTransport(store))];
   const env = { PI_CODING_AGENT_DIR: agentDir };
   const summary = planSummary("pi", agentDir, files, {
     package: { command: ["pi", "install", adapter], env },
-    authentication: `Run bun clients/pi/login.mjs --agent-dir ${JSON.stringify(agentDir)} before starting pi with this profile.`,
+    authentication: `If no token is provisioned, run bun clients/hosted/login.mjs pi --store ${store}.`,
     dryRun: !!options.dryRun,
   });
   if (options.dryRun) return summary;
@@ -29,8 +30,8 @@ export async function install(options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const options = parseArgs(process.argv.slice(2));
-    if (options.help) console.log("Usage: bun clients/pi/install.mjs [--agent-dir PATH] [--dry-run]\nInstalls pi-mcp-adapter and the profile's Skillar OAuth MCP registration. Requires pi, npm and Bun.");
+    const options = parseArgs(process.argv.slice(2), { hosted: true });
+    if (options.help) console.log("Usage: bun clients/pi/install.mjs [--agent-dir PATH] [--store file|keychain] [--dry-run]\nInstalls pi-mcp-adapter and the profile's Skillar OAuth MCP registration. Requires pi, npm and Bun.");
     else console.log(JSON.stringify(await install(options), null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
