@@ -11,21 +11,10 @@ private upload. Add the remote HTTP endpoint in your MCP client and start its
 OAuth flow. The approval page uses the existing Google account session; it
 does not give the client your Google cookie or Google tokens.
 
-For Codex, the OAuth configuration is:
-
-```toml
-[mcp_servers.skillar]
-url = "https://skillar.sh/mcp"
-```
-
-Use the client's normal MCP login command. For clients without browser OAuth,
-create a personal access token on `/connections/`. It is shown once, masked
-initially, and defaults to seven days; the maximum is thirty days. The server
-stores its hash, not its plaintext. A Codex PAT configuration additionally sets:
-
-```toml
-bearer_token_env_var = "SKILLAR_MCP_TOKEN"
-```
+For Codex and pi, follow the [hosted runtime guide](../clients/hosted/README.md).
+Use browser login for a reusable session, or provision a personal access token
+from `/connections/` for unattended use. A PAT is shown only once, defaults to
+seven days, and lasts at most thirty days. The server stores its hash.
 
 Supply that environment variable through your normal secret manager. Do not
 reuse a device connector credential or put a Google session cookie in an MCP

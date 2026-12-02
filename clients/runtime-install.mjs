@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function endpoint(env = process.env) {
   const value = env.SKILLAR_MCP_URL ?? env.GISUL_MCP_URL;
@@ -15,12 +16,13 @@ export const remotePackage = "mcp-remote@0.14.3";
 export const oauthMetadata = JSON.stringify({ client_name: "Skillar for Gajae Code", scope: "skills:read" });
 export const omoOauthMetadata = JSON.stringify({ client_name: "Skillar for OmO", scope: "skills:read" });
 
-export function parseArgs(args) {
+export function parseArgs(args, { hosted = false } = {}) {
   const options = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--help") options.help = true;
+    else if (hosted && arg === "--store" && ["file", "keychain"].includes(args[i + 1])) options.store = args[++i];
     else if (arg === "--agent-dir" && args[i + 1] && !args[i + 1].startsWith("--")) options.agentDir = resolve(args[++i]);
     else throw new Error(`Unknown or incomplete argument: ${arg}. Use --help.`);
   }
@@ -57,10 +59,14 @@ export function omoTransport(agentDir, env = process.env) {
   return { ...transport, connectTimeoutMs: timeout, requestTimeoutMs: timeout };
 }
 
-export function piTransport(agentDir, env = process.env) {
-  const metadata = JSON.stringify({ client_name: "Skillar for Pi", scope: "skills:read" });
-  const { timeout, ...transport } = oauthBridgeTransport(agentDir, metadata, env);
-  return { ...transport, lifecycle: "eager", directTools: true };
+export function hostedTransport(runtime, store = "file", env = process.env) {
+  if (!["file", "keychain"].includes(store)) throw new Error("Choose --store file or --store keychain");
+  const url = endpoint({ SKILLAR_MCP_URL: env.SKILLAR_MCP_URL ?? "https://skillar.sh/mcp" });
+  return { command: "bun", args: ["--no-env-file", fileURLToPath(new URL("./hosted/bridge.mjs", import.meta.url)), runtime, url, store] };
+}
+
+export function piTransport(store, env = process.env) {
+  return { type: "stdio", ...hostedTransport("pi", store, env), exposure: "direct" };
 }
 
 function oauthBridgeTransport(agentDir, metadata, env) {

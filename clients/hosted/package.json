@@ -1,0 +1,8 @@
+{
+  "name": "skillar-hosted-runtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1"
+  }
+}

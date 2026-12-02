@@ -1,5 +1,7 @@
 # Codex plugin
 
+**Private account MCP:** see the [hosted runtime guide](../hosted/README.md) for Skillar-only file storage, injected tokens and Keychain opt-in.
+
 **Team OAuth installation:** use the [native HTTPS plugin](../../docs/team-plugin.md). It has no local adapter, Node or SSH dependency. The instructions below describe the retained personal/legacy adapter, which is a separate deployment path.
 
 Skillar's Codex adapter exposes `search_skills`, `load_skill`, `read_skill_file`,
