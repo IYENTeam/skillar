@@ -311,7 +311,7 @@ test("malformed local trace metadata returns invalid params before recording a r
   assert.equal((await f.db.prepare("SELECT count(*) AS n FROM device_streams").first()).n, 0);
 });
 
-test("search provider routes query and candidate metadata only to the authenticated account's endpoint", async t => {
+test("search provider routes query, task context and candidate metadata only to the authenticated account's endpoint", async t => {
   const calls = [];
   const f = await fixture(t, { accounts: ["a", "b", "d"], outboundService: async req => {
     const { model, messages } = await req.json();
@@ -340,34 +340,49 @@ test("search provider routes query and candidate metadata only to the authentica
       assert.deepEqual(reply.body, { configured: true, model: `model-${account}` });
     }
   }
-  const search = async (account, query) => {
+  const tokens = new Map();
+  for (const account of ["a", "b", "d"]) {
     const issued = await f.manage("POST", { name: "isolated search", expiresInDays: 1, recordActivity: false }, browser(account));
     assert.equal(issued.status, 201);
-    const result = completed(await f.mcp(issued.body.token, "tools/call", {
-      name: "search_skills", arguments: { query },
-    }));
-    if (account === "d") return result;
+    tokens.set(account, issued.body.token);
+  }
+  const search = async (account, args) => completed(await f.mcp(tokens.get(account), "tools/call", {
+    name: "search_skills", arguments: args,
+  }));
+  await Promise.all(["a", "b"].flatMap(account => [false, true].map(async contextual => {
+    const current_task = `Task ${account}`, next_action = `Action ${account}`;
+    const query = contextual ? `Current task: ${current_task}\nNext action: ${next_action}` : `query ${account}`;
+    const result = await search(account, contextual ? { current_task, next_action } : { query });
     assert.equal(result.isError, undefined, JSON.stringify(result));
-    return result.structuredContent;
-  };
-  const [a, b, d] = await Promise.all([search("a", "query a"), search("b", "query b"), search("d", "query d")]);
-  assert.ok(a && b && d, JSON.stringify(calls));
-  for (const [account, result] of [["a", a], ["b", b]]) {
-    assert.equal(result.total, 1);
-    assert.equal(result.candidates[0].name, `skill-${account}`);
-    assert.deepEqual(calls.find(call => call.query === `query ${account}`), {
+    assert.equal(result.structuredContent.total, 1);
+    assert.equal(result.structuredContent.candidates[0].name, `skill-${account}`);
+    assert.deepEqual(calls.filter(call => call.query === query), [{
       url: `https://provider-${account}.example.com/v1/chat/completions`,
       authorization: `Bearer synthetic-key-${account}`, model: `model-${account}`, mode: "discovery",
-      query: `query ${account}`, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
-    });
-  }
-  assert.equal(calls.length, 2);
-  assert.equal(d.isError, true);
-  assert.equal(d.content[0].text, "search_provider_not_configured");
-  const empty = await search("a", "empty selection");
-  assert.deepEqual(empty.candidates, []);
-  assert.equal(empty.total, 0);
-  assert.equal(calls.length, 3);
+      query, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
+    }]);
+  })));
+  const missing = await search("d", { current_task: "Task d", next_action: "Action d" });
+  assert.equal(missing.isError, true);
+  assert.equal(missing.content[0].text, "search_provider_not_configured");
+  assert.equal(calls.length, 4);
+});
+
+test("unconfigured legacy MCP query keeps the empty result and setup hint", async t => {
+  const f = await fixture(t), { token } = await f.pat();
+  const reply = completed(await f.mcp(token, "tools/call", {
+    name: "search_skills", arguments: { query: "quartz" },
+  }));
+  assert.equal(reply.isError, undefined);
+  const parsed = JSON.parse(reply.content[0].text);
+  assert.deepEqual(parsed, reply.structuredContent);
+  assert.match(parsed.trace_id, /^[a-f0-9-]{36}$/);
+  assert.equal(parsed.total, 0);
+  assert.deepEqual(parsed.candidates, []);
+  assert.deepEqual(parsed.abstained, {
+    reason: "no_overlap",
+    hint: "Configure your search agent provider at https://skillar.sh/dashboard/#search-provider before searching.",
+  });
 });
 
 test("hosted search sends public and account-private candidates together and reads the original", async t => {

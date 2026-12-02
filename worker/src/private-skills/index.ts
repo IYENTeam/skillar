@@ -101,7 +101,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         ...mcpInput, ...(contextual ? { query: `Current task: ${mcpInput.current_task}\nNext action: ${mcpInput.next_action}` } : {}),
       };
       const settings = await accountSearchProvider(this.ctx.storage, store).read();
-      if (mcpSearch && input.query?.trim() && !hasSearchProvider(settings)) {
+      if (contextual && !hasSearchProvider(settings)) {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
       try {
@@ -122,7 +122,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total } : result;
       } catch (error) {
         if (error instanceof SearchProviderError) {
-          if (mcpSearch && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");
+          if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");
           throw new PrivateSkillError(502, "search_provider_unavailable");
         }
         throw error;

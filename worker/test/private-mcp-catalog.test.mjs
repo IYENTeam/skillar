@@ -168,7 +168,10 @@ test("catalog and provider results stay isolated even with identical skill IDs",
   await f.seed("account-b");
   const before = await search(f, { query: "quartz" });
   assert.deepEqual((await catalog(f, browser("account-b"))).body, { revision: 0, skills: [] });
-  assert.equal((await search(f, { query: "quartz" }, browser("account-b"))).body.error, "search_provider_not_configured");
+  const unconfigured = await search(f, { query: "quartz" }, browser("account-b"));
+  assert.equal(unconfigured.status, 200);
+  assert.deepEqual(unconfigured.body.candidates, []);
+  assert.match(unconfigured.body.abstained.hint, /dashboard\/#search-provider/);
   // When B publishes independent Unicode metadata under A's same UUID.
   const foreign = await packet("", [], markdown("工具"));
   assert.equal((await f.publish(foreign, null, browser("account-b"))).status, 200);

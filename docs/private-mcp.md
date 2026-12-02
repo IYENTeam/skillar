@@ -36,9 +36,12 @@ upload local files. An unchecked connection creates no observation stream.
   consented load with its search. Instead of `query`, send both `current_task`
   and `next_action` (up to 1,024 characters each). Both inputs use the account's
   search agent. A recommendation adds a one-line `reason` to the candidate.
-  No match returns `abstained.reason: "no_overlap"`; provider setup, failure,
-  and timeout return `isError: true` with `search_provider_not_configured`,
-  `search_provider_unavailable`, or `search_provider_timeout`, respectively.
+  No match returns `abstained.reason: "no_overlap"`. For context calls, a missing
+  provider, provider failure, and timeout return `isError: true` with
+  `search_provider_not_configured`, `search_provider_unavailable`, or
+  `search_provider_timeout`, respectively. Existing `query` calls keep the empty
+  result with a setup hint when no provider is configured, and the existing
+  error response for provider failures.
   The provider deadline is 12 seconds. Context goes to the account's configured
   provider but is not included in the search observation. Do not send secrets
   or conversation history.
