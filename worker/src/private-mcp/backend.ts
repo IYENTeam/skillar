@@ -28,6 +28,9 @@ export function storageUri(uri: string): string {
   return value;
 }
 
+const searchPath = "/v1/private-skills/mcp/search";
+export class SearchToolError extends Error {}
+
 export function mcpBackend(env: McpResourceEnv, context: McpContext) {
   async function call(path: string, signal: AbortSignal, input?: unknown) {
     signal.throwIfAborted();
@@ -41,7 +44,12 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
     }));
     signal.throwIfAborted();
     if (!response.ok) {
-      await response.body?.cancel();
+      if (path === searchPath && [424, 502, 504].includes(response.status)) {
+        const failed = z.object({ error: z.enum([
+          "search_provider_not_configured", "search_provider_unavailable", "search_provider_timeout",
+        ]) }).safeParse(await response.json().catch(() => null));
+        if (failed.success) throw new SearchToolError(failed.data.error);
+      } else await response.body?.cancel();
       throw new ProtocolError(
         response.status === 400 || response.status === 404 ? ProtocolErrorCode.InvalidParams :
           ProtocolErrorCode.InternalError,
@@ -65,7 +73,7 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
       return mcpCatalogSchema.parse(await call("/v1/private-skills/mcp/catalog", signal));
     },
     async search(input: unknown, signal: AbortSignal) {
-      return mcpSearchResultSchema.parse(await call("/v1/private-skills/mcp/search", signal, input));
+      return mcpSearchResultSchema.parse(await call(searchPath, signal, input));
     },
     async read(uri: string, signal: AbortSignal) {
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {

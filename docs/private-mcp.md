@@ -33,7 +33,15 @@ upload local files. An unchecked connection creates no observation stream.
 - `search_skills` keeps the local query, mode, offset, limit, ranking, abstention,
   true total and `trace_id` contract. Pass the returned trace identifier in
   request `_meta["app.skillar/traceId"]` when reading a resource to correlate a
-  consented load with its search.
+  consented load with its search. Instead of `query`, send both `current_task`
+  and `next_action` (up to 1,024 characters each). Both inputs use the account's
+  search agent. A recommendation adds a one-line `reason` to the candidate.
+  No match returns `abstained.reason: "no_overlap"`; provider setup, failure,
+  and timeout return `isError: true` with `search_provider_not_configured`,
+  `search_provider_unavailable`, or `search_provider_timeout`, respectively.
+  The provider deadline is 12 seconds. Context goes to the account's configured
+  provider but is not included in the search observation. Do not send secrets
+  or conversation history.
 - For omo/senpi, send the calling agent session ID as request
   `params._meta.sessionId` along with MCP client info. Clients that can only
   attach a session ID via transport can use `X-Skillar-Omo-Session-Id` (UUID);
