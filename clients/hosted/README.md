@@ -15,7 +15,9 @@ bridge binds credentials to the configured endpoint and runtime.
   the existing `[mcp_servers.skillar]` table. If a plugin already provides
   Skillar, disable that registration before adding this one. Leave
   `mcp_oauth_credentials_store` and all other MCP settings unchanged.
-- **pi:** Run `bun clients/pi/install.mjs`. Use `--agent-dir PATH` to select a
+- **pi 1.7.x:** Run `bun clients/pi/install.mjs` to register with built-in MCP.
+  See the [pi guide](../pi/README.md) if the profile already loads an external
+  MCP extension. Use `--agent-dir PATH` to select a
   profile. If the installer finds a different Skillar entry, back up that
   profile's `mcp.json` and remove only the old Skillar entry before retrying.
   `--dry-run` previews the config without installing anything.
@@ -29,7 +31,8 @@ Skillar registration from your backup.
 
 ## Headless and Keychain
 
-Inject `SKILLAR_MCP_TOKEN` into the runtime process using your secret manager. It
+Browser login requires a terminal (TTY). For headless access, inject
+`SKILLAR_MCP_TOKEN` into the runtime process using your secret manager. It
 wins over either store and is never persisted by the bridge. An unset, empty,
 or whitespace-only variable selects the configured store. A rejected injected
 token does not fall back to stored credentials.

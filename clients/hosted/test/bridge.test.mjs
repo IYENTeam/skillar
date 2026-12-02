@@ -40,7 +40,9 @@ before(async () => {
     for await (const chunk of req) raw += chunk;
     const { id, method, params } = JSON.parse(raw);
     if (id === undefined) return res.writeHead(202).end();
-    const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'skillar-fixture', version: '1' } }
+    const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'skillar-fixture', version: '1' } }
+      : method === 'tools/list' ? { tools: [{ name: 'search_skills', inputSchema: { type: 'object' } }] }
+      : method === 'resources/read' && params.uri === 'skill://fixture/readable' ? { contents: [{ uri: params.uri, text: 'Fixture skill body' }] }
       : { content: [{ type: 'text', text: req.headers.authorization === 'Bearer fixture-injected' ? 'injected' : 'stored' }] };
     json({ jsonrpc: '2.0', id, result });
   });
@@ -86,6 +88,21 @@ test('0600 file fallback, injected priority, and separate recovery paths', async
   await store.write({ tokens: { access_token: 'fixture-expired' } });
   await assert.rejects(invoke(home, ''), /session expired/);
   if (process.platform !== 'darwin') await assert.rejects(invoke(home, '', 'keychain'), /Keychain storage requires macOS/);
+});
+
+test('pi bridge forwards tool discovery and resource reads', async () => {
+  const home = await mkdtemp(join(root, 'resource-'));
+  const client = new Client({ name: 'fixture-client', version: '1' });
+  const transport = new StdioClientTransport({ command: 'bun', args: ['--no-env-file', entrypoint, 'pi', url, 'file'], env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected' } });
+  try {
+    await client.connect(transport, { timeout: 10000 });
+    assert.ok(client.getServerCapabilities().resources);
+    assert.equal((await client.listTools()).tools[0].name, 'search_skills');
+    const uri = 'skill://fixture/readable';
+    assert.deepEqual((await client.readResource({ uri })).contents, [{ uri, text: 'Fixture skill body' }]);
+  } finally {
+    await client.close();
+  }
 });
 
 test('OAuth refresh persists the replacement for a fresh process', async () => {

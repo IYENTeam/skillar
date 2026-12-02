@@ -10,6 +10,9 @@ try {
     throw new Error('Usage: bun clients/hosted/login.mjs <codex|pi> [--store file|keychain]');
   }
   if (injected()) throw new Error(`Unset ${tokenEnv} before browser login. The injected token is never saved.`);
+  if (!process.stdin.isTTY) {
+    throw new Error(`Skillar browser login requires a TTY. Retry in a terminal, or use ${tokenEnv} or a pre-provisioned 0600 credential file with the file store for headless access.`);
+  }
   const destination = endpoint({ SKILLAR_MCP_URL: process.env.SKILLAR_MCP_URL ?? 'https://skillar.sh/mcp' });
   const store = credentialStore(destination, backend, runtime);
   await store.read();

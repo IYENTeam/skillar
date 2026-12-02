@@ -112,7 +112,7 @@ test("a config edited after planning is not overwritten", async t => {
   assert.ok(JSON.parse(await readFile(path, "utf8")).mcpServers["new-server"]);
 });
 
-test("Pi uses its own profile and eagerly discovers Skillar through the login bridge", () => {
+test("Pi uses its own profile and exposes Skillar through built-in MCP", () => {
   assert.equal(resolveAgentDir("pi", {}, { GJC_CODING_AGENT_DIR: "/other" }, "/example"), "/example/.pi/agent");
   assert.equal(resolveAgentDir("pi", {}, { PI_CODING_AGENT_DIR: "~/custom" }, "/example"), "/example/custom");
   assert.equal(resolveAgentDir("pi", { agentDir: "/explicit" }, { PI_CODING_AGENT_DIR: "/other" }), "/explicit");
@@ -120,8 +120,25 @@ test("Pi uses its own profile and eagerly discovers Skillar through the login br
   assert.equal(config.command, "bun");
   assert.deepEqual(config.args.slice(2), ["pi", configuredEndpoint, "file"]);
   assert.equal(piTransport("keychain").args.at(-1), "keychain");
-  assert.equal(config.lifecycle, "eager");
-  assert.equal(config.directTools, true);
+  assert.equal(config.exposure, "direct");
+});
+
+test("Pi registers built-in MCP without changing installed packages or other servers", async t => {
+  const agentDir = await fixture(t);
+  const configPath = join(agentDir, "mcp.json");
+  const settingsPath = join(agentDir, "settings.json");
+  const other = { command: "other-mcp" };
+  const settings = JSON.stringify({ packages: ["npm:another-extension"] });
+  await writeFile(configPath, JSON.stringify({ mcpServers: { other } }));
+  await writeFile(settingsPath, settings);
+  const run = () => installPi({ agentDir, store: "keychain" });
+  await run();
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(config.mcpServers.other, other);
+  assert.equal(config.mcpServers.skillar.exposure, "direct");
+  assert.equal(config.mcpServers.skillar.args.at(-1), "keychain");
+  assert.equal(await readFile(settingsPath, "utf8"), settings);
+  assert.equal((await run()).files[0].action, "unchanged");
 });
 
 test("profile selection and OAuth caches follow runtime-owned directories", () => {

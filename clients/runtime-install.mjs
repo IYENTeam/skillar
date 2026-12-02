@@ -66,7 +66,7 @@ export function hostedTransport(runtime, store = "file", env = process.env) {
 }
 
 export function piTransport(store, env = process.env) {
-  return { type: "stdio", ...hostedTransport("pi", store, env), lifecycle: "eager", directTools: true };
+  return { type: "stdio", ...hostedTransport("pi", store, env), exposure: "direct" };
 }
 
 function oauthBridgeTransport(agentDir, metadata, env) {
