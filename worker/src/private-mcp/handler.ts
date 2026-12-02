@@ -14,7 +14,7 @@ import { splitSkillMarkdown } from "../../../shared/skill-fields.ts";
 import type { McpResourceEnv } from "./contracts.ts";
 import type { McpCatalog } from "./catalog-contracts.ts";
 import { mcpSearchSchema } from "./catalog-contracts.ts";
-import { mcpBackend, mcpUri, storageUri } from "./backend.ts";
+import { mcpBackend, mcpUri, SearchToolError, storageUri } from "./backend.ts";
 import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
@@ -103,22 +103,29 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
-    description: `Find public catalog and account-private published skills without reading their bodies. The configured provider receives the query and candidate metadata. ` +
-      "Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with resources/read.",
+    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history, or use a short query. " +
+      "The account's configured provider receives the input and candidate metadata. Returns ranked candidates, reasons and a trace_id; read chosen URIs with resources/read.",
     inputSchema: mcpSearchSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
-    const result = await backend.search(input, ctx.mcpReq.signal);
+    const result = await backend.search(input, ctx.mcpReq.signal).catch((error: unknown) => {
+      if (error instanceof SearchToolError) return error;
+      throw error;
+    });
+    if (result instanceof SearchToolError) {
+      return { isError: true, content: [{ type: "text", text: result.message }] };
+    }
     const candidates = result.candidates.map(candidate => ({
       ...candidate, uri: candidate.uri.startsWith(publicSkillPrefix) ? candidate.uri : mcpUri(candidate.uri),
       matched: [...candidate.matched],
     }));
-    await backend.observe({ kind: "search", observation: { ...result, candidates },
+    await backend.observe({ kind: "search", observation: { ...result,
+      candidates: candidates.map(({ reason: _reason, ...candidate }) => candidate) },
       identity: identityFor(ctx.mcpReq._meta) }, ctx.mcpReq.signal);
     const body = {
       trace_id: result.traceId,
-      candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest }) =>
-        ({ uri, name, description, score, rank, invocation, digest })),
+      candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
+        ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
       ...(result.abstained === undefined ? {} : { abstained: result.abstained }),
       total: result.total,
       note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",

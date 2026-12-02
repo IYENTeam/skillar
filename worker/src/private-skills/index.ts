@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { dashboardProviderHint, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
+import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
 import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
@@ -95,11 +95,18 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       else throw new PrivateSkillError(405, "method_not_allowed");
     } else if (search) {
       const body = await privateJson(request);
-      const input = mcpSearch ? mcpSearchSchema.parse(body) : { ...searchSchema.parse(body), offset: 0 };
+      const mcpInput = mcpSearch ? mcpSearchSchema.parse(body) : undefined;
+      const contextual = mcpInput?.current_task !== undefined;
+      const input = mcpInput === undefined ? { ...searchSchema.parse(body), offset: 0 } : {
+        ...mcpInput, ...(contextual ? { query: `Current task: ${mcpInput.current_task}\nNext action: ${mcpInput.next_action}` } : {}),
+      };
       const settings = await accountSearchProvider(this.ctx.storage, store).read();
+      if (contextual && !hasSearchProvider(settings)) {
+        throw new PrivateSkillError(424, "search_provider_not_configured");
+      }
       try {
         const { total, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
-          signal: request.signal, setupHint: dashboardProviderHint,
+          signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
           candidates: async () => {
             const entries = await store.projection();
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
@@ -111,9 +118,13 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             return [...entries, ...publicEntries];
           },
         });
-        output = mcpSearch ? { ...result, total } : result;
+        // Do not put task context into the consented search observation.
+        output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total } : result;
       } catch (error) {
-        if (error instanceof SearchProviderError) throw new PrivateSkillError(502, "search_provider_unavailable");
+        if (error instanceof SearchProviderError) {
+          if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");
+          throw new PrivateSkillError(502, "search_provider_unavailable");
+        }
         throw error;
       }
     } else if (resource) output = await readResource(store, resourceSchema.parse(await privateJson(request)).uri);

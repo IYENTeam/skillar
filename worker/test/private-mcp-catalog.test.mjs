@@ -85,7 +85,10 @@ test("search pages provider selections beyond fifty with a true pre-pagination t
   }
   for (const { body: { total, ...result } } of [first, empty]) {
     assert.equal(total, 55);
-    privateSkillSearchResultSchema.parse(result);
+    privateSkillSearchResultSchema.parse({ ...result, candidates: result.candidates.map(({ reason, ...candidate }) => {
+      assert.ok(reason);
+      return candidate;
+    }) });
   }
   assert.equal(first.body.candidates.length, 50);
   assert.equal(legacy.body.candidates.length, 50);
@@ -122,7 +125,8 @@ test("search preserves Local defaults and bounds and excludes explicit-only entr
   assert.equal(boundary.status, 200);
   for (const input of [{ query: "x".repeat(2049) }, { mode: "other" }, { limit: 0 }, { limit: 51 },
     { limit: 1.5 }, { offset: -1 }, { offset: 0.5 }, { offset: Number.MAX_SAFE_INTEGER + 1 },
-    { query: null }, { extra: true }]) {
+    { query: null }, { extra: true }, { current_task: "task" }, { next_action: "action" },
+    { current_task: "task", next_action: " " }, { query: "query", current_task: "task", next_action: "action" }]) {
     assert.equal((await search(f, input)).status, 400, JSON.stringify(input));
   }
 });
@@ -164,7 +168,10 @@ test("catalog and provider results stay isolated even with identical skill IDs",
   await f.seed("account-b");
   const before = await search(f, { query: "quartz" });
   assert.deepEqual((await catalog(f, browser("account-b"))).body, { revision: 0, skills: [] });
-  assert.equal((await search(f, { query: "quartz" }, browser("account-b"))).body.total, 0);
+  const unconfigured = await search(f, { query: "quartz" }, browser("account-b"));
+  assert.equal(unconfigured.status, 200);
+  assert.deepEqual(unconfigured.body.candidates, []);
+  assert.match(unconfigured.body.abstained.hint, /dashboard\/#search-provider/);
   // When B publishes independent Unicode metadata under A's same UUID.
   const foreign = await packet("", [], markdown("工具"));
   assert.equal((await f.publish(foreign, null, browser("account-b"))).status, 200);

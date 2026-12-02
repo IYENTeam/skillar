@@ -146,7 +146,8 @@ test("the actual OAuth resource wrapper supports the SDK legacy transport", asyn
 });
 
 test("only explicit recording writes remote MCP observations through the account actor", async t => {
-  const f = await fixture(t), value = await packet();
+  const f = await fixture(t, { outboundService: fixtureSearchResponse }), value = await packet();
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   await f.publish(value);
   const issued = await f.pat(true);
   const found = completed(await f.mcp(issued.token, "tools/call", {
@@ -166,7 +167,8 @@ test("only explicit recording writes remote MCP observations through the account
 
 for (const recordActivity of [false, true]) test(
   `real Pages bridge completes native OAuth with explicit recording=${recordActivity}`, async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { outboundService: fixtureSearchResponse });
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const session = await f.forward("session", origin, { method: "GET" });
   const cookie = session.body.cookie;
   const pages = async (path, { method = "GET", body, headers = {}, signedIn = true } = {}) => {
@@ -274,7 +276,8 @@ test("browser authorization failures recover in HTML without changing API errors
 });
 
 test("concurrent consented MCP calls serialize native recording cuts without dropping observations", async t => {
-  const f = await fixture(t), issued = await f.pat(true);
+  const f = await fixture(t, { outboundService: fixtureSearchResponse }), issued = await f.pat(true);
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   await f.publish(await packet());
   const calls = await Promise.all(Array.from({ length: 3 }, () => f.mcp(issued.token, "tools/call", {
     name: "search_skills", arguments: { query: "quartz" },
@@ -308,7 +311,7 @@ test("malformed local trace metadata returns invalid params before recording a r
   assert.equal((await f.db.prepare("SELECT count(*) AS n FROM device_streams").first()).n, 0);
 });
 
-test("search provider routes query and candidate metadata only to the authenticated account's endpoint", async t => {
+test("search provider routes query, task context and candidate metadata only to the authenticated account's endpoint", async t => {
   const calls = [];
   const f = await fixture(t, { accounts: ["a", "b", "d"], outboundService: async req => {
     const { model, messages } = await req.json();
@@ -337,33 +340,49 @@ test("search provider routes query and candidate metadata only to the authentica
       assert.deepEqual(reply.body, { configured: true, model: `model-${account}` });
     }
   }
-  const search = async (account, query) => {
+  const tokens = new Map();
+  for (const account of ["a", "b", "d"]) {
     const issued = await f.manage("POST", { name: "isolated search", expiresInDays: 1, recordActivity: false }, browser(account));
     assert.equal(issued.status, 201);
-    const result = completed(await f.mcp(issued.body.token, "tools/call", {
-      name: "search_skills", arguments: { query },
-    }));
+    tokens.set(account, issued.body.token);
+  }
+  const search = async (account, args) => completed(await f.mcp(tokens.get(account), "tools/call", {
+    name: "search_skills", arguments: args,
+  }));
+  await Promise.all(["a", "b"].flatMap(account => [false, true].map(async contextual => {
+    const current_task = `Task ${account}`, next_action = `Action ${account}`;
+    const query = contextual ? `Current task: ${current_task}\nNext action: ${next_action}` : `query ${account}`;
+    const result = await search(account, contextual ? { current_task, next_action } : { query });
     assert.equal(result.isError, undefined, JSON.stringify(result));
-    return result.structuredContent;
-  };
-  const [a, b, d] = await Promise.all([search("a", "query a"), search("b", "query b"), search("d", "query d")]);
-  assert.ok(a && b && d, JSON.stringify(calls));
-  for (const [account, result] of [["a", a], ["b", b]]) {
-    assert.equal(result.total, 1);
-    assert.equal(result.candidates[0].name, `skill-${account}`);
-    assert.deepEqual(calls.find(call => call.query === `query ${account}`), {
+    assert.equal(result.structuredContent.total, 1);
+    assert.equal(result.structuredContent.candidates[0].name, `skill-${account}`);
+    assert.deepEqual(calls.filter(call => call.query === query), [{
       url: `https://provider-${account}.example.com/v1/chat/completions`,
       authorization: `Bearer synthetic-key-${account}`, model: `model-${account}`, mode: "discovery",
-      query: `query ${account}`, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
-    });
-  }
-  assert.equal(calls.length, 2);
-  assert.deepEqual(d.candidates, []);
-  assert.match(d.abstained.hint, /https:\/\/skillar\.sh\/dashboard\/#search-provider\b/);
-  const empty = await search("a", "empty selection");
-  assert.deepEqual(empty.candidates, []);
-  assert.equal(empty.total, 0);
-  assert.equal(calls.length, 3);
+      query, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
+    }]);
+  })));
+  const missing = await search("d", { current_task: "Task d", next_action: "Action d" });
+  assert.equal(missing.isError, true);
+  assert.equal(missing.content[0].text, "search_provider_not_configured");
+  assert.equal(calls.length, 4);
+});
+
+test("unconfigured legacy MCP query keeps the empty result and setup hint", async t => {
+  const f = await fixture(t), { token } = await f.pat();
+  const reply = completed(await f.mcp(token, "tools/call", {
+    name: "search_skills", arguments: { query: "quartz" },
+  }));
+  assert.equal(reply.isError, undefined);
+  const parsed = JSON.parse(reply.content[0].text);
+  assert.deepEqual(parsed, reply.structuredContent);
+  assert.match(parsed.trace_id, /^[a-f0-9-]{36}$/);
+  assert.equal(parsed.total, 0);
+  assert.deepEqual(parsed.candidates, []);
+  assert.deepEqual(parsed.abstained, {
+    reason: "no_overlap",
+    hint: "Configure your search agent provider at https://skillar.sh/dashboard/#search-provider before searching.",
+  });
 });
 
 test("hosted search sends public and account-private candidates together and reads the original", async t => {
@@ -405,4 +424,59 @@ test("hosted search sends public and account-private candidates together and rea
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
   const read = completed(await f.mcp(issued.body.token, "resources/read", { uri: publicUri }));
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
+});
+
+test("task context and a legacy query share hosted MCP selection; abstention differs from provider failures", { timeout: 35000 }, async t => {
+  const calls = [];
+  const f = await fixture(t, { outboundService: async req => {
+    const { messages } = await req.json();
+    const data = JSON.parse(messages[1].content);
+    calls.push({ prompt: messages[0].content, ...data });
+    if (data.query.endsWith("Stall")) await new Promise(resolve => setTimeout(resolve, 12500));
+    if (data.query.endsWith("Fail")) return new Response(null, { status: 502 });
+    const action = data.query.split("\nNext action: ").at(-1);
+    const target = { quartz: "deploy", "Deploy quartz": "deploy", "Check invoices": "billing" }[action];
+    const chosen = data.candidates.find(c => c.name === target);
+    return Response.json({ choices: [{ message: { content: JSON.stringify(chosen ? [
+      { id: chosen.id, reason: `Matches ${target}\nwork.` },
+    ] : []) } }] });
+  } });
+  const skill = (name, description) => packet(`---\nname: ${name}\ndescription: ${description}\n---\nProof: ${name}.\n`);
+  const deployment = await skill("deploy", "Deploy quartz"), billing = await skill("billing", "Check invoices");
+  assert.equal((await f.publish(deployment)).status, 200);
+  assert.equal((await f.publish(billing, null, browser(), "268b4d0b-ffe7-4ba4-b36b-4cef802b2f77")).status, 200);
+  const { token } = await f.pat(true);
+  const search = async args => completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args }));
+  const forAction = next_action => search({ current_task: "Close the weekly checklist", next_action });
+  async function expectFailure(promise, error) {
+    const reply = await promise;
+    assert.equal(reply.isError, true);
+    assert.equal(reply.content[0].text, error);
+    assert.equal(reply.structuredContent, undefined);
+  }
+  await expectFailure(forAction("Deploy quartz"), "search_provider_not_configured");
+  assert.equal(calls.length, 0);
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const legacy = await search({ query: "quartz" });
+  const deploy = await forAction("Deploy quartz"), audit = await forAction("Check invoices");
+  // The old text parser and the structured MCP result see the same candidate contract.
+  assert.deepEqual(JSON.parse(legacy.content[0].text), legacy.structuredContent);
+  assert.deepEqual(legacy.structuredContent.candidates, deploy.structuredContent.candidates);
+  assert.equal(legacy.structuredContent.candidates[0].uri, wire(deployment));
+  assert.equal(new Set(calls.map(call => call.prompt)).size, 1);
+  assert.deepEqual(calls.map(({ query }) => query), ["quartz",
+    "Current task: Close the weekly checklist\nNext action: Deploy quartz",
+    "Current task: Close the weekly checklist\nNext action: Check invoices"]);
+  for (const [result, name] of [[deploy, "deploy"], [audit, "billing"]]) {
+    const hit = result.structuredContent.candidates[0];
+    assert.equal(hit.name, name);
+    assert.equal(hit.reason, `Matches ${name} work.`);
+    const read = completed(await f.mcp(token, "resources/read", { uri: hit.uri }));
+    assert.ok(read.contents[0].text.includes(`Proof: ${name}.`));
+  }
+  const none = await forAction("Plant tulips");
+  assert.equal(none.structuredContent.abstained.reason, "no_overlap");
+  assert.deepEqual(none.structuredContent.candidates, []);
+  await expectFailure(forAction("Fail"), "search_provider_unavailable");
+  await expectFailure(forAction("Stall"), "search_provider_timeout");
 });
