@@ -18,7 +18,12 @@ export const dashboardProviderPath = "/dashboard/#search-provider";
 export const dashboardProviderHint = `Configure your search agent provider at https://skillar.sh${dashboardProviderPath} before searching.`;
 export const localProviderHint = "Configure with skillar search-provider set --base-url <url> --model <model> (pipe the API key on stdin).";
 export class SearchProviderError extends Error {
-  constructor(message: string, readonly timedOut = false) { super(message); }
+  readonly timedOut: boolean;
+
+  constructor(message: string, timedOut = false) {
+    super(message);
+    this.timedOut = timedOut;
+  }
 }
 
 type Metadata = { name: string; description: string; automatic: boolean };
