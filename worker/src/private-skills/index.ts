@@ -107,7 +107,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const projection = mcpSearch ? await mcpSearchProjection(store) : undefined;
       const allowed = projection?.allowed == null ? null : new Set(projection.allowed);
       try {
-        const { total, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
+        const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
           permit: entry => allowed === null || entry.uri.startsWith(publicSkillPrefix) || allowed.has(entry.uri),
           candidates: async () => {
@@ -126,7 +126,10 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           throw new PrivateSkillError(409, "assignments_changed");
         }
         // Do not put task context into the consented search observation.
-        output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total } : result;
+        output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
+          ...(restrictedMatch ? { abstained: { reason: "permission_denied",
+            hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
+        } : result;
       } catch (error) {
         if (error instanceof SearchProviderError) {
           if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");

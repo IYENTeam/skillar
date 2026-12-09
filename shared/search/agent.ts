@@ -147,8 +147,9 @@ export async function selectPrivateSkills<T extends {
     }),
   });
   const visible = result.matches.filter(candidate => candidate.permitted);
-  const denied = visible.length === 0 && result.matches.length > 0;
+  const restrictedMatch = visible.length === 0 && result.matches.length > 0;
   return {
+    restrictedMatch,
     traceId: crypto.randomUUID(), query, mode, total: visible.length,
     elapsedMs: Date.now() - start,
     candidates: visible.slice(offset, offset + limit).map((candidate, i) => {
@@ -160,9 +161,7 @@ export async function selectPrivateSkills<T extends {
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),
-    ...(denied ? { abstained: { reason: "permission_denied" as const,
-      hint: "Matching skills were excluded because this connection does not have permission to use them." } } :
-      visible.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
+    ...(visible.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
         hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
   };
 }
