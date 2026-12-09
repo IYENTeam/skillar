@@ -68,7 +68,7 @@ export async function requireAssignedVersion(store: PrivateSkillStore, skillId: 
 
 export async function mcpSearchProjection(store: PrivateSkillStore) {
   const p = store.principal;
-  if (p.kind !== "mcp") return { allowed: await store.projection(), blocked: [] };
+  if (p.kind !== "mcp") return { entries: await store.projection(), allowed: null };
   const rows = await store.env.ACCOUNTS.prepare(`SELECT v.entry_json, a.digest=v.digest AS allowed
     FROM private_skill_versions v JOIN private_skills s USING(account_id,generation,skill_id)
     LEFT JOIN agent_skill_assignments a ON a.account_id=v.account_id AND a.generation=v.generation
@@ -76,9 +76,11 @@ export async function mcpSearchProjection(store: PrivateSkillStore) {
     WHERE v.account_id=? AND v.generation=? AND s.tombstoned=0 AND v.deleting_revision IS NULL
     AND (v.digest=a.digest OR (a.digest IS NULL AND (v.digest=s.digest OR v.pinned=1)))
     ORDER BY v.skill_id,v.digest`).bind(p.connectionId, p.accountId, p.generation).all();
-  const allowed: z.infer<typeof searchEntrySchema>[] = [], blocked: typeof allowed = [];
+  const entries: z.infer<typeof searchEntrySchema>[] = [], allowed: string[] = [];
   for (const row of z.array(z.object({ entry_json: z.string(), allowed: z.number().nullable() })).parse(rows.results)) {
-    (row.allowed ? allowed : blocked).push(searchEntrySchema.parse(JSON.parse(row.entry_json)));
+    const entry = searchEntrySchema.parse(JSON.parse(row.entry_json));
+    entries.push(entry);
+    if (row.allowed) allowed.push(entry.uri);
   }
-  return { allowed, blocked };
+  return { entries, allowed };
 }

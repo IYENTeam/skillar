@@ -132,24 +132,37 @@ export async function selectPrivateSkills<T extends {
   requireQuery?: boolean;
   setupHint?: string;
   explain?: boolean;
+  permit?: (candidate: T) => boolean;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
   const emptyQuery = options.requireQuery && !query.trim() && hasSearchProvider(options.settings);
+  let hasRestrictedCandidates = false;
   const result = emptyQuery ? { configured: true, matches: [], reasons: undefined } : await selectSkills({ ...options, query, mode,
-    candidates: async () => (await options.candidates()).map(({ uri, name, description, invocation, digest }) =>
-      ({ uri, name, description, invocation, digest, automatic: invocation === "automatic" })),
-  });
-  return {
-    traceId: crypto.randomUUID(), query, mode, total: result.matches.length,
-    elapsedMs: Date.now() - start,
-    candidates: result.matches.slice(offset, offset + limit).map((candidate, i) => {
+    candidates: async () => (await options.candidates()).map(candidate => {
+      const permitted = options.permit?.(candidate) ?? true;
+      hasRestrictedCandidates ||= !permitted;
       const { uri, name, description, invocation, digest } = candidate;
-      const reason = result.reasons?.get(candidate);
+      return { uri, name, description, invocation, digest, automatic: invocation === "automatic", permitted };
+    }),
+  });
+  const visible = result.matches.filter(candidate => candidate.permitted);
+  const denied = visible.length === 0 && result.matches.length > 0;
+  return {
+    traceId: crypto.randomUUID(), query, mode, total: visible.length,
+    elapsedMs: Date.now() - start,
+    candidates: visible.slice(offset, offset + limit).map((candidate, i) => {
+      const { uri, name, description, invocation, digest } = candidate;
+      // A provider that saw restricted metadata can echo it in any free-text reason.
+      const reason = hasRestrictedCandidates && options.explain
+        ? `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`
+        : result.reasons?.get(candidate);
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),
-    ...(result.matches.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
-      hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
+    ...(denied ? { abstained: { reason: "permission_denied" as const,
+      hint: "Matching skills were excluded because this connection does not have permission to use them." } } :
+      visible.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
+        hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
   };
 }

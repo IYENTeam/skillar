@@ -18,8 +18,7 @@ import { exportVersion, readResource } from "./objects.ts";
 import { createPrivateSkillSearch } from "./search-index.ts";
 import { admitPrivateSkill } from "./rate-limit.ts";
 import { mcpCatalog, mcpSearchProjection } from "./mcp.ts";
-import { searchSkills } from "../../../shared/search/skill-search.ts";
-import { publicSearchEntries } from "../private-mcp/public-catalog.ts";
+import { publicSearchEntries, publicSkillPrefix } from "../private-mcp/public-catalog.ts";
 import { mcpSearchSchema } from "../private-mcp/catalog-contracts.ts";
 import { mcpObservationPath, recordMcpObservation } from "../private-mcp/telemetry-api.ts";
 import { dispatchAccountControls } from "../activity/event-controls.ts";
@@ -106,11 +105,13 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
       const projection = mcpSearch ? await mcpSearchProjection(store) : undefined;
+      const allowed = projection?.allowed == null ? null : new Set(projection.allowed);
       try {
         const { total, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
+          permit: entry => allowed === null || entry.uri.startsWith(publicSkillPrefix) || allowed.has(entry.uri),
           candidates: async () => {
-            const entries = projection?.allowed ?? await store.projection();
+            const entries = projection?.entries ?? await store.projection();
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
               if (request.signal.aborted) throw error;
@@ -124,15 +125,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             JSON.stringify(projection) !== JSON.stringify(await mcpSearchProjection(store))) {
           throw new PrivateSkillError(409, "assignments_changed");
         }
-        // Never send blocked metadata to the provider or in the response.
-        const blocked = mcpSearch && total === 0 && input.query?.trim() && projection && searchSkills(
-          projection.blocked.map(entry => ({ ...entry, automatic: entry.invocation === "automatic",
-            keywords: [...entry.aliasesKo, ...entry.examples, ...(entry.whenToUse ? [entry.whenToUse] : [])] })),
-          contextual ? `${mcpInput?.current_task} ${mcpInput?.next_action}` : input.query, input.mode,
-        ).length > 0;
         // Do not put task context into the consented search observation.
-        output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}),
-          ...(blocked ? { abstained: { reason: "permission_denied", hint: "No matching skill is available to this connection." } } : {}), total } : result;
+        output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total } : result;
       } catch (error) {
         if (error instanceof SearchProviderError) {
           if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");

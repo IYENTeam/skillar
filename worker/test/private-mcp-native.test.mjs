@@ -457,13 +457,18 @@ test("unconfigured legacy MCP query keeps the empty result and setup hint", asyn
   });
 });
 
-test("hosted search sends public and account-private candidates together and reads the original", async t => {
+test("hosted task search filters semantic matches before returning ranks, reasons or references", async t => {
   const requests = [];
+  const match = { current_task: "Coordinate rollout", next_action: "Promote the build" };
+  const fallback = { ...match, next_action: "Promote with shared guidance" };
+  const reason = "Use private-a for a controlled rollout.";
   const f = await fixture(t, { accounts: ["a", "b"], publicCatalog: true, outboundService: async req => {
     const { messages } = await req.json();
     const data = JSON.parse(messages[1].content);
-    requests.push(data.candidates.map(candidate => candidate.name).sort());
-    return Response.json({ choices: [{ message: { content: JSON.stringify(data.candidates.map(c => c.id)) } }] });
+    requests.push({ url: req.url, ...data });
+    const selected = data.candidates.filter(c => c.name === "private-a" ||
+      (data.query.endsWith(fallback.next_action) && c.name === "published-original"));
+    return Response.json({ choices: [{ message: { content: JSON.stringify(selected.map(({ id }) => ({ id, reason }))) } }] });
   } });
   const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
   const commit = "c".repeat(40), release = "public-fixture";
@@ -485,26 +490,52 @@ test("hosted search sends public and account-private candidates together and rea
     assert.equal((await f.publish(value, null, browser(account))).status, 200);
   }
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv, browser("a"))).status, 200);
-  const issued = await f.manage("POST", { name: "mixed catalog", expiresInDays: 1, recordActivity: false }, browser("a"));
-  assert.equal(issued.status, 201);
-  await f.assign(issued.body.connection.connectionId, versions.get("a"));
-  const reply = completed(await f.mcp(issued.body.token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
-  }));
-  assert.equal(reply.isError, undefined, JSON.stringify(reply));
-  assert.deepEqual(requests, [["private-a", "published-original"]]);
-  assert.equal(reply.structuredContent.total, 2);
-  assert.deepEqual(reply.structuredContent.candidates.map(c => c.name).sort(), ["private-a", "published-original"]);
-  const unassigned = await f.pat();
-  const alternative = completed(await f.mcp(unassigned.token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
-  })).structuredContent;
+  assert.equal((await f.api("/search-provider", "POST", { ...fixtureSearchEnv,
+    SKILLAR_SEARCH_BASE_URL: "https://provider-b.example.com/v1" }, browser("b"))).status, 200);
+  const assigned = await f.pat(), unassigned = await f.pat();
+  await f.assign(assigned.connection.connectionId, versions.get("a"));
+  const foreign = await f.manage("POST", { name: "foreign connection", expiresInDays: 1, recordActivity: false }, browser("b"));
+  assert.equal(foreign.status, 201);
+  const search = async (token, args) => {
+    const reply = completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args }));
+    assert.equal(reply.isError, undefined, JSON.stringify(reply));
+    assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+    return reply.structuredContent;
+  };
+  const approved = await search(assigned.token, match);
+  assert.equal(approved.total, 1);
+  assert.equal(approved.candidates[0].uri, `skill://private/${skillId}/${versions.get("a")}/SKILL.md`);
+  assert.equal(approved.candidates[0].reason, reason);
+  const denied = await search(unassigned.token, match);
+  assert.equal(denied.total, 0);
+  assert.deepEqual(denied.candidates, []);
+  assert.deepEqual(denied.abstained, { reason: "permission_denied",
+    hint: "Matching skills were excluded because this connection does not have permission to use them." });
+  assert.equal((await search(foreign.body.token, match)).abstained.reason, "no_overlap");
+  const alternative = await search(unassigned.token, { ...fallback, limit: 1 });
   assert.deepEqual(alternative.candidates.map(c => c.name), ["published-original"]);
+  assert.equal(alternative.candidates[0].rank, 1);
+  assert.equal(alternative.total, 1);
   assert.equal(alternative.abstained, undefined);
-  assert.deepEqual(requests.at(-1), ["published-original"]);
-  const publicUri = reply.structuredContent.candidates.find(c => c.name === "published-original").uri;
+  assert.match(alternative.candidates[0].reason, /Shared quartz guide/);
+  for (const result of [denied, alternative]) {
+    const serialized = JSON.stringify(result);
+    for (const hidden of ["private-a", "Private quartz a", reason, versions.get("a")]) {
+      assert.ok(!serialized.includes(hidden));
+    }
+  }
+  const expected = (account, args) => ({
+    url: account === "a" ? `${fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL}/chat/completions` : "https://provider-b.example.com/v1/chat/completions",
+    query: `Current task: ${args.current_task}\nNext action: ${args.next_action}`, mode: "discovery",
+    candidates: [
+      { id: 0, name: `private-${account}`, description: `Private quartz ${account}`, automatic: true },
+      { id: 1, name: "published-original", description: "Shared quartz guide", automatic: true },
+    ],
+  });
+  assert.deepEqual(requests, [expected("a", match), expected("a", match), expected("b", match), expected("a", fallback)]);
+  const publicUri = alternative.candidates[0].uri;
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
-  const read = completed(await f.mcp(issued.body.token, "resources/read", { uri: publicUri }));
+  const read = completed(await f.mcp(unassigned.token, "resources/read", { uri: publicUri }));
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
 });
 
