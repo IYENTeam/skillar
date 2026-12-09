@@ -103,17 +103,22 @@ test("the same connection rechecks assignments and never falls forward from the 
   } });
   const first = await packet(), second = await packet(markdown + "Version two.\r\n");
   const foreign = await packet("---\nname: foreign-lantern\ndescription: Foreign metadata\n---\nForeign body\n");
-  const head = (await f.publish(first)).body.skill.head;
+  const published = await f.publish(first);
+  assert.equal(published.status, 200);
+  const head = published.body.skill.head;
   assert.equal((await f.publish(foreign, null, browser("b"))).status, 200);
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const a1 = await f.pat(true), a2 = await f.pat();
   const b = (await f.manage("POST", { name: "B", expiresInDays: 1, recordActivity: false }, browser("b"))).body;
-  await f.assign(a1.connection.connectionId, first.manifestDigest);
   const _meta = { sessionId: "pilot-session-a1" };
   const search = async (agent, query) => completed(await f.mcp(agent.token, "tools/call", {
     name: "search_skills", arguments: { query }, _meta,
   })).structuredContent;
   const read = (agent, uri) => f.mcp(agent.token, "resources/read", { uri, _meta });
+  const externalError = ({ status, body: { id, ...body } }) => ({ status, body });
+  const unassigned = await read(a1, wire(first));
+  const missingUri = wire(first).replace(skillId, "8d6679d9-c606-4f4a-bbbb-37ae2199d8da");
+  await f.assign(a1.connection.connectionId, first.manifestDigest);
   const approved = (await search(a1, "quartz")).candidates[0];
   assert.equal(approved.uri, wire(first));
   assert.ok(approved.reason);
@@ -137,8 +142,9 @@ test("the same connection rechecks assignments and never falls forward from the 
   const oldResource = first.manifest.resources.find(file => file.path === "SKILL.md");
   await bucket.delete(`private-skills/account-a/1/${skillId}/${first.manifestDigest}/${oldResource.digest}`);
   const unavailable = await read(a1, approved.uri);
-  assert.ok(unavailable.body.error);
-  assert.equal(unavailable.body.result, undefined);
+  assert.deepEqual(externalError(unavailable), { status: 200, body: { jsonrpc: "2.0", error: {
+    code: -32603, message: "Private catalog unavailable; refresh before retrying",
+  } } });
   assert.equal((await search(a1, "quartz")).candidates[0].uri, approved.uri);
   await f.assign(a1.connection.connectionId, second.manifestDigest);
   const replacement = (await search(a1, "quartz")).candidates[0].uri;
@@ -146,8 +152,14 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.match(completed(await read(a1, replacement)).contents[0].text, /Version two/);
   assert.equal((await f.manage("DELETE", { skillId, connectionId: a1.connection.connectionId },
     browser(), "/api/mcp/skill-shelf/assignments")).status, 200);
+  const revoked = await read(a1, replacement);
+  const missing = await read(a1, missingUri);
+  assert.deepEqual(externalError(revoked), externalError(missing));
+  assert.deepEqual(externalError(unassigned), externalError(missing));
+  assert.deepEqual(externalError(missing), { status: 200, body: { jsonrpc: "2.0", error: {
+    code: -32602, message: "Resource cannot be read. Repeating the same request will not help.",
+  } } });
   assert.equal((await search(a1, "quartz")).abstained.reason, "permission_denied");
-  assert.ok((await read(a1, replacement)).body.error);
 });
 
 test("private MCP cannot read another account's registered skill or reuse a revoked token", async t => {
