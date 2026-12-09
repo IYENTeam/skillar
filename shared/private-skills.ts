@@ -115,7 +115,7 @@ export const privateSkillSearchResultSchema = z.strictObject({
     matched: z.array(z.string()).readonly(),
   }).readonly()).max(50).readonly(),
   abstained: z.strictObject({
-    reason: z.enum(["empty_query", "no_overlap", "below_threshold", "explicit_only"]),
+    reason: z.enum(["empty_query", "no_overlap", "below_threshold", "explicit_only", "permission_denied"]),
     hint: z.string(),
   }).readonly().optional(),
   elapsedMs: z.number().finite().nonnegative(),

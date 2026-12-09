@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/private-skills.ts";
 import { encodePrivateSkillBytes, verifyPrivateSkillPackage } from "../../../shared/private-skill-package.ts";
 import { PrivateSkillError } from "./contracts.ts";
+import { requireAssignedVersion } from "./mcp.ts";
 import type { PrivateSkillStore } from "./store.ts";
 
 export function resourceKey(store: PrivateSkillStore, resource: {
@@ -84,6 +85,7 @@ export async function exportVersion(store: PrivateSkillStore, skillId: PrivateSk
 }
 export async function readResource(store: PrivateSkillStore, uri: string) {
   const { skillId, digest, path } = parsePrivateSkillUri(uri);
+  await requireAssignedVersion(store, skillId, digest);
   const version = await store.version(skillId, digest);
   const manifest = privateSkillManifestSchema.parse(JSON.parse(version.manifest_json));
   if (await hashContent(new TextEncoder().encode(JSON.stringify(manifest))) !== digest) {
@@ -92,6 +94,7 @@ export async function readResource(store: PrivateSkillStore, uri: string) {
   const resource = manifest.resources.find(value => value.path === path);
   if (resource === undefined) throw new PrivateSkillError(404, "not_found");
   const bytes = await resourceBytes(store, resourceKey(store, { skillId, version: digest, digest: resource.digest }), resource);
+  await requireAssignedVersion(store, skillId, digest);
   return { uri, digest: resource.digest, bytes: bytes.length, mediaType: resource.mediaType,
     body: encodePrivateSkillBytes(bytes) };
 }

@@ -17,6 +17,7 @@ test("consented omo observations retain per-call identity without changing the c
   ]);
   assert.equal((await f.publish(value)).status, 200);
   const { token, connection } = await f.pat(true);
+  await f.assign(connection.connectionId, value.manifestDigest);
   const root = `skill://private/${skillId}/${value.manifestDigest}`;
   const first = "01a20c03-8272-7fb9-b1df-3172507a9bbd";
   const second = "01a20c03-8272-7fb9-b1df-3172507a9bbe";

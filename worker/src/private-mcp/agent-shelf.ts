@@ -51,6 +51,8 @@ export async function manageAgentShelf(request: Request, { ACCOUNTS }: Pick<McpA
       SELECT sh.account_id,sh.generation,?,sh.skill_id,v.digest FROM agent_skill_shelf sh
       JOIN private_skill_versions v USING(account_id,generation,skill_id)
       WHERE sh.account_id=? AND sh.generation=? AND sh.skill_id=? AND v.digest=? AND v.deleting_revision IS NULL
+      AND NOT EXISTS(SELECT 1 FROM private_skill_purges p WHERE p.account_id=v.account_id
+        AND p.generation=v.generation AND p.skill_id=v.skill_id AND p.digest=v.digest)
       AND EXISTS(${activeConnection}) AND EXISTS(${fence.sql})
       ON CONFLICT(account_id,generation,connection_id,skill_id) DO UPDATE SET digest=excluded.digest`)
       .bind(connectionId, ...scope, skillId, digest, ...scope, connectionId, Date.now() / 1000, ...fence.args).run();

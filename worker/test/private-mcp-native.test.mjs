@@ -41,6 +41,7 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
   ]);
   assert.equal((await f.publish(value)).status, 200);
   const issued = await f.pat();
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const discovery = completed(await f.mcp(issued.token, "server/discover"));
   assert.deepEqual(discovery.capabilities.extensions["io.modelcontextprotocol/skills"], {});
   assert.equal(discovery.capabilities.tools.listChanged, false);
@@ -52,7 +53,7 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
     name: "배포", description: "Deploy quartz services", license: "MIT",
     metadata: { 소유자: "synthetic" }, "allowed-tools": "Read", custom: ["원문", 3],
   });
-  assert.equal(listed.ttlMs, 60000);
+  assert.equal(listed.ttlMs, 0);
   assert.deepEqual(completed(await f.mcp(issued.token, "skills/get", { uri: wire(value) })).skill, listed.skills[0]);
   const read = completed(await f.mcp(issued.token, "resources/read", { uri: wire(value) }));
   assert.equal(read.contents[0].text, markdown);
@@ -75,6 +76,7 @@ test("MCP search and reads refresh publication versions and deletion without a d
   assert.equal(configured.status, 200, JSON.stringify(configured.body));
   const issued = await f.pat();
   let head = (await f.publish(first)).body.skill.head;
+  await f.assign(issued.connection.connectionId, first.manifestDigest);
   const found = completed(await f.mcp(issued.token, "tools/call", {
     name: "search_skills", arguments: { query: "quartz" },
   }));
@@ -82,12 +84,70 @@ test("MCP search and reads refresh publication versions and deletion without a d
   assert.equal(found.structuredContent.candidates[0].uri, wire(first));
   assert.match(found.structuredContent.trace_id, /^[a-f0-9-]{36}$/);
   head = (await f.publish(second, head)).body.skill.head;
+  await f.assign(issued.connection.connectionId, second.manifestDigest);
   assert.equal(completed(await f.mcp(issued.token, "skills/list")).skills[0].uri, wire(second));
   assert.equal(completed(await f.mcp(issued.token, "resources/read", { uri: wire(second) })).contents[0].text,
     markdown + "New version.\r\n");
   assert.equal((await f.api(`/${skillId}`, "DELETE", { base: head })).status, 200);
   assert.deepEqual(completed(await f.mcp(issued.token, "skills/list")).skills, []);
   assert.ok((await f.mcp(issued.token, "resources/read", { uri: wire(second) })).body.error);
+});
+
+test("the same connection rechecks assignments and never falls forward from the approved version", async t => {
+  const f = await fixture(t, { accounts: ["a", "b"], outboundService: async req => {
+    const { messages } = await req.clone().json();
+    if (JSON.parse(messages.at(-1).content).query === "foreign-lantern") {
+      return Response.json({ choices: [{ message: { content: "[]" } }] });
+    }
+    return fixtureSearchResponse(req);
+  } });
+  const first = await packet(), second = await packet(markdown + "Version two.\r\n");
+  const foreign = await packet("---\nname: foreign-lantern\ndescription: Foreign metadata\n---\nForeign body\n");
+  const head = (await f.publish(first)).body.skill.head;
+  assert.equal((await f.publish(foreign, null, browser("b"))).status, 200);
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const a1 = await f.pat(true), a2 = await f.pat();
+  const b = (await f.manage("POST", { name: "B", expiresInDays: 1, recordActivity: false }, browser("b"))).body;
+  await f.assign(a1.connection.connectionId, first.manifestDigest);
+  const _meta = { sessionId: "pilot-session-a1" };
+  const search = async (agent, query) => completed(await f.mcp(agent.token, "tools/call", {
+    name: "search_skills", arguments: { query }, _meta,
+  })).structuredContent;
+  const read = (agent, uri) => f.mcp(agent.token, "resources/read", { uri, _meta });
+  const approved = (await search(a1, "quartz")).candidates[0];
+  assert.equal(approved.uri, wire(first));
+  assert.ok(approved.reason);
+  const denied = await search(a2, "quartz");
+  assert.equal(denied.abstained.reason, "permission_denied");
+  assert.deepEqual(denied.candidates, []);
+  assert.ok(!JSON.stringify(denied).includes(first.manifestDigest));
+  assert.deepEqual(completed(await f.mcp(a2.token, "resources/list")).resources, []);
+  assert.ok((await f.mcp(a2.token, "skills/get", { uri: approved.uri })).body.error);
+  for (const agent of [a2, b]) assert.ok((await read(agent, approved.uri)).body.error);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await search(a1, "foreign-lantern")).abstained.reason, "no_overlap");
+  }
+  assert.equal((await f.publish(second, head)).status, 200);
+  assert.equal((await search(a1, "quartz")).candidates[0].uri, approved.uri);
+  const cached = completed(await read(a1, approved.uri));
+  assert.equal(cached.ttlMs, 0);
+  assert.equal(cached.contents[0].text, markdown);
+  assert.ok((await read(a1, wire(second))).body.error);
+  const bucket = await f.runtime.getR2Bucket("ACTIVITY_RAW", "private-mcp-native-activity");
+  const oldResource = first.manifest.resources.find(file => file.path === "SKILL.md");
+  await bucket.delete(`private-skills/account-a/1/${skillId}/${first.manifestDigest}/${oldResource.digest}`);
+  const unavailable = await read(a1, approved.uri);
+  assert.ok(unavailable.body.error);
+  assert.equal(unavailable.body.result, undefined);
+  assert.equal((await search(a1, "quartz")).candidates[0].uri, approved.uri);
+  await f.assign(a1.connection.connectionId, second.manifestDigest);
+  const replacement = (await search(a1, "quartz")).candidates[0].uri;
+  assert.equal(replacement, wire(second));
+  assert.match(completed(await read(a1, replacement)).contents[0].text, /Version two/);
+  assert.equal((await f.manage("DELETE", { skillId, connectionId: a1.connection.connectionId },
+    browser(), "/api/mcp/skill-shelf/assignments")).status, 200);
+  assert.equal((await search(a1, "quartz")).abstained.reason, "permission_denied");
+  assert.ok((await read(a1, replacement)).body.error);
 });
 
 test("private MCP cannot read another account's registered skill or reuse a revoked token", async t => {
@@ -112,6 +172,7 @@ test("native standard resource listing pages above fifty without dropping cursor
   const value = await packet(markdown, files);
   assert.equal((await f.publish(value)).status, 200);
   const issued = await f.pat();
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const first = completed(await f.mcp(issued.token, "resources/list"));
   assert.equal(first.resources.length, 50);
   assert.equal(typeof first.nextCursor, "string");
@@ -137,6 +198,7 @@ test("per-request MCP subscriptions finish without advertising undeliverable cha
 test("the actual OAuth resource wrapper supports the SDK legacy transport", async t => {
   const f = await fixture(t), issued = await f.pat(), value = await packet();
   await f.publish(value);
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const initialized = completed(await f.mcp(issued.token, "initialize", {
     protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "legacy", version: "1" },
   }, { legacy: true }));
@@ -150,6 +212,7 @@ test("only explicit recording writes remote MCP observations through the account
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   await f.publish(value);
   const issued = await f.pat(true);
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const found = completed(await f.mcp(issued.token, "tools/call", {
     name: "search_skills", arguments: { query: "quartz" },
   }));
@@ -219,6 +282,8 @@ for (const recordActivity of [false, true]) test(
   assert.equal(tokens.status, 200);
   const value = await packet();
   await f.publish(value);
+  const authorized = await f.validate(tokens.body.access_token);
+  await f.assign(authorized.props.principal.connectionId, value.manifestDigest);
   const listed = completed(await f.mcp(tokens.body.access_token, "skills/list"));
   assert.equal(listed.skills[0].uri, wire(value));
   const found = completed(await f.mcp(tokens.body.access_token, "tools/call", {
@@ -278,7 +343,9 @@ test("browser authorization failures recover in HTML without changing API errors
 test("concurrent consented MCP calls serialize native recording cuts without dropping observations", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse }), issued = await f.pat(true);
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
-  await f.publish(await packet());
+  const value = await packet();
+  await f.publish(value);
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const calls = await Promise.all(Array.from({ length: 3 }, () => f.mcp(issued.token, "tools/call", {
     name: "search_skills", arguments: { query: "quartz" },
   })));
@@ -292,6 +359,7 @@ test("HTTP cancellation reaches the in-flight native SDK resource handler and it
   const f = await fixture(t), issued = await f.pat();
   const value = await packet();
   await f.publish(value);
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   const response = await f.forward("cancel", origin, { body: { token: issued.token, uri: wire(value) } });
   assert.equal(response.status, 200);
   assert.equal(response.body.backendAborted, true);
@@ -301,6 +369,7 @@ test("HTTP cancellation reaches the in-flight native SDK resource handler and it
 test("malformed local trace metadata returns invalid params before recording a read", async t => {
   const f = await fixture(t), issued = await f.pat(true), value = await packet();
   await f.publish(value);
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
   for (const _meta of [
     { "app.skillar/traceId": 123 }, { "app.skillar/traceId": null },
     { "app.gisool/traceId": "x".repeat(129) },
@@ -319,8 +388,10 @@ test("search provider routes query, task context and candidate metadata only to 
     calls.push({ url: req.url, authorization: req.headers.get("authorization"), model, ...data });
     return Response.json({ choices: [{ message: { content: data.query === "empty selection" ? "[]" : "[2,0,0]" } }] });
   } });
+  const versions = new Map();
   for (const account of ["a", "b", "d"]) {
     const value = await packet(`---\nname: skill-${account}\ndescription: private metadata ${account}\n---\nprivate body ${account}\n`);
+    versions.set(account, value.manifestDigest);
     assert.equal((await f.publish(value, null, browser(account))).status, 200);
   }
   for (const account of ["a", "b"]) {
@@ -344,6 +415,7 @@ test("search provider routes query, task context and candidate metadata only to 
   for (const account of ["a", "b", "d"]) {
     const issued = await f.manage("POST", { name: "isolated search", expiresInDays: 1, recordActivity: false }, browser(account));
     assert.equal(issued.status, 201);
+    await f.assign(issued.body.connection.connectionId, versions.get(account), skillId, browser(account));
     tokens.set(account, issued.body.token);
   }
   const search = async (account, args) => completed(await f.mcp(tokens.get(account), "tools/call", {
@@ -406,13 +478,16 @@ test("hosted search sends public and account-private candidates together and rea
   await bucket.put(`releases/${commit}/inventory.json`, inventory);
   await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
     sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
+  const versions = new Map();
   for (const account of ["a", "b"]) {
     const value = await packet(`---\nname: private-${account}\ndescription: Private quartz ${account}\n---\nBody\n`);
+    versions.set(account, value.manifestDigest);
     assert.equal((await f.publish(value, null, browser(account))).status, 200);
   }
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv, browser("a"))).status, 200);
   const issued = await f.manage("POST", { name: "mixed catalog", expiresInDays: 1, recordActivity: false }, browser("a"));
   assert.equal(issued.status, 201);
+  await f.assign(issued.body.connection.connectionId, versions.get("a"));
   const reply = completed(await f.mcp(issued.body.token, "tools/call", {
     name: "search_skills", arguments: { query: "quartz" },
   }));
@@ -420,6 +495,13 @@ test("hosted search sends public and account-private candidates together and rea
   assert.deepEqual(requests, [["private-a", "published-original"]]);
   assert.equal(reply.structuredContent.total, 2);
   assert.deepEqual(reply.structuredContent.candidates.map(c => c.name).sort(), ["private-a", "published-original"]);
+  const unassigned = await f.pat();
+  const alternative = completed(await f.mcp(unassigned.token, "tools/call", {
+    name: "search_skills", arguments: { query: "quartz" },
+  })).structuredContent;
+  assert.deepEqual(alternative.candidates.map(c => c.name), ["published-original"]);
+  assert.equal(alternative.abstained, undefined);
+  assert.deepEqual(requests.at(-1), ["published-original"]);
   const publicUri = reply.structuredContent.candidates.find(c => c.name === "published-original").uri;
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
   const read = completed(await f.mcp(issued.body.token, "resources/read", { uri: publicUri }));
@@ -445,7 +527,9 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
   const deployment = await skill("deploy", "Deploy quartz"), billing = await skill("billing", "Check invoices");
   assert.equal((await f.publish(deployment)).status, 200);
   assert.equal((await f.publish(billing, null, browser(), "268b4d0b-ffe7-4ba4-b36b-4cef802b2f77")).status, 200);
-  const { token } = await f.pat(true);
+  const { token, connection } = await f.pat(true);
+  await f.assign(connection.connectionId, deployment.manifestDigest);
+  await f.assign(connection.connectionId, billing.manifestDigest, "268b4d0b-ffe7-4ba4-b36b-4cef802b2f77");
   const search = async args => completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args }));
   const forAction = next_action => search({ current_task: "Close the weekly checklist", next_action });
   async function expectFailure(promise, error) {

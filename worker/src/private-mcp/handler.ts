@@ -6,6 +6,7 @@ import {
   GetSkillRequestParamsSchema, GetSkillResultSchema,
   ListSkillsRequestParamsSchema, ListSkillsResultSchema, SkillSchema,
 } from "@modelcontextprotocol/core/ext/skills";
+import { hashContent } from "../../../shared/activity-content.ts";
 import { z } from "zod";
 import type { McpContext } from "../../../shared/mcp-auth.ts";
 import { decodePrivateSkillBytes } from "../../../shared/private-skill-package.ts";
@@ -20,7 +21,8 @@ import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
 import { privatePackSearchSchema, privatePackLoadSchema } from "../../../shared/private-packs.ts";
 
-const cache = { ttlMs: 60_000, cacheScope: "private" } as const;
+const publicCache = { ttlMs: 60_000, cacheScope: "private" } as const;
+const cache = { ttlMs: 0, cacheScope: "private" } as const;
 const instructions =
   "Search the public catalog and your private published skills with search_skills before substantive work. " +
   "Read a chosen SKILL.md URI with resources/read; resolve supporting files against its directory. " +
@@ -64,8 +66,9 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   const identityFor = (meta: Record<string, unknown> | undefined) => observationIdentity(context, {
     clientName: server.server.getClientVersion()?.name, meta,
   }, omoSessionHeader);
-  const revision = (catalog: McpCatalog) =>
-    `${context.principal.accountId}:${context.principal.generation}:${catalog.revision}`;
+  const revision = async (catalog: McpCatalog) =>
+    hashContent(new TextEncoder().encode(JSON.stringify([context.principal.accountId, context.principal.generation, context.principal.connectionId,
+      catalog.revision, skillVersions(catalog).map(({ uri }) => uri)])));
   async function entry(value: { readonly uri: string; readonly version: Version }, signal: AbortSignal) {
     // Metadata must be the complete original YAML, not the selected search routing fields.
     const resource = await backend.read(value.uri, signal);
@@ -83,11 +86,11 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     params: ListSkillsRequestParamsSchema, result: ListSkillsResultSchema,
   }, async (params, ctx) => {
     const catalog = await backend.catalog(ctx.mcpReq.signal);
-    const { values, ...next } = page("skills/list", revision(catalog), skillVersions(catalog), params.cursor);
+    const { values, ...next } = page("skills/list", await revision(catalog), skillVersions(catalog), params.cursor);
     const skills = [];
     for (const value of values) skills.push(await entry(value, ctx.mcpReq.signal));
     // Fence the whole page after all resource IO, including a concurrent deletion.
-    if ((await backend.catalog(ctx.mcpReq.signal)).revision !== catalog.revision) {
+    if (await revision(await backend.catalog(ctx.mcpReq.signal)) !== await revision(catalog)) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Catalog changed; restart listing");
     }
     return ListSkillsResultSchema.parse({ skills, ...next, ...cache });
@@ -165,7 +168,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.registerResource("public-skill-files", new ResourceTemplate("skill://public/{+path}", {
     list: undefined,
-  }), { cacheHint: cache }, async (uri, _variables, ctx) => {
+  }), { cacheHint: publicCache }, async (uri, _variables, ctx) => {
     const bucket = env.PUBLIC_SKILLS_BUCKET;
     if (bucket === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Public catalog unavailable");
     try {
@@ -173,7 +176,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
       signal.throwIfAborted();
       const file = await readPublicSkillFile(bucket, uri.href);
       signal.throwIfAborted();
-      return { contents: [file], ...cache };
+      return { contents: [file], ...publicCache };
     } catch (error) {
       if (error instanceof ReleaseError && [400, 404].includes(error.status)) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Public skill resource not found");
@@ -216,7 +219,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
         file.path.split("/").at(-1) ?? file.path, mimeType: file.mediaType, size: file.bytes,
         ...(file.path === "SKILL.md" ? { description: version.entry.description } : {}) }] as const;
     })));
-    const { values, ...next } = page("resources/list", revision(catalog), [...files.values()], request.params?.cursor);
+    const { values, ...next } = page("resources/list", await revision(catalog), [...files.values()], request.params?.cursor);
     return { resources: values, ...next, ...cache };
   });
   return server;

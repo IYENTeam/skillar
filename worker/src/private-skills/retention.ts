@@ -66,7 +66,9 @@ export async function sweepPrivateSkills(env: CleanupEnv, options: {
       AND p.generation=c.generation AND p.skill_id=c.skill_id AND p.digest=c.digest)
     AND (${closed} OR s.tombstoned=1 OR
       (v.digest IS NOT NULL AND v.deleting_revision IS NOT NULL) OR
-      (s.tombstoned=0 AND c.digest!=s.digest AND v.pinned=0 AND v.retired_at<=?) OR
+      (s.tombstoned=0 AND c.digest!=s.digest AND v.pinned=0 AND v.retired_at<=?
+        AND NOT EXISTS(SELECT 1 FROM agent_skill_assignments a WHERE a.account_id=c.account_id
+          AND a.generation=c.generation AND a.skill_id=c.skill_id AND a.digest=c.digest)) OR
       (v.digest IS NULL AND (s.digest IS NULL OR s.digest!=c.digest) AND u.created_at<=?))
     ${filter} LIMIT ? RETURNING digest`)
     .bind(now - PRIVATE_SKILL_RECOVERY_MS, now - PRIVATE_SKILL_UPLOAD_MS, ...args, limit).all();

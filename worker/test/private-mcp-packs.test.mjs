@@ -53,6 +53,10 @@ test("existing read-only MCP connections search and compose pinned private packs
   const f = await fixture(t), created = await f.create();
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const issued = await f.pat();
+  for (const member of f.definition.members) {
+    const [, , , id, digest] = member.uri.split("/");
+    await f.assign(issued.connection.connectionId, digest, id);
+  }
   // When the actual resource Worker searches and composes its pinned pack.
   const search = await f.mcp(issued.token, "tools/call", {
     name: "search_packs", arguments: { mode: "explicit", query: "", limit: 5 },

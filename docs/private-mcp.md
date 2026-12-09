@@ -54,8 +54,18 @@ upload local files. An unchecked connection creates no observation stream.
   connection trace; the trace URL and connection ID do not change. Without an
   explicit ID, the cloud record is connection-level only.
 - `skills/list`, `skills/get`, `resources/list` and `resources/read` expose
-  current and explicitly pinned versions. Edits, version changes, unpinning and
-  deletion are read live without restarting a daemon or redeploying the server.
+  only the exact version assigned to the authenticated connection. Each new
+  private request checks current grants, and the private result TTL is zero.
+  Revocation does not recall content already delivered to a client.
+- Members save private skills at `/api/mcp/skill-shelf` and approve or revoke
+  versions at `/api/mcp/skill-shelf/assignments`. Each agent needs its own
+  OAuth connection or PAT. Existing connections need explicit assignments;
+  publishing a new version does not change a grant. Hosted pack search and
+  composition require assignments for all of the pack's exact member versions.
+- Hosted search ranks public and assigned candidates with the account's
+  provider. If the provider selects none and a local metadata match is blocked,
+  `abstained.reason` is `permission_denied` with no blocked candidate details.
+  Other accounts' private metadata is never considered.
 - MCP resource URIs use `skill://private/<id>/<manifest-digest>/<path>`.
   This is a scheme-only mapping of the private storage identity. Frontmatter
   comes from the complete original `SKILL.md`, including custom and Unicode
@@ -88,7 +98,8 @@ both are disabled by default and have no public Worker routes.
    OAuth namespace. Choose an account-unique rate-limit namespace identifier.
 2. Bind the authorization Worker to the existing primary `ACCOUNTS` D1,
    `OAUTH_KV` and `OAUTH_RATE_LIMITER`. Apply primary migration
-   `site/migrations/0006_mcp_connections.sql` before enabling any route.
+   `site/migrations/0006_mcp_connections.sql` before enabling any route and
+   `site/migrations/0013_agent_skill_shelf.sql` before deploying this pilot.
 3. Bind the resource Worker to `MCP_AUTH` and the existing `ACTIVITY_SERVICE`.
    Deploy the activity Worker with its existing D1, private R2, actor and
    content-keyring bindings intact. Consented observation cuts are serialized
