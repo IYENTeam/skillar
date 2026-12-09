@@ -107,7 +107,12 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
           method === "resources/read" ? { "Mcp-Name": params.uri } : {}) }), ...headers,
     }, body: { jsonrpc: "2.0", id: ++id, method, params: completeParams } });
   };
-  return { ...f, db, driver, rawForward, forward, api, mcp,
+  const assign = async (connectionId, digest, id = skillId, who = browser()) => {
+    const shelf = "/api/mcp/skill-shelf";
+    assert.equal((await f.manage("PUT", { skillId: id }, who, shelf)).status, 200);
+    assert.equal((await f.manage("PUT", { skillId: id, connectionId, digest }, who, `${shelf}/assignments`)).status, 200);
+  };
+  return { ...f, assign, db, driver, rawForward, forward, api, mcp,
     publish: (packet, base = null, principal = browser(), id = skillId) =>
       api(`/${id}/versions`, "POST", { acknowledgePrivateUpload: true, package: packet, base }, principal),
   };

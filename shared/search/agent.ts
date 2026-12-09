@@ -132,24 +132,48 @@ export async function selectPrivateSkills<T extends {
   requireQuery?: boolean;
   setupHint?: string;
   explain?: boolean;
+  resolve?: (candidate: T) => T | null;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
   const emptyQuery = options.requireQuery && !query.trim() && hasSearchProvider(options.settings);
+  let offered: readonly T[] = [];
   const result = emptyQuery ? { configured: true, matches: [], reasons: undefined } : await selectSkills({ ...options, query, mode,
-    candidates: async () => (await options.candidates()).map(({ uri, name, description, invocation, digest }) =>
-      ({ uri, name, description, invocation, digest, automatic: invocation === "automatic" })),
+    candidates: async () => {
+      offered = await options.candidates();
+      return offered.map(candidate => ({ name: candidate.name, description: candidate.description,
+        automatic: candidate.invocation === "automatic", candidate }));
+    },
   });
+  const resolve = (candidate: T) => {
+    const approved = options.resolve === undefined ? candidate : options.resolve(candidate);
+    return mode === "automatic" && approved?.invocation !== "automatic" ? null : approved;
+  };
+  // Provider reasons can mention any offered candidate, not just the selected ones.
+  const hasHiddenMetadata = options.explain && offered.some(candidate =>
+    (mode !== "automatic" || candidate.invocation === "automatic") && resolve(candidate)?.uri !== candidate.uri);
+  const seen = new Set<string>();
+  const visible = [];
+  for (const match of result.matches) {
+    const candidate = resolve(match.candidate);
+    if (candidate === null || seen.has(candidate.uri)) continue;
+    seen.add(candidate.uri);
+    visible.push({ candidate, match });
+  }
+  const restrictedMatch = visible.length === 0 && result.matches.length > 0;
   return {
-    traceId: crypto.randomUUID(), query, mode, total: result.matches.length,
+    restrictedMatch,
+    traceId: crypto.randomUUID(), query, mode, total: visible.length,
     elapsedMs: Date.now() - start,
-    candidates: result.matches.slice(offset, offset + limit).map((candidate, i) => {
+    candidates: visible.slice(offset, offset + limit).map(({ candidate, match }, i) => {
       const { uri, name, description, invocation, digest } = candidate;
-      const reason = result.reasons?.get(candidate);
+      const reason = hasHiddenMetadata
+        ? `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`
+        : result.reasons?.get(match);
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),
-    ...(result.matches.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
-      hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
+    ...(visible.length === 0 ? { abstained: { reason: emptyQuery ? "empty_query" as const : "no_overlap" as const,
+        hint: emptyQuery ? "Provide a search query." : result.configured ? "The search agent did not select any skills." : options.setupHint ?? providerSetupHint } } : {}),
   };
 }

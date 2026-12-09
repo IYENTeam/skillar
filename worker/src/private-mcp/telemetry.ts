@@ -16,7 +16,7 @@ export type McpSearchObservation = {
   readonly query: string; readonly traceId: string;
   readonly mode: "discovery" | "automatic" | "explicit";
   readonly candidates: readonly Candidate[]; readonly total: number; readonly elapsedMs: number;
-  readonly abstained?: { readonly reason: "empty_query" | "no_overlap" | "below_threshold" | "explicit_only";
+  readonly abstained?: { readonly reason: "empty_query" | "no_overlap" | "below_threshold" | "explicit_only" | "permission_denied";
     readonly hint: string };
 };
 export type McpReadObservation = {

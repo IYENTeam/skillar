@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentShelfPath, agentShelfSchema, shelfMutationSchema } from "../../shared/dist/agent-shelf.js";
 import {
   mcpConnectionsSchema, mcpPatResponseSchema,
 } from "../../shared/dist/mcp-auth.js";
@@ -55,7 +56,8 @@ export async function mcpPagesRequest(request: Request, env: McpPagesEnv): Promi
     return activityError(503, "mcp_unavailable");
   }
   const url = new URL(request.url), path = url.pathname;
-  if (path === "/oauth/authorize" || path === "/api/mcp/connections" ||
+  const isShelf = path === agentShelfPath || path === `${agentShelfPath}/assignments`;
+  if (isShelf || path === "/oauth/authorize" || path === "/api/mcp/connections" ||
       path.startsWith("/api/mcp/connections/")) {
     if (request.method !== "GET" && request.headers.get("origin") !== config.PUBLIC_ORIGIN) {
       return activityError(403, "invalid_origin");
@@ -90,7 +92,8 @@ export async function mcpPagesRequest(request: Request, env: McpPagesEnv): Promi
       const parsed = errorSchema.safeParse(value);
       return activityError(response.status, parsed.success ? parsed.data.error : "mcp_unavailable");
     }
-    const schema = request.method === "GET" ? mcpConnectionsSchema :
+    const schema = isShelf ? (request.method === "GET" ? agentShelfSchema : shelfMutationSchema) :
+      request.method === "GET" ? mcpConnectionsSchema :
       request.method === "POST" ? mcpPatResponseSchema : revokedSchema;
     const parsed = schema.safeParse(value);
     return parsed.success ? Response.json(parsed.data, { status: response.status, headers: noStore }) :

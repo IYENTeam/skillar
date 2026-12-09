@@ -97,14 +97,18 @@ export class PrivatePackStore {
   }
   async members(definition: PrivatePackDefinition) {
     await this.live();
+    const connection = this.principal.kind === "mcp" ? this.principal.connectionId : null;
     const refs = definition.members.map(member => parsePrivateSkillUri(member.uri));
     // One primary query for the entire bounded membership, not three reads per skill/version.
     const rows = await this.env.ACCOUNTS.prepare(`SELECT v.* FROM private_skill_versions v
       JOIN private_skills s USING(account_id,generation,skill_id)
       JOIN json_each(?) r ON v.skill_id=json_extract(r.value,'$.skillId')
         AND v.digest=json_extract(r.value,'$.digest')
-      WHERE v.account_id=? AND v.generation=? AND s.tombstoned=0 AND v.deleting_revision IS NULL`)
-      .bind(JSON.stringify(refs), ...this.identity()).all();
+      WHERE v.account_id=? AND v.generation=? AND s.tombstoned=0 AND v.deleting_revision IS NULL
+      ${connection === null ? "" : `AND EXISTS(SELECT 1 FROM agent_skill_assignments a
+        WHERE a.account_id=v.account_id AND a.generation=v.generation AND a.connection_id=?
+        AND a.skill_id=v.skill_id AND a.digest=v.digest)`}`)
+      .bind(JSON.stringify(refs), ...this.identity(), ...(connection === null ? [] : [connection])).all();
     const versions = new Map(rows.results.map(row => {
       const id = z.object({ skill_id: z.string() }).parse(row).skill_id;
       const version = versionRowSchema.parse(row);

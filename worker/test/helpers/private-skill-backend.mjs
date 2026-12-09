@@ -84,7 +84,7 @@ export async function fixture(t, { searchProvider = false } = {}) {
   const accounts = await runtime.getD1Database("ACCOUNTS"), activity = await runtime.getD1Database("ACTIVITY");
   const bucket = await runtime.getR2Bucket("ACTIVITY_RAW");
   for (const name of ["0001_accounts.sql", "0002_activity_accounts.sql", "0003_activity_consent.sql",
-    "0004_account_events.sql", "0005_private_skills.sql"]) {
+    "0004_account_events.sql", "0005_private_skills.sql", "0006_mcp_connections.sql", "0013_agent_skill_shelf.sql"]) {
     await migrate(accounts, new URL(`../../../site/migrations/${name}`, import.meta.url));
   }
   for (const name of ["0001_activity_ledger.sql", "0002_content.sql", "0003_migrations.sql",

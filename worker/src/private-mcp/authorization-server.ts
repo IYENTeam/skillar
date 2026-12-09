@@ -7,6 +7,8 @@ import type { ValidatedAccessToken } from "@cloudflare/workers-oauth-provider-v1
 import { z } from "zod";
 import { mcpClaimsSchema, mcpConnectionIdSchema, mcpPatRequestSchema } from "../../../shared/mcp-auth.ts";
 import type { McpContext } from "../../../shared/mcp-auth.ts";
+import { agentShelfPath } from "../../../shared/agent-shelf.ts";
+import { manageAgentShelf } from "./agent-shelf.ts";
 import { BodyTooLargeError, readBody } from "../http.ts";
 import { sha256 } from "./hash.ts";
 import { PrivateSkillError } from "../private-skills/contracts.ts";
@@ -98,6 +100,9 @@ export default class McpAuthorizationServer extends WorkerEntrypoint<McpAuthEnv>
       await this.#admit(request, browser.accountId);
       const url = new URL(request.url), prefix = "/api/mcp/connections";
       if (url.search !== "") throw new McpAuthError(400, "invalid_request");
+      if (url.pathname === agentShelfPath || url.pathname === `${agentShelfPath}/assignments`) {
+        return manageAgentShelf(request, this.env, browser);
+      }
       if (url.pathname === prefix && request.method === "GET") {
         return Response.json(await listConnections(this.env, browser));
       }
