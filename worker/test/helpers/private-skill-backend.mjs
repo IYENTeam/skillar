@@ -41,7 +41,7 @@ const bundle = build({
   bundle: true, write: false, platform: "browser", format: "esm", target: "es2022",
   external: ["cloudflare:workers"],
 });
-async function migrate(db, url) {
+export async function migrate(db, url) {
   const text = await readFile(url, "utf8");
   let current = "", trigger = false;
   const statements = [];
