@@ -194,7 +194,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     }).passthrough().safeParse(ctx.mcpReq._meta ?? {});
     if (!meta.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid trace metadata");
     const traceId = meta.data["app.skillar/traceId"] ?? meta.data["app.gisool/traceId"];
-    const result = await backend.read(uri.href, ctx.mcpReq.signal);
+    const result = await backend.read(uri.href, ctx.mcpReq.signal, "resourceRead");
     const bytes = decodePrivateSkillBytes(result.body);
     const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
     const encoded = new TextEncoder().encode(text);

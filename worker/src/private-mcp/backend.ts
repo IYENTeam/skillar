@@ -31,8 +31,10 @@ export function storageUri(uri: string): string {
 const searchPath = "/v1/private-skills/mcp/search";
 export class SearchToolError extends Error {}
 
+type ErrorMode = "default" | "contextualSearch" | "resourceRead";
+
 export function mcpBackend(env: McpResourceEnv, context: McpContext) {
-  async function call(path: string, signal: AbortSignal, input?: unknown, contextualSearch = false) {
+  async function call(path: string, signal: AbortSignal, input?: unknown, errorMode: ErrorMode = "default") {
     signal.throwIfAborted();
     const response = await env.ACTIVITY_SERVICE.fetch(new Request(`https://activity.internal${path}`, {
       method: input === undefined ? "GET" : "POST",
@@ -44,12 +46,16 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
     }));
     signal.throwIfAborted();
     if (!response.ok) {
-      if (contextualSearch && [424, 502, 504].includes(response.status)) {
+      if (errorMode === "contextualSearch" && [424, 502, 504].includes(response.status)) {
         const failed = z.object({ error: z.enum([
           "search_provider_not_configured", "search_provider_unavailable", "search_provider_timeout",
         ]) }).safeParse(await response.json().catch(() => null));
         if (failed.success) throw new SearchToolError(failed.data.error);
       } else await response.body?.cancel();
+      if (errorMode === "resourceRead" && response.status === 404) {
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams,
+          "Resource cannot be read. Repeating the same request will not help.");
+      }
       throw new ProtocolError(
         response.status === 400 || response.status === 404 ? ProtocolErrorCode.InvalidParams :
           ProtocolErrorCode.InternalError,
@@ -73,12 +79,13 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
       return mcpCatalogSchema.parse(await call("/v1/private-skills/mcp/catalog", signal));
     },
     async search(input: z.infer<typeof mcpSearchSchema>, signal: AbortSignal) {
-      return mcpSearchResultSchema.parse(await call(searchPath, signal, input, input.current_task !== undefined));
+      return mcpSearchResultSchema.parse(await call(searchPath, signal, input,
+        input.current_task === undefined ? "default" : "contextualSearch"));
     },
-    async read(uri: string, signal: AbortSignal) {
+    async read(uri: string, signal: AbortSignal, mode: "default" | "resourceRead" = "default") {
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {
         uri: storageUri(uri),
-      }));
+      }, mode));
     },
     async observe(input: {
       readonly identity: McpObservationContext["observationIdentity"];
