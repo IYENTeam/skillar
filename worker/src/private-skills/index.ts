@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import {
   PRIVATE_SKILL_SERVICE_PREFIX, PRIVATE_SEARCH_PROVIDER_MODEL_HEADER, PRIVATE_SKILL_MAX_URI_LENGTH,
-  privateSkillIdSchema, privateSkillDigestSchema,
+  privateSkillIdSchema, privateSkillDigestSchema, parsePrivateSkillUri,
 } from "../../../shared/private-skills.ts";
 import { requestPrincipal, requireAuthority } from "./authority.ts";
 import { PrivateSkillError, privateHeaders } from "./contracts.ts";
@@ -17,7 +17,7 @@ import { deleteSkill, deleteVersion } from "./deletion.ts";
 import { exportVersion, readResource } from "./objects.ts";
 import { createPrivateSkillSearch } from "./search-index.ts";
 import { admitPrivateSkill } from "./rate-limit.ts";
-import { mcpCatalog, mcpSearchProjection } from "./mcp.ts";
+import { mcpCatalog, mcpSearchAssignments } from "./mcp.ts";
 import { publicSearchEntries, publicSkillPrefix } from "../private-mcp/public-catalog.ts";
 import { mcpSearchSchema } from "../private-mcp/catalog-contracts.ts";
 import { mcpObservationPath, recordMcpObservation } from "../private-mcp/telemetry-api.ts";
@@ -104,14 +104,15 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       if (contextual && !hasSearchProvider(settings)) {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
-      const projection = mcpSearch ? await mcpSearchProjection(store) : undefined;
-      const allowed = projection?.allowed == null ? null : new Set(projection.allowed);
+      const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
+      const approved = assignments === null ? null : new Map(assignments);
       try {
         const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
-          permit: entry => allowed === null || entry.uri.startsWith(publicSkillPrefix) || allowed.has(entry.uri),
+          resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) ? entry
+            : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
           candidates: async () => {
-            const entries = projection?.entries ?? await store.projection();
+            const entries = await store.projection();
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
               if (request.signal.aborted) throw error;
@@ -121,8 +122,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             return [...entries, ...publicEntries];
           },
         });
-        if (principal.kind === "mcp" && mcpSearch &&
-            JSON.stringify(projection) !== JSON.stringify(await mcpSearchProjection(store))) {
+        if (assignments !== null && JSON.stringify(assignments) !== JSON.stringify(await mcpSearchAssignments(store))) {
           throw new PrivateSkillError(409, "assignments_changed");
         }
         // Do not put task context into the consented search observation.

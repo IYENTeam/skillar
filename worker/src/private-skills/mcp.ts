@@ -66,21 +66,15 @@ export async function requireAssignedVersion(store: PrivateSkillStore, skillId: 
   if (row === null) throw new PrivateSkillError(404, "not_found");
 }
 
-export async function mcpSearchProjection(store: PrivateSkillStore) {
+export async function mcpSearchAssignments(store: PrivateSkillStore) {
   const p = store.principal;
-  if (p.kind !== "mcp") return { entries: await store.projection(), allowed: null };
-  const rows = await store.env.ACCOUNTS.prepare(`SELECT v.entry_json, a.digest=v.digest AS allowed
-    FROM private_skill_versions v JOIN private_skills s USING(account_id,generation,skill_id)
-    LEFT JOIN agent_skill_assignments a ON a.account_id=v.account_id AND a.generation=v.generation
-      AND a.skill_id=v.skill_id AND a.connection_id=?
-    WHERE v.account_id=? AND v.generation=? AND s.tombstoned=0 AND v.deleting_revision IS NULL
-    AND (v.digest=a.digest OR (a.digest IS NULL AND (v.digest=s.digest OR v.pinned=1)))
-    ORDER BY v.skill_id,v.digest`).bind(p.connectionId, p.accountId, p.generation).all();
-  const entries: z.infer<typeof searchEntrySchema>[] = [], allowed: string[] = [];
-  for (const row of z.array(z.object({ entry_json: z.string(), allowed: z.number().nullable() })).parse(rows.results)) {
-    const entry = searchEntrySchema.parse(JSON.parse(row.entry_json));
-    entries.push(entry);
-    if (row.allowed) allowed.push(entry.uri);
-  }
-  return { entries, allowed };
+  if (p.kind !== "mcp") return null;
+  const rows = await store.env.ACCOUNTS.prepare(`SELECT a.skill_id,v.entry_json
+    FROM agent_skill_assignments a JOIN private_skills s USING(account_id,generation,skill_id)
+    JOIN private_skill_versions v ON v.account_id=a.account_id AND v.generation=a.generation
+      AND v.skill_id=a.skill_id AND v.digest=a.digest
+    WHERE a.account_id=? AND a.generation=? AND a.connection_id=? AND s.tombstoned=0
+    AND v.deleting_revision IS NULL ORDER BY a.skill_id`).bind(p.accountId, p.generation, p.connectionId).all();
+  return z.array(z.object({ skill_id: privateSkillIdSchema, entry_json: z.string() })).parse(rows.results)
+    .map(row => [row.skill_id, searchEntrySchema.parse(JSON.parse(row.entry_json))] as const);
 }

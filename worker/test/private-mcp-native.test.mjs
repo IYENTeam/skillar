@@ -466,7 +466,7 @@ test("hosted task search filters semantic matches before returning ranks, reason
     const { messages } = await req.json();
     const data = JSON.parse(messages[1].content);
     requests.push({ url: req.url, ...data });
-    const selected = data.candidates.filter(c => c.name === "private-a" ||
+    const selected = data.candidates.filter(c => c.description === "Current rollout guide" ||
       (data.query.endsWith(fallback.next_action) && c.name === "published-original"));
     return Response.json({ choices: [{ message: { content: JSON.stringify(selected.map(({ id }) => ({ id, reason }))) } }] });
   } });
@@ -483,17 +483,18 @@ test("hosted task search filters semantic matches before returning ranks, reason
   await bucket.put(`releases/${commit}/inventory.json`, inventory);
   await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
     sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
-  const versions = new Map();
-  for (const account of ["a", "b"]) {
-    const value = await packet(`---\nname: private-${account}\ndescription: Private quartz ${account}\n---\nBody\n`);
-    versions.set(account, value.manifestDigest);
-    assert.equal((await f.publish(value, null, browser(account))).status, 200);
-  }
+  const first = await packet("---\nname: private-a\ndescription: Approved quartz guide\n---\nApproved body\n");
+  const next = await packet("---\nname: private-a-current\ndescription: Current rollout guide\n---\nCurrent body\n");
+  const other = await packet("---\nname: private-b\ndescription: Private quartz b\n---\nOther body\n");
+  const published = await f.publish(first, null, browser("a"));
+  assert.equal(published.status, 200);
+  assert.equal((await f.publish(other, null, browser("b"))).status, 200);
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv, browser("a"))).status, 200);
   assert.equal((await f.api("/search-provider", "POST", { ...fixtureSearchEnv,
     SKILLAR_SEARCH_BASE_URL: "https://provider-b.example.com/v1" }, browser("b"))).status, 200);
   const assigned = await f.pat(), unassigned = await f.pat();
-  await f.assign(assigned.connection.connectionId, versions.get("a"));
+  await f.assign(assigned.connection.connectionId, first.manifestDigest);
+  assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
   const foreign = await f.manage("POST", { name: "foreign connection", expiresInDays: 1, recordActivity: false }, browser("b"));
   assert.equal(foreign.status, 201);
   const search = async (token, args) => {
@@ -504,8 +505,10 @@ test("hosted task search filters semantic matches before returning ranks, reason
   };
   const approved = await search(assigned.token, match);
   assert.equal(approved.total, 1);
-  assert.equal(approved.candidates[0].uri, `skill://private/${skillId}/${versions.get("a")}/SKILL.md`);
-  assert.equal(approved.candidates[0].reason, reason);
+  assert.equal(approved.candidates[0].uri, wire(first));
+  assert.equal(approved.candidates[0].name, "private-a");
+  assert.equal(approved.candidates[0].reason, "Matches this task: Approved quartz guide");
+  assert.ok(!JSON.stringify(approved).includes("Current rollout guide"));
   const denied = await search(unassigned.token, match);
   assert.equal(denied.total, 0);
   assert.deepEqual(denied.candidates, []);
@@ -520,7 +523,8 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.match(alternative.candidates[0].reason, /Shared quartz guide/);
   for (const result of [denied, alternative]) {
     const serialized = JSON.stringify(result);
-    for (const hidden of ["private-a", "Private quartz a", reason, versions.get("a")]) {
+    for (const hidden of ["private-a", "Approved quartz guide", "Current rollout guide", reason,
+      first.manifestDigest, next.manifestDigest]) {
       assert.ok(!serialized.includes(hidden));
     }
   }
@@ -528,7 +532,8 @@ test("hosted task search filters semantic matches before returning ranks, reason
     url: account === "a" ? `${fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL}/chat/completions` : "https://provider-b.example.com/v1/chat/completions",
     query: `Current task: ${args.current_task}\nNext action: ${args.next_action}`, mode: "discovery",
     candidates: [
-      { id: 0, name: `private-${account}`, description: `Private quartz ${account}`, automatic: true },
+      account === "a" ? { id: 0, name: "private-a-current", description: "Current rollout guide", automatic: true }
+        : { id: 0, name: "private-b", description: "Private quartz b", automatic: true },
       { id: 1, name: "published-original", description: "Shared quartz guide", automatic: true },
     ],
   });

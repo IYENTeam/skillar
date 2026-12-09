@@ -132,32 +132,44 @@ export async function selectPrivateSkills<T extends {
   requireQuery?: boolean;
   setupHint?: string;
   explain?: boolean;
-  permit?: (candidate: T) => boolean;
+  resolve?: (candidate: T) => T | null;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
   const emptyQuery = options.requireQuery && !query.trim() && hasSearchProvider(options.settings);
-  let hasRestrictedCandidates = false;
+  let offered: readonly T[] = [];
   const result = emptyQuery ? { configured: true, matches: [], reasons: undefined } : await selectSkills({ ...options, query, mode,
-    candidates: async () => (await options.candidates()).map(candidate => {
-      const permitted = options.permit?.(candidate) ?? true;
-      hasRestrictedCandidates ||= !permitted;
-      const { uri, name, description, invocation, digest } = candidate;
-      return { uri, name, description, invocation, digest, automatic: invocation === "automatic", permitted };
-    }),
+    candidates: async () => {
+      offered = await options.candidates();
+      return offered.map(candidate => ({ name: candidate.name, description: candidate.description,
+        automatic: candidate.invocation === "automatic", candidate }));
+    },
   });
-  const visible = result.matches.filter(candidate => candidate.permitted);
+  const resolve = (candidate: T) => {
+    const approved = options.resolve === undefined ? candidate : options.resolve(candidate);
+    return mode === "automatic" && approved?.invocation !== "automatic" ? null : approved;
+  };
+  // Provider reasons can mention any offered candidate, not just the selected ones.
+  const hasHiddenMetadata = options.explain && offered.some(candidate =>
+    (mode !== "automatic" || candidate.invocation === "automatic") && resolve(candidate)?.uri !== candidate.uri);
+  const seen = new Set<string>();
+  const visible = [];
+  for (const match of result.matches) {
+    const candidate = resolve(match.candidate);
+    if (candidate === null || seen.has(candidate.uri)) continue;
+    seen.add(candidate.uri);
+    visible.push({ candidate, match });
+  }
   const restrictedMatch = visible.length === 0 && result.matches.length > 0;
   return {
     restrictedMatch,
     traceId: crypto.randomUUID(), query, mode, total: visible.length,
     elapsedMs: Date.now() - start,
-    candidates: visible.slice(offset, offset + limit).map((candidate, i) => {
+    candidates: visible.slice(offset, offset + limit).map(({ candidate, match }, i) => {
       const { uri, name, description, invocation, digest } = candidate;
-      // A provider that saw restricted metadata can echo it in any free-text reason.
-      const reason = hasRestrictedCandidates && options.explain
+      const reason = hasHiddenMetadata
         ? `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`
-        : result.reasons?.get(candidate);
+        : result.reasons?.get(match);
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),
