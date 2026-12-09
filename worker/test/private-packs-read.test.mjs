@@ -179,6 +179,14 @@ test("existing MCP read scope loads packs but never authorizes writes", async t 
     (connection_id,account_id,auth_generation,device_id,kind,name,token_hash,scopes_json,created_at,expires_at)
     VALUES(?,'account-a',1,'device-a','pat','fixture',?,'["skills:read"]',0,1793730000)`)
     .bind(connectionId, who.tokenHash).run();
+  assert.deepEqual((await f.send("search", { query: "quartz" }, who)).body.packs, []);
+  assert.equal((await f.send("load", selected(first), who)).body.error, "member_unavailable");
+  await f.accounts.batch(input.definition.members.flatMap(member => {
+    const [, , , skillId, digest] = member.uri.split("/");
+    return [f.accounts.prepare(`INSERT INTO agent_skill_shelf VALUES('account-a',1,?)`).bind(skillId),
+      f.accounts.prepare(`INSERT INTO agent_skill_assignments VALUES('account-a',1,?,?,?)`)
+        .bind(connectionId, skillId, digest)];
+  }));
   // When the existing principal reads and attempts to write.
   const search = await f.send("search", { query: "quartz" }, who);
   const load = await f.send("load", selected(first), who);
