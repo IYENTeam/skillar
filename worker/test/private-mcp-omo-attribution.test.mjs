@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createPrivateSkillPackage } from "../../shared/dist/private-skill-package.js";
@@ -6,7 +7,8 @@ import { origin } from "./helpers/private-mcp-auth.mjs";
 import { createPrivateMcpNativeFixture as fixture, skillId } from "./helpers/private-mcp-native.mjs";
 
 test("consented omo observations retain per-call identity without changing the connection trace", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { outboundService: fixtureSearchResponse });
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const encode = text => new TextEncoder().encode(text);
   const value = await createPrivateSkillPackage([
     { path: "SKILL.md", mediaType: "text/markdown",

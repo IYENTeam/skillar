@@ -6,7 +6,7 @@ import {
   parsePrivateSkillUri, privateSkillReadSchema,
 } from "../../../shared/private-skills.ts";
 import type { McpResourceEnv } from "./contracts.ts";
-import { mcpCatalogSchema, mcpSearchResultSchema } from "./catalog-contracts.ts";
+import { mcpCatalogSchema, mcpSearchResultSchema, type mcpSearchSchema } from "./catalog-contracts.ts";
 import type { McpSearchObservation, McpReadObservation } from "./telemetry.ts";
 import { privatePackSearchResultSchema, privatePackLoadResultSchema } from "../../../shared/private-packs.ts";
 
@@ -28,8 +28,11 @@ export function storageUri(uri: string): string {
   return value;
 }
 
+const searchPath = "/v1/private-skills/mcp/search";
+export class SearchToolError extends Error {}
+
 export function mcpBackend(env: McpResourceEnv, context: McpContext) {
-  async function call(path: string, signal: AbortSignal, input?: unknown) {
+  async function call(path: string, signal: AbortSignal, input?: unknown, contextualSearch = false) {
     signal.throwIfAborted();
     const response = await env.ACTIVITY_SERVICE.fetch(new Request(`https://activity.internal${path}`, {
       method: input === undefined ? "GET" : "POST",
@@ -41,7 +44,12 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
     }));
     signal.throwIfAborted();
     if (!response.ok) {
-      await response.body?.cancel();
+      if (contextualSearch && [424, 502, 504].includes(response.status)) {
+        const failed = z.object({ error: z.enum([
+          "search_provider_not_configured", "search_provider_unavailable", "search_provider_timeout",
+        ]) }).safeParse(await response.json().catch(() => null));
+        if (failed.success) throw new SearchToolError(failed.data.error);
+      } else await response.body?.cancel();
       throw new ProtocolError(
         response.status === 400 || response.status === 404 ? ProtocolErrorCode.InvalidParams :
           ProtocolErrorCode.InternalError,
@@ -64,8 +72,8 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
     async catalog(signal: AbortSignal) {
       return mcpCatalogSchema.parse(await call("/v1/private-skills/mcp/catalog", signal));
     },
-    async search(input: unknown, signal: AbortSignal) {
-      return mcpSearchResultSchema.parse(await call("/v1/private-skills/mcp/search", signal, input));
+    async search(input: z.infer<typeof mcpSearchSchema>, signal: AbortSignal) {
+      return mcpSearchResultSchema.parse(await call(searchPath, signal, input, input.current_task !== undefined));
     },
     async read(uri: string, signal: AbortSignal) {
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {

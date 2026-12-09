@@ -8,11 +8,19 @@ import { searchEntrySchema } from "../private-skills/contracts.ts";
 /** Matches Local's search tool input, without altering the P10 transport. */
 export const mcpSearchSchema = z.strictObject({
   query: z.string().max(2048).optional(),
+  current_task: z.string().trim().min(1).max(1024).optional().describe("Current task; send with next_action instead of query."),
+  next_action: z.string().trim().min(1).max(1024).optional().describe("Next action; send with current_task instead of query."),
   mode: z.enum(["discovery", "automatic", "explicit"]).default("discovery"),
   limit: z.number().int().min(1).max(50).default(5),
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).readonly();
+}).refine(({ query, current_task, next_action }) =>
+  (current_task === undefined && next_action === undefined) ||
+  (query === undefined && current_task !== undefined && next_action !== undefined),
+  "Send either query or both current_task and next_action.").readonly();
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
+  candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({
+    reason: z.string().min(1).max(240).optional(),
+  }).readonly()).max(50).readonly(),
   total: z.number().int().nonnegative().safe(),
 }).readonly();
 export const mcpCatalogVersionSchema = privateSkillVersionSchema.unwrap().extend({
