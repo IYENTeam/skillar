@@ -27,10 +27,19 @@ than needed or connect an account with sensitive skills.
 **Connect Skillar** starts dynamic client registration and redirects to Skillar
 when the SDK reports `authenticating`. Sign in and approve in the same browser
 session. Skillar returns to `/oauth/callback`, where the SDK validates OAuth state
-and exchanges the authorization code with PKCE. Refresh the connection status
-if the browser returns before the MCP connection is ready. `mcp-auth` already
+and exchanges the authorization code with PKCE. On OAuth return and the first
+visit after a Worker redeploy, the page waits for MCP connection and tool
+discovery before showing the search form. If the connection is still in progress
+after the bounded wait, the page offers a status check. `mcp-auth` already
 supports registration for an HTTPS callback and checks the registered URI;
 no Skillar callback policy change is needed.
+
+To verify readiness on `workers.dev`, use a known searchable skill. Start with
+an unconnected browser session, complete OAuth, and search from the returned
+page without refreshing. Then close the tab, redeploy the same Worker without
+changing its bindings, and open the URL again in the same browser profile.
+Search for the same skill without refreshing or reauthorizing. For each path,
+record the deployed version, time to the search form, and search result.
 
 ## Verify two accounts on the same deployment
 

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
+
+// Exercise the actual Worker and Agent request handlers with controlled SDK timing.
+const agents = `data:text/javascript,${encodeURIComponent(`
+  export class Agent {}
+  export const getAgentByName = (namespace, name) => namespace.get(name);
+`)}`;
+const hooks = registerHooks({
+  resolve: (specifier, context, next) => specifier === "agents"
+    ? { url: agents, shortCircuit: true }
+    : next(specifier, context),
+});
+let worker, SkillarAgent;
+try {
+  ({ default: worker, SkillarAgent } = await import("../src/index.ts"));
+} finally {
+  hooks.deregister();
+}
+
+const origin = "https://example.workers.dev";
+async function browser(initialState, waitForConnections) {
+  let state = initialState;
+  const agent = new SkillarAgent();
+  agent.getMcpServers = () => ({ servers: state ? { skillar: { state } } : {} });
+  agent.mcp = {
+    waitForConnections,
+    callTool: async ({ serverId, name, arguments: args }) => {
+      assert.equal(state, "ready");
+      assert.equal(serverId, "skillar");
+      assert.equal(name, "search_skills");
+      assert.deepEqual(args, { query: "test skill" });
+      return { content: [{ type: "text", text: "test skill" }] };
+    },
+  };
+  let session;
+  const env = { SKILLAR_AGENT: { get(name) {
+    assert.equal(name, session);
+    return { fetch: (request) => agent.onRequest(request) };
+  } } };
+  const initial = await worker.fetch(new Request(origin), env);
+  const cookie = initial.headers.get("set-cookie").split(";", 1)[0];
+  session = cookie.split("=")[1];
+  return {
+    setState: (next) => { state = next; },
+    get: (path) => worker.fetch(new Request(`${origin}${path}`, { headers: { cookie } }), env),
+    search: () => {
+      const body = "query=test+skill";
+      return worker.fetch(new Request(`${origin}/search`, {
+        method: "POST", body, headers: {
+          origin, cookie, "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length),
+        },
+      }), env);
+    },
+  };
+}
+
+for (const [path, label, initialState] of [
+  ["/?connection=complete", "return from OAuth", "discovering"],
+  ["/", "first visit during restore", "connecting"],
+]) {
+  test(`${label} renders search on the original response`, async () => {
+    const waiting = Promise.withResolvers();
+    const discovery = Promise.withResolvers();
+    const session = await browser(initialState, async ({ timeout }) => {
+      assert.ok(Number.isFinite(timeout) && timeout > 0);
+      waiting.resolve();
+      await discovery.promise;
+    });
+    const response = session.get(path);
+    assert.equal(await Promise.race([response, waiting.promise.then(() => "waiting")]), "waiting");
+    session.setState("ready");
+    discovery.resolve();
+    assert.match(await (await response).text(), /action="\/search"/);
+    const result = await session.search();
+    assert.equal(result.status, 200);
+    assert.deepEqual((await result.json()).content, [{ type: "text", text: "test skill" }]);
+  });
+}
+
+test("failed discovery offers reconnection without exposing search", async () => {
+  const session = await browser("discovering", async () => session.setState("failed"));
+  const html = await (await session.get("/?connection=complete")).text();
+  assert.match(html, /action="\/connect"/);
+  assert.doesNotMatch(html, /action="\/search"/);
+  assert.equal((await session.search()).status, 409);
+});
+
+test("readiness timeout offers a status check without exposing search", async () => {
+  const session = await browser("connecting", async () => {});
+  const html = await (await session.get("/")).text();
+  assert.match(html, /Check connection status again/);
+  assert.doesNotMatch(html, /action="\/search"/);
+});
+
+for (const [state, action] of [[undefined, "connect"], ["ready", "search"]]) {
+  test(`settled ${action} page does not wait`, async () => {
+    const session = await browser(state, () => assert.fail("unexpected wait"));
+    assert.ok((await (await session.get("/")).text()).includes(`action="/${action}"`));
+  });
+}
