@@ -5,6 +5,7 @@ import { privateResourceUnavailable } from "./read-error.ts";
 type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent> };
 
 const serverId = "skillar";
+const readinessWaitMs = 60_000;
 const mcpUrl = "https://skillar.sh/mcp";
 const callback = "/oauth/callback";
 const cookie = "__Host-skillar-example";
@@ -28,7 +29,7 @@ function page(ready: boolean, message = "", pending = false) {
 ${ready ? `<form method="post" action="/search"><label>Search query <input name="query" required maxlength="2048"></label> <button>Search skills</button></form>
 <form method="post" action="/read"><label>SKILL.md resource URI <input name="uri" required maxlength="2048" size="42"></label> <button>Read skill</button></form>
 <form method="post" action="/disconnect"><button>Disconnect this browser</button></form>` :
-    pending ? '<p><a href="/?connection=complete">Refresh connection status</a> or <a href="/">return to the start page</a>.</p>' :
+    pending ? '<p><a href="/">Check connection status again</a>.</p>' :
       '<form method="post" action="/connect"><button>Connect Skillar</button></form>'}
 </main></html>`, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
 }
@@ -51,11 +52,18 @@ export class SkillarAgent extends Agent<Env> {
     const { origin, pathname, searchParams } = new URL(request.url);
     const server = this.getMcpServers().servers[serverId];
     if (pathname === "/") {
-      const ready = server?.state === "ready";
+      // OAuth callbacks and Durable Object startup both queue connection and discovery in the SDK.
+      if (server && server.state !== "ready") {
+        await this.mcp.waitForConnections({ timeout: readinessWaitMs });
+      }
+      const state = this.getMcpServers().servers[serverId]?.state;
+      if (state === "ready") return page(true);
+      if (state === "connecting" || state === "connected" || state === "discovering") {
+        return page(false, "Skillar is taking longer than expected to connect.", true);
+      }
       const result = searchParams.get("connection");
-      const pending = !ready && result === "complete";
-      return page(ready, pending ? "OAuth completed. Refresh to check if the MCP connection is ready."
-        : result === "failed" && !ready ? "Connection did not complete. Try Connect Skillar again." : "", pending);
+      return page(false, state === "failed" || result === "failed" || result === "complete"
+        ? "Connection did not complete. Try Connect Skillar again." : "");
     }
     // The SDK normally intercepts the registered callback before onRequest.
     if (pathname === callback) return back(origin, "?connection=failed");
