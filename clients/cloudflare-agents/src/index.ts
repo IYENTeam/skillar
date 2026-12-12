@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Agent, getAgentByName } from "agents";
+import { privateResourceUnavailable } from "./read-error.ts";
 
 type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent> };
 
@@ -90,7 +91,14 @@ export class SkillarAgent extends Agent<Env> {
       if (!uri || uri.length > 2048 || !/^skill:\/\/(public|private)\/.+\/SKILL\.md$/.test(uri)) {
         return json({ error: "Enter an exact skill:// URI ending in /SKILL.md." }, 400);
       }
-      return json(await this.mcp.readResource({ serverId, uri }));
+      try {
+        return json(await this.mcp.readResource({ serverId, uri }));
+      } catch (error) {
+        if (privateResourceUnavailable(uri, error)) {
+          return json({ error: "private_resource_unavailable" }, 404);
+        }
+        throw error;
+      }
     } catch {
       if (pathname === "/connect") return back(origin, "?connection=failed");
       return json({ error: "Skillar did not complete the request. Check your connection and skill assignment." }, 502);

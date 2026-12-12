@@ -47,11 +47,16 @@ no Skillar callback policy change is needed.
    URI from the result. Read the URI in that profile and verify its body marker.
 4. In each profile, search with the other profile's successful query. A search
    error is not a pass: the search must complete without the other skill in the
-   results. Then submit the other profile's exact URI to **Read skill**. Confirm
-   the Worker returns an error without the other skill body. Repeat both ways.
+   results (`isError` must not be `true`). Then submit the other profile's exact
+   URI from step 3 to **Read skill**. Expect HTTP `404` with only
+   `{"error":"private_resource_unavailable"}` and no skill body. Repeat both
+   ways. Skillar uses the same response for missing and inaccessible private
+   resources, so the owner's successful read of the same URI is required.
+   If the cross-account read returns `502` or any other error, it is not a pass.
 5. Record the deployment URL, deployed commit, and the account-labeled outcomes
-   for connection, own search/read and cross-account search/read. Do not record
-   cookies, callback URLs, authorization codes, tokens, or skill bodies.
+   for connection, own search/read and cross-account search/read. For a denied
+   read, record only the status and marker above. Do not record cookies,
+   callback URLs, authorization codes, tokens, or skill bodies.
 6. Disconnect both sessions, revoke both example OAuth connections in Skillar,
    and remove the example Worker after verification. Disconnecting the example
    clears the local connection; it does not revoke the Skillar grant.
