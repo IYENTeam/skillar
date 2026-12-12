@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { Agent, getAgentByName } from "agents";
+
+type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent> };
+
+const serverId = "skillar";
+const mcpUrl = "https://skillar.sh/mcp";
+const callback = "/oauth/callback";
+const cookie = "__Host-skillar-example";
+const headers = {
+  "cache-control": "no-store",
+  "referrer-policy": "same-origin",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://skillar.sh",
+};
+
+function json(data: unknown, status = 200) {
+  return Response.json(data, { status, headers });
+}
+
+function page(ready: boolean, message = "", pending = false) {
+  return new Response(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skillar OAuth example</title><main>
+<h1>Skillar OAuth example</h1>
+<p>${message || (ready ? "Skillar is connected in this browser session." : "Connect your Skillar account to search and read skills.")}</p>
+${ready ? `<form method="post" action="/search"><label>Search query <input name="query" required maxlength="2048"></label> <button>Search skills</button></form>
+<form method="post" action="/read"><label>SKILL.md resource URI <input name="uri" required maxlength="2048" size="42"></label> <button>Read skill</button></form>
+<form method="post" action="/disconnect"><button>Disconnect this browser</button></form>` :
+    pending ? '<p><a href="/?connection=complete">Refresh connection status</a> or <a href="/">return to the start page</a>.</p>' :
+      '<form method="post" action="/connect"><button>Connect Skillar</button></form>'}
+</main></html>`, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
+}
+
+function back(origin: string, result = "") {
+  return new Response(null, { status: 303, headers: { ...headers, location: `${origin}/${result}` } });
+}
+
+export class SkillarAgent extends Agent<Env> {
+  static options = { sendIdentityOnConnect: false };
+
+  onStart() {
+    this.mcp.configureOAuthCallback({ customHandler: (result) => new Response(null, {
+      status: 303,
+      headers: { ...headers, location: result.authSuccess ? "/?connection=complete" : "/?connection=failed" },
+    }) });
+  }
+
+  async onRequest(request: Request): Promise<Response> {
+    const { origin, pathname, searchParams } = new URL(request.url);
+    const server = this.getMcpServers().servers[serverId];
+    if (pathname === "/") {
+      const ready = server?.state === "ready";
+      const result = searchParams.get("connection");
+      const pending = !ready && result === "complete";
+      return page(ready, pending ? "OAuth completed. Refresh to check if the MCP connection is ready."
+        : result === "failed" && !ready ? "Connection did not complete. Try Connect Skillar again." : "", pending);
+    }
+    // The SDK normally intercepts the registered callback before onRequest.
+    if (pathname === callback) return back(origin, "?connection=failed");
+    try {
+      if (pathname === "/connect") {
+        if (server?.state === "ready") return back(origin);
+        const options = { id: serverId, callbackHost: origin, callbackPath: callback };
+        const result = server ? await this.reconnectMcpServer(serverId)
+          : await this.addMcpServer("Skillar Cloudflare Agents example", mcpUrl, options);
+        if (result.state === "authenticating") {
+          const auth = new URL(result.authUrl);
+          if (auth.origin !== "https://skillar.sh" || auth.pathname !== "/oauth/authorize") {
+            return back(origin, "?connection=failed");
+          }
+          return new Response(null, { status: 303, headers: { ...headers, location: auth.href } });
+        }
+        return back(origin);
+      }
+      if (pathname === "/disconnect") {
+        if (server) await this.removeMcpServer(serverId);
+        return new Response(null, { status: 303, headers: {
+          ...headers, location: `${origin}/`, "set-cookie": `${cookie}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
+        } });
+      }
+      if (server?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
+      const form = new URLSearchParams(await request.text());
+      if (pathname === "/search") {
+        const query = form.get("query")?.trim();
+        if (!query || query.length > 2048) return json({ error: "Enter a search query." }, 400);
+        return json(await this.mcp.callTool({ serverId, name: "search_skills", arguments: { query } }));
+      }
+      const uri = form.get("uri")?.trim();
+      if (!uri || uri.length > 2048 || !/^skill:\/\/(public|private)\/.+\/SKILL\.md$/.test(uri)) {
+        return json({ error: "Enter an exact skill:// URI ending in /SKILL.md." }, 400);
+      }
+      return json(await this.mcp.readResource({ serverId, uri }));
+    } catch {
+      if (pathname === "/connect") return back(origin, "?connection=failed");
+      return json({ error: "Skillar did not complete the request. Check your connection and skill assignment." }, 502);
+    }
+  }
+}
+
+const postPaths = new Set(["/connect", "/search", "/read", "/disconnect"]);
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const { origin, pathname, protocol } = new URL(request.url);
+    if (protocol !== "https:") return json({ error: "HTTPS is required." }, 400);
+    if (postPaths.has(pathname)) {
+      if (request.method !== "POST") return json({ error: "POST required." }, 405);
+      if (request.headers.get("origin") !== origin) return json({ error: "Origin not allowed." }, 403);
+      if (pathname === "/search" || pathname === "/read") {
+        if (request.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded") {
+          return json({ error: "URL-encoded form required." }, 415);
+        }
+        const length = Number(request.headers.get("content-length"));
+        if (!request.headers.has("content-length") || !Number.isSafeInteger(length) || length > 24576) {
+          return json({ error: "Form is too large or has no declared length." }, 413);
+        }
+      }
+    } else if (request.method !== "GET" || (pathname !== "/" && pathname !== callback)) {
+      return json({ error: "Not found." }, 404);
+    }
+    // The browser cookie is the only routing key, including on the callback.
+    const session = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-skillar-example=([a-f0-9]{64})(?:;|$)/)?.[1];
+    if (!session) {
+      if (pathname !== "/") return json({ error: "Open the example in the same browser that started the connection." }, 403);
+      const id = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+      const response = page(false);
+      response.headers.set("set-cookie", `${cookie}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+      return response;
+    }
+    const stub = await getAgentByName<Env, SkillarAgent>(env.SKILLAR_AGENT, session);
+    const response = await stub.fetch(request);
+    const secured = new Response(response.body, response);
+    for (const [name, value] of Object.entries(headers)) secured.headers.set(name, value);
+    if (pathname === callback) secured.headers.set("referrer-policy", "no-referrer");
+    return secured;
+  },
+} satisfies ExportedHandler<Env>;
