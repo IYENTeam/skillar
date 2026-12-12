@@ -1,0 +1,24 @@
+{
+  "name": "skillar-cloudflare-agents-example",
+  "version": "1.0.0",
+  "scripts": {
+    "check": "node --test && tsc --noEmit && wrangler deploy --dry-run",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.36.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260903.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.173.1"
+  }
+}

@@ -49,7 +49,7 @@ macOS or Linux · **Bun 1.4.5+**
    skillar doctor   # check the installation
    ```
 
-   For a source checkout, see [development setup](local/README.md#develop).
+   For a source checkout, see [development setup](local/README.md#develop). For an external Cloudflare Worker, see the [Cloudflare Agents OAuth example](clients/cloudflare-agents/README.md).
 
 ## From a skill folder to a session trace
 

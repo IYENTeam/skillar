@@ -10,16 +10,17 @@ const redirect = "http://127.0.0.1:49152/callback";
 const verifier = "native-workerd-pkce-verifier-".repeat(3);
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 
-async function register(f) {
+async function register(f, callback = redirect) {
   const response = await f.call("public", "/oauth/register", { method: "POST",
     headers: { "content-type": "application/json" }, body: JSON.stringify({
-      client_name: "Native workerd client", redirect_uris: [redirect],
+      client_name: "Native workerd client", client_uri: new URL(callback).origin, redirect_uris: [callback],
       grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
       token_endpoint_auth_method: "none",
     }) });
   assert.equal(response.status, 201);
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   assert.equal(response.body.token_endpoint_auth_method, "none");
+  assert.deepEqual(response.body.redirect_uris, [callback]);
   return response.body.client_id;
 }
 function authPath(clientId, changes = {}) {
@@ -29,8 +30,8 @@ function authPath(clientId, changes = {}) {
   for (const key of Object.keys(params)) if (params[key] === null) delete params[key];
   return `/oauth/authorize?${new URLSearchParams(params)}`;
 }
-async function consent(f, clientId, principal = browser()) {
-  const page = await f.call("authorize", authPath(clientId), { principal });
+async function consent(f, clientId, principal = browser(), callback = redirect) {
+  const page = await f.call("authorize", authPath(clientId, { redirect_uri: callback }), { principal });
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("cache-control"), "no-store");
   assert.match(page.headers.get("content-type"), /^text\/html\b/);
@@ -43,7 +44,7 @@ async function consent(f, clientId, principal = browser()) {
   assert.ok(policy.split(";").some(value => value.trim() === "frame-ancestors 'none'"));
   assert.ok(policy.split(";").some(value => value.trim() === "base-uri 'none'"));
   assert.ok(policy.split(";").some(value => value.trim() ===
-    `form-action 'self' ${new URL(redirect).origin}`));
+    `form-action 'self' ${new URL(callback).origin}`));
   assert.match(page.text, /<form method="post" action="\/oauth\/authorize">/);
   const recordingInput = /<input\b[^>]*name="recordActivity"[^>]*>/.exec(page.text)?.[0];
   assert.ok(recordingInput);
@@ -59,18 +60,18 @@ function decide(f, pending, changes = {}, principal = browser(), headers = {}) {
     headers: { origin, cookie: pending.cookies, "content-type": "application/x-www-form-urlencoded", ...headers },
     body: new URLSearchParams({ handle: pending.handle, decision: "approve", ...changes }).toString() });
 }
-async function issue(f, recordActivity = false) {
-  const clientId = await register(f);
-  const pending = await consent(f, clientId);
+async function issue(f, recordActivity = false, callback = redirect) {
+  const clientId = await register(f, callback);
+  const pending = await consent(f, clientId, browser(), callback);
   const approved = await decide(f, pending, recordActivity ? { recordActivity: "yes" } : {});
   assert.equal(approved.status, 302);
   const location = new URL(approved.headers.get("location"));
-  assert.equal(location.origin + location.pathname, redirect);
+  assert.equal(location.origin + location.pathname, callback);
   assert.equal(location.searchParams.get("state"), "native-state");
   const code = location.searchParams.get("code");
   assert.ok(code);
   const response = await f.token({ grant_type: "authorization_code", client_id: clientId,
-    code, redirect_uri: redirect, code_verifier: verifier, resource });
+    code, redirect_uri: callback, code_verifier: verifier, resource });
   assert.equal(response.status, 200);
   assert.equal(response.body.token_type.toLowerCase(), "bearer");
   assert.equal(typeof response.body.access_token, "string");
@@ -202,6 +203,11 @@ test("native DCR metadata and authorization require S256", async t => {
   // Then no consent or grant is created.
   assert.deepEqual(await f.rows("SELECT * FROM mcp_consents"), []);
   assert.deepEqual(await f.rows("SELECT * FROM mcp_connections"), []);
+});
+
+test("native DCR and PKCE exchange accept a registered workers.dev HTTPS callback", async t => {
+  const f = await fixture(t);
+  await issue(f, false, "https://skillar-oauth-example.test.workers.dev/oauth/callback");
 });
 
 test("native consent binds handle to Google account and exact session and permits cancellation", async t => {

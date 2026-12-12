@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skillar-oauth-example",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "SKILLAR_AGENT", "class_name": "SkillarAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SkillarAgent"] }]
+}

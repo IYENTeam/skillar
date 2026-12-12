@@ -35,6 +35,20 @@ jobs:
       - run: bun install --frozen-lockfile && node --test test/*.test.mjs
         working-directory: clients/hosted
 
+  cloudflare-agents-example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+          cache-dependency-path: clients/cloudflare-agents/package-lock.json
+      - run: npm ci && npm run check
+        working-directory: clients/cloudflare-agents
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 15
