@@ -126,3 +126,46 @@ test("a single automatic recommendation reads exactly its pinned skill once", as
     { serverId: "skillar", uri, _meta: { "app.skillar/traceId": "trace" } },
   ]);
 });
+
+for (const failure of [null, "load", "second read", "condition"]) {
+  test(`pack preview: ${failure ?? "one pinned load and ordered reads"}`, async () => {
+    const digest = "a".repeat(64);
+    const packs = [{ uri: "pack://private/review", digest }];
+    const members = ["scope", "investigate", "verify"].map((phase, index) => ({
+      uri: `skill://private/member-${index}/${digest}/SKILL.md`, phase, required: true, invocation: "automatic",
+      requirements: [{ selection: index === 1 && failure === "condition" ? "when_applicable" : "required", when: "Review", phase }],
+    }));
+    const calls = [];
+    const reads = [];
+    const session = await browser("ready", () => assert.fail("unexpected wait"), {
+      callTool: async request => {
+        calls.push(request);
+        if (request.name === "search_skills") return { structuredContent: { recommendation: {
+          kind: "pack", packs, reason: "The review needs scoping, investigation and verification.",
+        } } };
+        if (failure === "load") return { isError: true };
+        return { structuredContent: { packs, members } };
+      },
+      readResource: async ({ uri }) => {
+        reads.push(uri);
+        if (failure === "second read" && reads.length === 2) throw new Error("unavailable");
+        return { contents: [{ uri, text: "Staged guidance" }] };
+      },
+    });
+    const response = await session.search();
+    const body = await response.json();
+    assert.deepEqual(calls.map(call => call.name), ["search_skills", "load_pack"]);
+    assert.deepEqual(calls[1].arguments, { packs });
+    if (failure) {
+      assert.equal(response.status, 502);
+      assert.equal(body.applied, 0);
+      assert.equal(body.members, undefined);
+      assert.match(body.error, /Check access, connection, pinned versions and member conditions/);
+    } else {
+      assert.equal(response.status, 200);
+      assert.deepEqual(body.members.map(({ uri, phase, requirements }) => ({ uri, phase, requirements })),
+        members.map(({ uri, phase, requirements }) => ({ uri, phase, requirements })));
+    }
+    assert.deepEqual(reads, members.slice(0, failure === "second read" ? 2 : failure ? 0 : members.length).map(member => member.uri));
+  });
+}
