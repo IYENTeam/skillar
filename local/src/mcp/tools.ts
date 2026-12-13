@@ -72,7 +72,7 @@ export function createSearchTool(deps: ToolDeps) {
       ingest(event, deps.ingest);
       attempt.finish("succeeded", { total: all.total, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
       const best = page[0];
-      if (process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1" && contextual && best?.reason?.trim()) {
+      if (process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1" && best?.reason?.trim()) {
         const { uri, digest, invocation, reason } = best;
         const body = { trace_id: all.traceId, recommendation: { kind: "skill", uri, digest, invocation, reason } };
         return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };

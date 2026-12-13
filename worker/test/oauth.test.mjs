@@ -102,13 +102,13 @@ test("native discovery ranks natural requests, preserves invocation and pins the
   const a = await release(f.bucket, 'a', undefined, true);
   const token = (await f.login()).access_token;
   const query = 'Please inspect the team review workflow for this new task';
-  const found = await f.tool(token, 'search_skills', { query, mode: 'discovery' });
+  const found = await f.tool(token, 'search_skills', { current_task: query, next_action: "Find matching guidance", mode: 'discovery' });
   assert.equal(found.skills[0].uri, uri);
   assert.equal(found.skills[0].invocation, 'explicit');
-  assert.equal((await f.tool(token, 'search_skills', { query, mode: 'automatic' })).totalMatches, 0);
+  assert.equal((await f.tool(token, 'search_skills', { current_task: query, next_action: "Find matching guidance", mode: 'automatic' })).totalMatches, 0);
   const invalid = await (await f.rpc(token, 'tools/call', { name: 'search_skills', arguments: { mode: 'discovery' } })).json();
   assert.equal(invalid.result.isError, true);
-  assert.equal((await f.tool(token, 'search_skills', { query: 'banana smoothie recipe', mode: 'discovery' })).totalMatches, 0);
+  assert.equal((await f.tool(token, 'search_skills', { current_task: 'banana smoothie recipe', next_action: "Find matching guidance", mode: 'discovery' })).totalMatches, 0);
   await release(f.bucket, 'b');
   const loaded = await f.tool(token, 'load_skill', { uri: found.skills[0].uri, commit: found.commit });
   assert.equal(loaded.commit, a.commit);
@@ -122,7 +122,7 @@ test("member login enables direct search/load/read and pins files across later r
   const tools = (await (await f.rpc(token.access_token, "tools/list")).json()).result.tools.map(tool => tool.name);
   assert.deepEqual(tools.sort(), ["load_skill", "read_skill_file", "search_skills", "search_packs", "load_pack"].sort());
   assert.equal((await f.rpc(token.access_token, "tools/call", { name: "create_pack", arguments: {} })).status, 403);
-  const found = await f.tool(token.access_token, "search_skills", { query: "review", mode: "automatic" });
+  const found = await f.tool(token.access_token, "search_skills", { current_task: "review", next_action: "Find matching guidance", mode: "automatic" });
   assert.equal(found.skills.length, 1);
   const loaded = await f.tool(token.access_token, "load_skill", { uri, commit: found.commit });
   assert.equal(loaded.markdown, f.first.markdown);
@@ -131,7 +131,7 @@ test("member login enables direct search/load/read and pins files across later r
   assert.equal(read.text, "Guide a"); assert.equal(read.commit, f.first.commit);
   const directory = await f.tool(token.access_token, "read_skill_file", { skill_uri: uri, uri: uri.replace("/SKILL.md", "/references"), load_id: loaded.load_id });
   assert.equal(directory.resources.length, 1);
-  const empty = await f.tool(token.access_token, "search_skills", { query: "absent", commit: found.commit });
+  const empty = await f.tool(token.access_token, "search_skills", { current_task: "absent", next_action: "Find matching guidance", commit: found.commit });
   assert.deepEqual(Object.keys(found).sort(), ["commit", "limit", "offset", "origin", "release", "server_version", "skills", "totalMatches"]);
   assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
   assert.deepEqual(Object.fromEntries(Object.entries(found.skills[0]).map(([key, value]) => [key, value === null ? null : typeof value])),
@@ -152,7 +152,7 @@ test("native search and load expose four registration fields and keep them pinne
   const first = { created_by: "alice", created_at: "2026-09-23T00:00:00.000Z", updated_by: "alice", updated_at: "2026-09-23T00:00:00.000Z" };
   const registered = await release(f.bucket, "b", first);
   for (const mode of ["legacy", "explicit", "automatic"]) {
-    const found = await f.tool(token.access_token, "search_skills", { query: "review", mode });
+    const found = await f.tool(token.access_token, "search_skills", { current_task: "review", next_action: "Find matching guidance", mode });
     assert.deepEqual(pick(found.skills[0]), first);
     assert.equal(Object.hasOwn(found.skills[0], "source"), false);
   }
@@ -160,7 +160,7 @@ test("native search and load expose four registration fields and keep them pinne
   await release(f.bucket, "c", edited);
   assert.deepEqual(pick(await f.tool(token.access_token, "load_skill", { uri })), edited);
   assert.deepEqual(pick(await f.tool(token.access_token, "load_skill", { uri, commit: registered.commit })), first);
-  const pinned = await f.tool(token.access_token, "search_skills", { commit: registered.commit });
+  const pinned = await f.tool(token.access_token, "search_skills", { current_task: "Check revision pinning", next_action: "Read the pinned catalog", commit: registered.commit });
   assert.deepEqual(pick(pinned.skills[0]), first);
 });
 
@@ -170,7 +170,7 @@ test("invalid registration metadata cannot be served as a verified release", asy
   const valid = { created_by: "alice", created_at: "2026-09-23T00:00:00.000Z", updated_by: "bob", updated_at: "2026-09-24T00:00:00.000Z" };
   for (const registration of [{ ...valid, updated_at: "2026-09-22T00:00:00.000Z" }, { ...valid, created_by: "<forged>" }, { ...valid, created_at: "2026-02-30T00:00:00.000Z" }, { ...valid, source: "extra" }, { created_by: "alice" }]) {
     await release(f.bucket, "b", registration);
-    const response = await f.rpc(token.access_token, "tools/call", { name: "search_skills", arguments: {} });
+    const response = await f.rpc(token.access_token, "tools/call", { name: "search_skills", arguments: { current_task: "Verify provider setup", next_action: "Find guidance" } });
     const result = await response.json();
     assert.equal(result.result.isError, true, JSON.stringify(result));
     assert.match(result.result.content[0].text, /registration metadata/);
