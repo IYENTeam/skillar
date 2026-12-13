@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   privatePackSearchSchema, privatePackSearchResultSchema, privatePackLoadSchema, privatePackLoadResultSchema,
-} from "../../../shared/dist/private-packs.js";
-import { parsePrivateSkillUri, privateSkillReadSchema } from "../../../shared/dist/private-skills.js";
-import { decodePrivateSkillBytes } from "../../../shared/dist/private-skill-package.js";
+  parsePrivateSkillUri, privateSkillReadSchema, decodePrivateSkillBytes,
+} from "./pack-wire.js";
 import { privateSkillCloud } from "../skills/cloud.js";
 import { readConnection } from "../sync/cloud-connection.js";
 import { CloudSyncError } from "../sync/cloud-blobs.js";
