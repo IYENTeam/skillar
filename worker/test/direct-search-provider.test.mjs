@@ -10,7 +10,7 @@ test("direct MCP search without a provider skips release storage and outbound re
     const response = await serveMcp(new Request("https://fixture.example/mcp", {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer fixture-token" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-        name: "search_skills", arguments: { query: "workflow", mode: "discovery", commit, offset: 2, limit: 3 },
+        name: "search_skills", arguments: { current_task: "Find guidance for the team workflow", next_action: "workflow", mode: "discovery", commit, offset: 2, limit: 3 },
       } }),
     }), env);
     assert.equal(response.status, 200);

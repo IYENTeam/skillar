@@ -71,7 +71,7 @@ try {
       "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "search_skills" },
     signal: AbortSignal.timeout(3000),
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-      name: "search_skills", arguments: { query: "sidecar smoke test fixture" },
+      name: "search_skills", arguments: { current_task: "Verify the compiled sidecar can discover its smoke fixture", next_action: "Find the sidecar smoke test fixture" },
       _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
         "io.modelcontextprotocol/clientInfo": { name: "sidecar-smoke", version: "1" } },
     } }),
