@@ -1,5 +1,7 @@
 # Hosted Skillar in Codex and pi
 
+For hosted MCP or the local daemon, send `current_task` and `next_action` to `search_skills`. See the [search migration guide](../../docs/search-context-migration.md) for setup and verification.
+
 Keep this checkout at a stable path and install the pinned bridge dependencies:
 
 ```sh

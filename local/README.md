@@ -39,7 +39,7 @@ Use `bunx --bun skillar --help` to try it without a global install. The package 
 
 | Capability | How it works |
 | --- | --- |
-| Local discovery | `search_skills` returns ranked candidates from skill roots already on your machine. |
+| Local discovery | `search_skills` takes `current_task` and `next_action` and returns ranked candidates with reasons from skill roots already on your machine. See the [migration guide](../docs/search-context-migration.md). |
 | On-demand reads | Hosts read the chosen `SKILL.md` and supporting files with MCP `resources/read`. |
 | Session history | Review searches, loads, supporting reads, native-use observations, and dashboard flows. |
 | Reversible setup | Preview configuration changes, keep per-run backups, and roll back with `init`. |
