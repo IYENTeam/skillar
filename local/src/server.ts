@@ -14,6 +14,7 @@ import { ensureSkillarHome, ensureToken, resolveSkillarHome, resolveHome } from 
 import { createFsWatchdog } from "./fs-watchdog.js";
 import { startHerdrSync } from "./herdr/sync.js";
 import { createIngestDeps } from "./ingest/pipeline.js";
+import { privatePackAccess } from "./mcp/private-packs.js";
 import { registerMcp } from "./mcp/http.js";
 import { packageVersion } from "./mcp/tools.js";
 import { createSearchIndex } from "./search/index.js";
@@ -193,7 +194,9 @@ export async function startServer(config: SkillarConfig, deps: ServerDeps = {}):
     }));
 
     registerRoutes(app, { store: ownStore, catalog, ingest: ingestDeps, sse, version, log, fsHealth: () => watchdog.health() });
-    registerMcp(app, { catalog, search, store: ownStore, ingest: ingestDeps, token });
+    registerMcp(app, { catalog, search, store: ownStore, ingest: ingestDeps, token,
+      ...(process.env.SKILLAR_MCP_PACK_RECOMMENDATION_PREVIEW === "1" ? { packs: privatePackAccess(skillarHome) } : {}),
+    });
     registerStatic(app, { token, ...(deps.dashboardDir ? { dir: deps.dashboardDir } : {}) });
     app.use((_req: Request, res: Response) => deny(res, 404, "not_found"));
     app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {

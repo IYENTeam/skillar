@@ -5,8 +5,10 @@ import { createPrivateSkillPackage } from "../../shared/dist/private-skill-packa
 import { browser, origin } from "./helpers/private-mcp-auth.mjs";
 import { createPrivateMcpNativeFixture } from "./helpers/private-mcp-native.mjs";
 
-async function fixture(t) {
-  const f = await createPrivateMcpNativeFixture(t), members = [];
+import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
+
+async function fixture(t, options) {
+  const f = await createPrivateMcpNativeFixture(t, options), members = [];
   for (const phase of ["scope", "investigate", "verify"]) {
     const id = randomUUID(), packet = await createPrivateSkillPackage([{
       path: "SKILL.md", mediaType: "text/markdown",
@@ -97,4 +99,45 @@ test("a private pack does not become readable through another account's MCP conn
   assert.equal(search.status, 200);
   assert.equal(search.body.error, undefined, JSON.stringify(search.body));
   assert.deepEqual(search.body.result.structuredContent.packs, []);
+});
+
+test("native MCP recommends only one authorized pinned pack and reads its members in phase order", async t => {
+  const calls = [];
+  const f = await fixture(t, { packRecommendationPreview: true, outboundService: async request => {
+    const { messages } = await request.json();
+    const { query, candidates } = JSON.parse(messages[1].content);
+    calls.push({ query, candidates });
+    const selection = candidates.find(candidate => candidate.name === "Native pack");
+    const content = JSON.stringify(selection ? [{ id: selection.id, reason: "Scope and verify the synthetic review." }] : []);
+    return Response.json({ choices: [{ message: { content } }] });
+  } });
+  const created = await f.create();
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const issued = await f.pat();
+  const rpc = (method, params) => f.mcp(issued.token, method, params);
+  const tool = (name, args) => rpc("tools/call", { name, arguments: args });
+  const args = { current_task: "Review a fixture change in the worker", next_action: "Run the Native pack for the synthetic review" };
+  const denied = await tool("search_skills", args);
+  assert.equal(denied.body.result.structuredContent.recommendation, undefined);
+  for (const member of f.definition.members) {
+    const [, , , id, digest] = member.uri.split("/");
+    await f.assign(issued.connection.connectionId, digest, id);
+  }
+  const search = await tool("search_skills", args);
+  assert.equal(search.body.error, undefined, JSON.stringify(search.body));
+  const result = search.body.result.structuredContent;
+  assert.deepEqual(Object.keys(result).sort(), ["recommendation", "trace_id"]);
+  const pinned = [{ uri: created.body.uri, digest: created.body.digest }];
+  assert.deepEqual(result.recommendation, { kind: "pack", packs: pinned, reason: "Scope and verify the synthetic review." });
+  assert.equal(calls.filter(call => call.candidates.some(candidate => candidate.name === "Native pack")).length, 1);
+  assert.ok(calls.at(-1).query.includes(args.current_task) && calls.at(-1).query.includes(args.next_action));
+  const loaded = (await tool("load_pack", { packs: result.recommendation.packs })).body.result.structuredContent;
+  assert.deepEqual(loaded.packs.map(({ uri, digest }) => ({ uri, digest })), pinned);
+  assert.deepEqual(loaded.members.map(member => member.phase), ["scope", "investigate", "verify"]);
+  for (const [i, member] of loaded.members.entries()) {
+    assert.equal(member.requirements[0].when, f.definition.members[i].when);
+    const read = await rpc("resources/read", { uri: member.uri });
+    assert.match(read.body.result.contents[0].text, /Synthetic body/);
+  }
 });

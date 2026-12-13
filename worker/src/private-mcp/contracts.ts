@@ -18,6 +18,7 @@ export interface McpResourceEnv {
   readonly PUBLIC_ORIGIN: string;
   readonly MCP_ENABLED?: string;
   readonly MCP_SINGLE_RECOMMENDATION_PREVIEW?: string;
+  readonly MCP_PACK_RECOMMENDATION_PREVIEW?: string;
 }
 export type McpBrowserPrincipal = Extract<PrivateSkillPrincipal, { readonly kind: "browser" }>;
 export class McpAuthError extends Error {

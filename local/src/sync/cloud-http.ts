@@ -82,7 +82,7 @@ export class CloudHttp {
   async request(
     path: string, options: {
       readonly body?: string; readonly maxResponseBytes?: number; readonly maxRequestBytes?: number;
-      readonly attempt?: number;
+      readonly attempt?: number; readonly signal?: AbortSignal;
     } = {},
   ): Promise<unknown> {
     const url = new URL(path, this.origin);
@@ -104,7 +104,8 @@ export class CloudHttp {
           ...(options.body === undefined ? {} : { "content-type": "application/json" }),
         },
         body: options.body, redirect: "manual", credentials: "omit", cache: "no-store",
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: options.signal === undefined ? AbortSignal.timeout(this.timeoutMs) :
+          AbortSignal.any([options.signal, AbortSignal.timeout(this.timeoutMs)]),
       });
     } catch (error) {
       if (isNetworkError(error)) {

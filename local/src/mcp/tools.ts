@@ -5,6 +5,8 @@ import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-reco
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
 import { localSearchProvider } from "../search/provider.js";
+import type { PrivatePackAccess } from "./private-packs.js";
+import { packSearchEntries } from "../../../shared/dist/search/pack-recommendation.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
@@ -19,6 +21,7 @@ export type ToolDeps = {
   search: SearchIndex;
   store: Pick<Store, "putLoad">;
   ingest: IngestDeps;
+  packs?: PrivatePackAccess;
 };
 
 export const searchSchema = z.object({
@@ -63,17 +66,31 @@ export function createSearchTool(deps: ToolDeps) {
       const { current_task, next_action, ...legacyInput } = parsed.data;
       const contextual = current_task !== undefined;
       const input = contextual ? { ...legacyInput, query: `Current task: ${current_task}\nNext action: ${next_action}` } : legacyInput;
-      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input, explain: contextual, requireQuery: true,
-        candidates: () => deps.catalog.list(), signal: ctx.signal });
-      const page = all.candidates;
+      const packAccess = contextual && legacyInput.mode !== "automatic" ? deps.packs : undefined;
+      const connection = packAccess?.connection();
+      const queryPacks = () => packAccess!.search({ query: next_action!, mode: "discovery", offset: 0, limit: 8 }, ctx.signal);
+      let offeredPacks: ReturnType<typeof packSearchEntries> = [];
+      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, requireQuery: true,
+        candidates: async () => {
+          if (connection) offeredPacks = packSearchEntries(await queryPacks());
+          return [...deps.catalog.list(), ...offeredPacks];
+        }, signal: ctx.signal });
+      if (offeredPacks.length && (JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()) ||
+          JSON.stringify(offeredPacks) !== JSON.stringify(packSearchEntries(await queryPacks())) ||
+          JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()))) {
+        throw new Error("Pack authorization or publication changed; retry the search.");
+      }
+      const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
       const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest);
-      attempt.finish("succeeded", { total: all.total, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
-      const best = page[0];
-      if (process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1" && contextual && best?.reason?.trim()) {
+      attempt.finish("succeeded", { total: all.total, firstCandidateUri: page[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
+      const best = all.candidates[0];
+      if ((deps.packs || process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1") && contextual && best?.reason?.trim()) {
         const { uri, digest, invocation, reason } = best;
-        const body = { trace_id: all.traceId, recommendation: { kind: "skill", uri, digest, invocation, reason } };
+        const recommendation = uri.startsWith("pack://private/") ? { kind: "pack", packs: [{ uri, digest }], reason }
+          : { kind: "skill", uri, digest, invocation, reason };
+        const body = { trace_id: all.traceId, recommendation };
         return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
       }
       const body = {
