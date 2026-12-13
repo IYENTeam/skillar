@@ -10,7 +10,7 @@ import { makeTempDir, removeDir, sandboxEnv } from "./_helpers.mjs";
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-test("packed CLI, cloud wire and private search execute without an unpublished shared sibling package", async t => {
+test("installed CLI, cloud wire and private skill and pack search do not need a shared sibling package", async t => {
   const directory = makeTempDir("skillar-packed-");
   t.after(() => removeDir(directory));
   // Other native test files compile dist independently. Build the real package
@@ -39,16 +39,17 @@ test("packed CLI, cloud wire and private search execute without an unpublished s
   // npm 12 keys pack results by package name; npm 11 returns an array.
   const packed = Array.isArray(result) ? result[0] : result.skillar;
   assert.equal(typeof packed?.filename, "string");
-  await exec("tar", ["-xzf", join(directory, packed.filename), "-C", directory]);
-  const installed = join(directory, "package");
+  const consumer = join(directory, "consumer");
+  mkdirSync(consumer);
+  await exec("npm", ["install", "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund",
+    "--no-package-lock", join(directory, packed.filename)], { cwd: consumer });
+  const installed = join(consumer, "node_modules", "skillar");
   // Notices and token CSS must survive the same real package-isolation path.
   for (const path of ["NOTICE", "dist/dashboard/NOTICE"]) {
     assert.deepEqual(readFileSync(join(installed, path)), readFileSync(join(root, "NOTICE")));
   }
   assert.deepEqual(readFileSync(join(installed, "dist/dashboard/assets/tokens.css")),
     readFileSync(join(root, "dashboard/foundation/tokens.css")));
-  // Reuse the already installed declared dependencies, not the monorepo sources.
-  symlinkSync(join(root, "node_modules"), join(installed, "node_modules"), "dir");
   const home = join(directory, "home");
   mkdirSync(home);
   const env = sandboxEnv(home);
@@ -96,4 +97,11 @@ test("packed CLI, cloud wire and private search execute without an unpublished s
     else process.stdout.write("packed cloud ready");
   `], { cwd: installed, env });
   assert.equal(wire.stdout, "packed cloud ready");
+  // Copy only the test driver; its runtime imports must resolve to the installed artifact.
+  const driver = join(installed, "pack-smoke.mjs");
+  cpSync(fileURLToPath(new URL("./helpers/installed-pack-smoke.mjs", import.meta.url)), driver);
+  const packs = await exec(process.execPath, [driver], {
+    cwd: installed, env: { ...env, SKILLAR_MCP_PACK_RECOMMENDATION_PREVIEW: "1" },
+  });
+  assert.equal(packs.stdout, "installed MCP pack search and pinned load passed");
 });

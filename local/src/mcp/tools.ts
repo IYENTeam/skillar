@@ -6,7 +6,7 @@ import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
 import { localSearchProvider } from "../search/provider.js";
 import type { PrivatePackAccess } from "./private-packs.js";
-import { packSearchEntries } from "../../../shared/dist/search/pack-recommendation.js";
+import { packSearchEntries } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
