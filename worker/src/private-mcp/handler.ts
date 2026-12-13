@@ -106,7 +106,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
-    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history, or use a short query. " +
+    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history. " +
       "The account's configured provider receives the input and candidate metadata. Returns ranked candidates, reasons and a trace_id; read chosen URIs with resources/read.",
     inputSchema: mcpSearchSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },

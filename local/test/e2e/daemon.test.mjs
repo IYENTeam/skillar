@@ -213,7 +213,7 @@ test("daemon end to end: MCP, OTLP and hook ingest, dashboard API, restart, and 
   assert.deepEqual(discovery.capabilities, { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } });
   assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name), ["search_skills"]);
   const meta = { threadId: "codex-conv-1" };
-  const search = await call(client, "search_skills", { query: target.description }, meta);
+  const search = await call(client, "search_skills", { current_task: target.description, next_action: "Find relevant guidance" }, meta);
   assert.equal(search.isError, false, JSON.stringify(search.body));
   const top = search.body.candidates[0];
   assert.equal(top.name, "database-query");

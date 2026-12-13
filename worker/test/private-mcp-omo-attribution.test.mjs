@@ -23,7 +23,7 @@ test("consented omo observations retain per-call identity without changing the c
   const second = "01a20c03-8272-7fb9-b1df-3172507a9bbe";
   const _meta = { "io.modelcontextprotocol/clientInfo": { name: "senpi-mcp-client", version: "0.0.0" } };
   const headers = { "X-Skillar-Omo-Session-Id": second };
-  const search = await f.mcp(token, "tools/call", { name: "search_skills", arguments: { query: "quartz" }, _meta });
+  const search = await f.mcp(token, "tools/call", { name: "search_skills", arguments: { current_task: "quartz", next_action: "Find relevant guidance" }, _meta });
   const load = await f.mcp(token, "resources/read", { uri: `${root}/SKILL.md`, _meta: { ..._meta, sessionId: first } }, { headers });
   const read = await f.mcp(token, "resources/read", { uri: `${root}/guide.md` }, { legacy: true, headers });
   for (const response of [search, load, read]) {

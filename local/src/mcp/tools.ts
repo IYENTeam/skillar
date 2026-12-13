@@ -1,6 +1,12 @@
 import { beginRequest } from "../ingest/request-recorder.js";
 export { packageVersion } from "../runtime.js";
 import { z } from "zod";
+
+function legacyQueryError(issue: { code: string; keys?: readonly string[] }) {
+  if (issue.code === "unrecognized_keys" && issue.keys?.includes("query")) {
+    return "Remove query and send current_task and next_action together.";
+  }
+}
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
@@ -21,17 +27,13 @@ export type ToolDeps = {
   ingest: IngestDeps;
 };
 
-export const searchSchema = z.object({
-  query: z.string().max(2048).optional(),
-  current_task: z.string().trim().min(1).max(1024).optional().describe("What you are doing and why, including relevant code and environment. Do not include secrets or conversation history."),
-  next_action: z.string().trim().min(1).max(1024).optional().describe("The concrete action you will take next. Do not include secrets or conversation history."),
+export const searchSchema = z.strictObject({
+  current_task: z.string().trim().min(1).max(1024).describe("What you are doing and why, including relevant code and environment. Do not include secrets or conversation history."),
+  next_action: z.string().trim().min(1).max(1024).describe("The concrete action you will take next. Do not include secrets or conversation history."),
   mode: z.enum(["discovery", "automatic", "explicit"]).default("discovery"),
   limit: z.number().int().min(1).max(50).default(5),
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).strict().refine(({ query, current_task, next_action }) =>
-  (current_task === undefined && next_action === undefined) ||
-  (query === undefined && current_task !== undefined && next_action !== undefined),
-  "Send either query or both current_task and next_action.");
+}, { error: legacyQueryError });
 
 export const SEARCH_TOOL = {
   name: "search_skills",
@@ -60,13 +62,12 @@ export function createSearchTool(deps: ToolDeps) {
         return { content: [{ type: "text", text: JSON.stringify({ error: failure }) }], isError: true };
       }
       if (!parsed.success) throw parsed.error;
-      const { current_task, next_action, ...legacyInput } = parsed.data;
-      const contextual = current_task !== undefined;
-      const input = contextual ? { ...legacyInput, query: `Current task: ${current_task}\nNext action: ${next_action}` } : legacyInput;
-      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input, explain: contextual, requireQuery: true,
+      const { current_task, next_action, ...options } = parsed.data;
+      const input = { ...options, query: `Current task: ${current_task}\nNext action: ${next_action}` };
+      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input, explain: true, requireQuery: true,
         candidates: () => deps.catalog.list(), signal: ctx.signal });
       const page = all.candidates;
-      const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
+      const event = searchEvent(ctx, { ...all, query: "", candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest);
       attempt.finish("succeeded", { total: all.total, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
