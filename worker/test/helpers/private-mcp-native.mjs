@@ -28,7 +28,7 @@ async function migrate(db, name) {
   assert.equal(current, "");
   await db.batch(statements);
 }
-export async function createPrivateMcpNativeFixture(t, { outboundService, accounts, publicCatalog } = {}) {
+export async function createPrivateMcpNativeFixture(t, { outboundService, accounts, publicCatalog, singleRecommendationPreview = false } = {}) {
   const [activity, resource] = await bundles;
   const publicBinding = publicCatalog ? { PUBLIC_SKILLS_BUCKET: { type: "r2", name: "native-mcp-public" } } : {};
   const worker = (name, bundle, env, exports = {}) => ({
@@ -65,6 +65,7 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
     worker("private-mcp-native-resource", resource, {
       ...publicBinding,
       PUBLIC_ORIGIN: privateMcpAuthBindings.PUBLIC_ORIGIN, MCP_ENABLED: privateMcpAuthBindings.MCP_ENABLED,
+      ...(singleRecommendationPreview ? { MCP_SINGLE_RECOMMENDATION_PREVIEW: { type: "text", value: "1" } } : {}),
       MCP_AUTH: { type: "worker", worker: "private-mcp-authorization" },
       ACTIVITY_SERVICE: { type: "worker", worker: "private-mcp-native-activity" },
     }),

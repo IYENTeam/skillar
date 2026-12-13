@@ -612,3 +612,19 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
   await expectFailure(forAction("Fail"), "search_provider_unavailable");
   await expectFailure(forAction("Stall"), "search_provider_timeout");
 });
+
+
+test("single-skill preview returns one pinned recommendation without changing legacy callers", async t => {
+  const f = await fixture(t, { outboundService: fixtureSearchResponse, singleRecommendationPreview: true });
+  const value = await packet(), { token, connection } = await f.pat();
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  assert.equal((await f.publish(value)).status, 200);
+  await f.assign(connection.connectionId, value.manifestDigest);
+  const search = async args => completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args })).structuredContent;
+  const preview = await search({ current_task: "Review quartz", next_action: "Inspect diff" });
+  assert.deepEqual(Object.keys(preview).sort(), ["recommendation", "trace_id"]);
+  assert.equal(preview.recommendation.kind, "skill");
+  assert.equal(preview.recommendation.uri, wire(value));
+  assert.ok(preview.recommendation.reason.trim());
+  assert.equal((await search({ query: "quartz" })).candidates[0].uri, wire(value));
+});
