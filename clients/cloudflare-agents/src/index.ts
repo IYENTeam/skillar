@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Agent, getAgentByName } from "agents";
+import { preparePack } from "./prepare-pack.ts";
 import { privateResourceUnavailable } from "./read-error.ts";
 
 type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent> };
@@ -99,6 +100,21 @@ export class SkillarAgent extends Agent<Env> {
         const result = await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } });
         const body = result.structuredContent as Record<string, unknown> | undefined;
         const recommendation = body?.recommendation;
+        if (!result.isError && recommendation && typeof recommendation === "object" &&
+            "kind" in recommendation && recommendation.kind === "pack") {
+          try {
+            if (!("packs" in recommendation) || !("reason" in recommendation) ||
+                typeof recommendation.reason !== "string" || !recommendation.reason.trim()) throw new Error("Invalid pack recommendation");
+            const traceId = body?.trace_id;
+            const members = await preparePack(recommendation.packs,
+              packs => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs } }),
+              uri => this.mcp.readResource({ serverId, uri,
+                ...(typeof traceId === "string" ? { _meta: { "app.skillar/traceId": traceId } } : {}) }));
+            return json({ ...result, members });
+          } catch {
+            return json({ error: "No pack members were applied. Check access, connection, pinned versions and member conditions before retrying.", applied: 0 }, 502);
+          }
+        }
         if (result.isError || !recommendation || typeof recommendation !== "object" ||
             !("kind" in recommendation) || recommendation.kind !== "skill") return json(result);
         if (!("uri" in recommendation) || typeof recommendation.uri !== "string" ||
