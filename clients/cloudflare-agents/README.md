@@ -54,7 +54,7 @@ record the deployed version, time to the search form, and search result.
    private skill to a connection.
 3. In each profile, search for its own test skill and copy its exact resource
    URI from the result. Read the URI in that profile and verify its body marker.
-4. In each profile, search with the other profile's successful query. A search
+4. In each profile, search with the other profile's successful task and next action. A search
    error is not a pass: the search must complete without the other skill in the
    results (`isError` must not be `true`). Then submit the other profile's exact
    URI from step 3 to **Read skill**. Expect HTTP `404` with only

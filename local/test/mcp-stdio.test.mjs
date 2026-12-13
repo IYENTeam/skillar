@@ -77,8 +77,10 @@ test("stdio modern flow forwards per-request identity metadata caching and proto
     assert.deepEqual(discovery.supportedVersions, ["2026-07-28"]);
     assert.ok(discovery.capabilities.extensions["io.modelcontextprotocol/skills"]);
     assert.deepEqual((await rpc("tools/list")).result.tools.map((t) => t.name), ["search_skills"]);
-    const search = (await rpc("tools/call", { name: "search_skills", arguments: { query: "pr-review pull request code changes" } })).result;
-    assert.equal(JSON.parse(search.content[0].text).candidates[0].uri, uriOf("pr-review"));
+    const search = (await rpc("tools/call", { name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the code changes" } })).result;
+    const { candidates } = JSON.parse(search.content[0].text);
+    assert.equal(candidates[0].uri, uriOf("pr-review"));
+    assert.ok(candidates.every(candidate => candidate.reason?.trim()));
     const skill = (await rpc("skills/get", { uri: uriOf("pr-review") })).result;
     assert.equal(skill.resultType, "complete");
     assert.equal(skill.ttlMs, 60000);

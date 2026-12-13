@@ -26,7 +26,7 @@ function page(ready: boolean, message = "", pending = false) {
 <title>Skillar OAuth example</title><main>
 <h1>Skillar OAuth example</h1>
 <p>${message || (ready ? "Skillar is connected in this browser session." : "Connect your Skillar account to search and read skills.")}</p>
-${ready ? `<form method="post" action="/search"><label>Search query <input name="query" required maxlength="2048"></label> <button>Search skills</button></form>
+${ready ? `<form method="post" action="/search"><label>Current task <input name="current_task" placeholder="What, why, and relevant code or environment" required maxlength="1024"></label> <label>Next action <input name="next_action" placeholder="Concrete action you will take next" required maxlength="1024"></label> <button>Search skills</button></form>
 <form method="post" action="/read"><label>SKILL.md resource URI <input name="uri" required maxlength="2048" size="42"></label> <button>Read skill</button></form>
 <form method="post" action="/disconnect"><button>Disconnect this browser</button></form>` :
     pending ? '<p><a href="/">Check connection status again</a>.</p>' :
@@ -91,9 +91,12 @@ export class SkillarAgent extends Agent<Env> {
       if (server?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
       const form = new URLSearchParams(await request.text());
       if (pathname === "/search") {
-        const query = form.get("query")?.trim();
-        if (!query || query.length > 2048) return json({ error: "Enter a search query." }, 400);
-        return json(await this.mcp.callTool({ serverId, name: "search_skills", arguments: { query } }));
+        const current_task = form.get("current_task")?.trim();
+        const next_action = form.get("next_action")?.trim();
+        if (!current_task || current_task.length > 1024 || !next_action || next_action.length > 1024) {
+          return json({ error: "Enter a current task and next action (1 to 1024 characters each)." }, 400);
+        }
+        return json(await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } }));
       }
       const uri = form.get("uri")?.trim();
       if (!uri || uri.length > 2048 || !/^skill:\/\/(public|private)\/.+\/SKILL\.md$/.test(uri)) {

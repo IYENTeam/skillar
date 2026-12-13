@@ -30,7 +30,7 @@ upload local files. An unchecked connection creates no observation stream.
 
 ## Protocol and data
 
-- `search_skills` keeps the local query, mode, offset, limit, ranking, abstention,
+- `search_skills` accepts task context, mode, offset and limit and returns ranking, abstention,
   true total and `trace_id` contract. Pass the returned trace identifier in
   request `_meta["app.skillar/traceId"]` when reading a resource to correlate a
   consented load with its search. Instead of `query`, send both `current_task`
@@ -39,9 +39,8 @@ upload local files. An unchecked connection creates no observation stream.
   No match returns `abstained.reason: "no_overlap"`. For context calls, a missing
   provider, provider failure, and timeout return `isError: true` with
   `search_provider_not_configured`, `search_provider_unavailable`, or
-  `search_provider_timeout`, respectively. Existing `query` calls keep the empty
-  result with a setup hint when no provider is configured, and the existing
-  error response for provider failures.
+  `search_provider_timeout`, respectively. See the [search migration guide](search-context-migration.md)
+  for provider setup, client updates, and how to verify recommendations.
   The provider deadline is 12 seconds. Context goes to the account's configured
   provider but is not included in the search observation. Do not send secrets
   or conversation history.

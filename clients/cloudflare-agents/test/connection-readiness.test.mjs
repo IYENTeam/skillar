@@ -31,7 +31,7 @@ async function browser(initialState, waitForConnections) {
       assert.equal(state, "ready");
       assert.equal(serverId, "skillar");
       assert.equal(name, "search_skills");
-      assert.deepEqual(args, { query: "test skill" });
+      assert.deepEqual(args, { current_task: "Review a pull request", next_action: "Inspect the diff" });
       return { content: [{ type: "text", text: "test skill" }] };
     },
   };
@@ -47,7 +47,7 @@ async function browser(initialState, waitForConnections) {
     setState: (next) => { state = next; },
     get: (path) => worker.fetch(new Request(`${origin}${path}`, { headers: { cookie } }), env),
     search: () => {
-      const body = "query=test+skill";
+      const body = "current_task=Review+a+pull+request&next_action=Inspect+the+diff";
       return worker.fetch(new Request(`${origin}/search`, {
         method: "POST", body, headers: {
           origin, cookie, "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length),
