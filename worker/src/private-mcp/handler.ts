@@ -125,6 +125,12 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     await backend.observe({ kind: "search", observation: { ...result,
       candidates: candidates.map(({ reason: _reason, ...candidate }) => candidate) },
       identity: identityFor(ctx.mcpReq._meta) }, ctx.mcpReq.signal);
+    const best = candidates[0];
+    if (env.MCP_SINGLE_RECOMMENDATION_PREVIEW === "1" && input.current_task !== undefined && best?.reason?.trim()) {
+      const { uri, digest, invocation, reason } = best;
+      const body = { trace_id: result.traceId, recommendation: { kind: "skill", uri, digest, invocation, reason } };
+      return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+    }
     const body = {
       trace_id: result.traceId,
       candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>

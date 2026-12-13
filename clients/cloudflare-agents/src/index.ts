@@ -96,7 +96,23 @@ export class SkillarAgent extends Agent<Env> {
         if (!current_task || current_task.length > 1024 || !next_action || next_action.length > 1024) {
           return json({ error: "Enter a current task and next action (1 to 1024 characters each)." }, 400);
         }
-        return json(await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } }));
+        const result = await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } });
+        const body = result.structuredContent as Record<string, unknown> | undefined;
+        const recommendation = body?.recommendation;
+        if (result.isError || !recommendation || typeof recommendation !== "object" ||
+            !("kind" in recommendation) || recommendation.kind !== "skill") return json(result);
+        if (!("uri" in recommendation) || typeof recommendation.uri !== "string" ||
+            !/^skill:\/\/(public|private)\/.+\/SKILL\.md$/.test(recommendation.uri) ||
+            !("reason" in recommendation) || typeof recommendation.reason !== "string" || !recommendation.reason.trim()) {
+          return json({ error: "Skillar returned an invalid skill recommendation." }, 502);
+        }
+        if ("invocation" in recommendation && recommendation.invocation === "explicit") {
+          return json({ ...result, note: "This skill requires an explicit request before use." });
+        }
+        const traceId = body?.trace_id;
+        const skill = await this.mcp.readResource({ serverId, uri: recommendation.uri,
+          ...(typeof traceId === "string" ? { _meta: { "app.skillar/traceId": traceId } } : {}) });
+        return json({ ...result, skill });
       }
       const uri = form.get("uri")?.trim();
       if (!uri || uri.length > 2048 || !/^skill:\/\/(public|private)\/.+\/SKILL\.md$/.test(uri)) {
