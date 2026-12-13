@@ -17,7 +17,8 @@ async function fixture(t) {
   return f;
 }
 
-const search = (f, input = {}, who = browser()) => f.send("/mcp/search", "POST", input, who);
+const context = { current_task: "quartz", next_action: "Inspect deployment guidance" };
+const search = (f, input = context, who = browser()) => f.send("/mcp/search", "POST", input, who);
 const catalog = (f, who = browser()) => f.send("/mcp/catalog", "GET", undefined, who);
 const markdown = (name, explicit = false) => `---
 name: ${name}
@@ -42,7 +43,7 @@ test("catalog returns original Unicode metadata and immutable resource descripto
   await f.hook({ point: "get", fail: true });
   // When metadata and search are requested through the gateway with read-only browser authority.
   const who = browser("account-a", { scopes: ["skills:read"] });
-  const listed = await catalog(f, who), found = await search(f, { query: "quartz" }, who);
+  const listed = await catalog(f, who), found = await search(f, context, who);
   // Then no R2 get consumed the failure hook; the next actual body read fails.
   assert.equal(listed.status, 200);
   assert.equal(found.status, 200);
@@ -71,11 +72,11 @@ test("search pages provider selections beyond fifty with a true pre-pagination t
     assert.equal((await f.publish(value, null, browser(), randomUUID())).status, 200);
   }
   // When provider selections are paged, including a page wholly beyond its end.
-  const first = await search(f, { query: "quartz", limit: 50 });
-  const tail = await search(f, { query: "quartz", limit: 50, offset: 50 });
-  const middle = await search(f, { query: "quartz", limit: 3, offset: 7 });
-  const empty = await search(f, { query: "quartz", offset: Number.MAX_SAFE_INTEGER });
-  const defaults = await search(f, { query: "quartz" });
+  const first = await search(f, { ...context, limit: 50 });
+  const tail = await search(f, { ...context, limit: 50, offset: 50 });
+  const middle = await search(f, { ...context, limit: 3, offset: 7 });
+  const empty = await search(f, { ...context, offset: Number.MAX_SAFE_INTEGER });
+  const defaults = await search(f, context);
   const legacy = await f.send("/search", "POST", { query: "quartz", mode: "discovery", limit: 50 });
   // Then pagination preserves the provider order and the existing candidate schema.
   for (const result of [first, tail, middle, empty]) {
@@ -109,24 +110,27 @@ test("search preserves Local defaults and bounds and excludes explicit-only entr
   const f = await fixture(t);
   await f.publish(await packet("", [], markdown("배포", true)));
   // When Local-compatible requests and invalid bounds cross the new endpoint.
-  const absent = await search(f), automatic = await search(f, { query: "quartz", mode: "automatic" });
-  const explicit = await search(f, { query: "quartz", mode: "explicit" });
-  const unknown = await search(f, { query: "zzqxv991" });
-  const boundary = await search(f, { query: "x".repeat(2048), limit: 1, offset: 0 });
+  const defaults = await search(f), automatic = await search(f, { ...context, mode: "automatic" });
+  const explicit = await search(f, { ...context, mode: "explicit" });
+  const unknown = await search(f, { ...context, current_task: "zzqxv991" });
+  const boundary = await search(f, { current_task: "x".repeat(1024), next_action: "y".repeat(1024), limit: 1, offset: 0 });
   // Then defaults, abstentions and strict boundary errors are preserved.
-  assert.equal(absent.body.query, "");
-  assert.equal(absent.body.mode, "discovery");
-  assert.equal(absent.body.abstained.reason, "empty_query");
+  assert.equal(defaults.status, 200);
+  assert.equal(defaults.body.mode, "discovery");
   assert.equal(automatic.body.total, 0);
   assert.deepEqual(automatic.body.candidates, []);
   assert.equal(unknown.body.abstained.reason, "no_overlap");
   assert.equal(explicit.body.total, 1);
   assert.equal(explicit.body.candidates[0].invocation, "explicit");
   assert.equal(boundary.status, 200);
-  for (const input of [{ query: "x".repeat(2049) }, { mode: "other" }, { limit: 0 }, { limit: 51 },
-    { limit: 1.5 }, { offset: -1 }, { offset: 0.5 }, { offset: Number.MAX_SAFE_INTEGER + 1 },
-    { query: null }, { extra: true }, { current_task: "task" }, { next_action: "action" },
-    { current_task: "task", next_action: " " }, { query: "query", current_task: "task", next_action: "action" }]) {
+  for (const invalid of [{ current_task: "x".repeat(1025) }, { next_action: "y".repeat(1025) },
+    { mode: "other" }, { limit: 0 }, { limit: 51 }, { limit: 1.5 },
+    { offset: -1 }, { offset: 0.5 }, { offset: Number.MAX_SAFE_INTEGER + 1 },
+    { extra: true }, { next_action: " " }]) {
+    assert.equal((await search(f, { ...context, ...invalid })).status, 400, JSON.stringify(invalid));
+  }
+  for (const input of [{}, { current_task: "task" }, { next_action: "action" },
+    { query: "quartz" }, { query: null }, { ...context, query: "quartz" }]) {
     assert.equal((await search(f, input)).status, 400, JSON.stringify(input));
   }
 });
@@ -135,13 +139,13 @@ test("catalog and projection refresh new heads pins unpins deletion and eviction
   // Given an already projected old version and two subsequent versions.
   const f = await fixture(t), old = await packet("old"), middle = await packet("middle"), next = await packet("next");
   let head = (await f.publish(old)).body.skill.head;
-  assert.equal((await search(f, { query: "quartz" })).body.total, 1);
+  assert.equal((await search(f, context)).body.total, 1);
   head = (await f.send(`/${skillId}/pins`, "POST", { base: head, targetDigest: old.manifestDigest, pinned: true })).body.skill.head;
   head = (await f.publish(middle, head)).body.skill.head;
   head = (await f.publish(next, head)).body.skill.head;
   // When live metadata and a reconstructed projection are requested.
   await f.evict();
-  const listed = await catalog(f), found = await search(f, { query: "quartz" });
+  const listed = await catalog(f), found = await search(f, context);
   // Then only current plus explicitly pinned retained versions are advertised.
   assert.equal(listed.body.revision, 4);
   assert.deepEqual(new Set(listed.body.skills[0].versions.map(v => v.digest)), new Set([old.manifestDigest, next.manifestDigest]));
@@ -150,12 +154,12 @@ test("catalog and projection refresh new heads pins unpins deletion and eviction
   assert.equal(listed.body.skills[0].versions.find(v => v.digest === old.manifestDigest).pinned, true);
   head = (await f.send(`/${skillId}/pins`, "POST", { base: head, targetDigest: old.manifestDigest, pinned: false })).body.skill.head;
   assert.equal((await catalog(f)).body.skills[0].versions.length, 1);
-  assert.equal((await search(f, { query: "quartz" })).body.total, 1);
+  assert.equal((await search(f, context)).body.total, 1);
   assert.equal((await f.publish(await packet(), null, browser(), otherId)).status, 200);
-  assert.equal((await search(f, { query: "quartz" })).body.total, 2);
+  assert.equal((await search(f, context)).body.total, 2);
   assert.equal((await f.send(`/${skillId}`, "DELETE", { base: head })).status, 200);
   assert.deepEqual((await catalog(f)).body.skills.map(s => s.skillId), [otherId]);
-  const remaining = await search(f, { query: "quartz" });
+  const remaining = await search(f, context);
   assert.equal(remaining.body.total, 1);
   assert.ok(remaining.body.candidates[0].uri.includes(otherId));
   assert.equal((await f.send("/resources/read", "POST", { uri: uri(old) })).status, 404);
@@ -166,18 +170,17 @@ test("catalog and provider results stay isolated even with identical skill IDs",
   const f = await fixture(t), value = await packet();
   await f.publish(value);
   await f.seed("account-b");
-  const before = await search(f, { query: "quartz" });
+  const before = await search(f, context);
   assert.deepEqual((await catalog(f, browser("account-b"))).body, { revision: 0, skills: [] });
-  const unconfigured = await search(f, { query: "quartz" }, browser("account-b"));
-  assert.equal(unconfigured.status, 200);
-  assert.deepEqual(unconfigured.body.candidates, []);
-  assert.match(unconfigured.body.abstained.hint, /dashboard\/#search-provider/);
+  const unconfigured = await search(f, context, browser("account-b"));
+  assert.equal(unconfigured.status, 424);
+  assert.deepEqual(unconfigured.body, { error: "search_provider_not_configured" });
   // When B publishes independent Unicode metadata under A's same UUID.
   const foreign = await packet("", [], markdown("工具"));
   assert.equal((await f.publish(foreign, null, browser("account-b"))).status, 200);
   await configure(f, browser("account-b"));
-  const found = await search(f, { query: "quartz" }, browser("account-b"));
-  const other = await catalog(f, browser("account-b")), after = await search(f, { query: "quartz" });
+  const found = await search(f, context, browser("account-b"));
+  const other = await catalog(f, browser("account-b")), after = await search(f, context);
   // Then neither account's metadata affects the other account's results.
   assert.equal(other.body.skills[0].name, "工具");
   assert.equal((await catalog(f)).body.skills[0].name, "deploy");
@@ -194,7 +197,7 @@ for (const route of ["catalog", "search"]) {
     await f.hook({ point: route === "catalog" ? "batch" : "projection",
       sql: "DELETE FROM sessions WHERE id=?", args: [browser().sessionId] });
     // When the native DO completes its metadata/projection work.
-    const result = route === "catalog" ? await catalog(f) : await search(f, { query: "quartz" });
+    const result = route === "catalog" ? await catalog(f) : await search(f, context);
     // Then the final authority fence releases neither metadata nor candidates.
     assert.equal(result.status, 401);
     assert.equal(result.body.skills, undefined);
@@ -207,11 +210,11 @@ test("new search uses existing search admission and read-only DO classification"
   const f = await fixture(t), who = browser("account-a", { scopes: ["skills:read"] });
   // Consume the actual catalog actor's search budget, not a substitute rate probe.
   for (let i = 0; i < 120; i++) {
-    const result = await search(f, {}, who);
+    const result = await search(f, context, who);
     assert.equal(result.status, 200);
   }
   // When another request reaches the same account DO, admission denies it.
-  assert.equal((await search(f, {}, who)).status, 429);
+  assert.equal((await search(f, context, who)).status, 429);
   assert.equal((await catalog(f, who)).status, 200);
 });
 

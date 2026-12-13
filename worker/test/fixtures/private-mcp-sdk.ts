@@ -20,9 +20,9 @@ const handler = createMcpHandler(async () => {
     instructions: "SDK compatibility fixture.",
   });
   server.registerTool("search_skills", {
-    inputSchema: z.object({ query: z.string().max(2048) }),
-  }, async ({ query }) => ({
-    content: [{ type: "text", text: JSON.stringify({ query, fixture: true }) }],
+    inputSchema: z.strictObject({ current_task: z.string().min(1).max(1024), next_action: z.string().min(1).max(1024) }),
+  }, async (input) => ({
+    content: [{ type: "text", text: JSON.stringify({ ...input, fixture: true }) }],
   }));
   server.registerResource("fixture-info", "fixture://info", { mimeType: "text/plain" },
     async uri => ({ contents: [{ uri: uri.href, text: "SDK fixture.\n" }] }));
