@@ -96,8 +96,8 @@ test("G1: standard SDK tools list and call remain intact with skills attached", 
   const list = await complete(send, "tools/list");
   assert.deepEqual(list.tools.map(tool => tool.name), ["search_skills"]);
   assert.equal(list.tools[0].inputSchema.properties.query.type, "string");
-  const call = await complete(send, "tools/call", { name: "search_skills", arguments: { query: "needle" } });
-  assert.deepEqual(JSON.parse(call.content[0].text), { query: "needle", fixture: true });
+  const call = await complete(send, "tools/call", { name: "search_skills", arguments: { current_task: "needle", next_action: "Find matching guidance" } });
+  assert.deepEqual(JSON.parse(call.content[0].text), { current_task: "needle", next_action: "Find matching guidance", fixture: true });
 });
 
 test("G1: typed skills list pagination and get expose byte-accurate manifests", async t => {

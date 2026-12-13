@@ -615,7 +615,7 @@ test("hosted MCP selects guidance by task context and distinguishes abstention f
 });
 
 
-test("single-skill preview returns one pinned recommendation without changing legacy callers", async t => {
+test("single-skill preview returns one pinned recommendation after the cutoff", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse, singleRecommendationPreview: true });
   const value = await packet(), { token, connection } = await f.pat();
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
@@ -627,5 +627,4 @@ test("single-skill preview returns one pinned recommendation without changing le
   assert.equal(preview.recommendation.kind, "skill");
   assert.equal(preview.recommendation.uri, wire(value));
   assert.ok(preview.recommendation.reason.trim());
-  assert.equal((await search({ query: "quartz" })).candidates[0].uri, wire(value));
 });
