@@ -330,7 +330,7 @@ for (const channel of ["otlp", "mcp"]) {
       assert.equal(res.status, 202);
     } else {
       const result = await modernClient(server.port, token, "claude-code").callTool({
-        name: "search_skills", arguments: { query: "review", mode: "discovery" }, _meta: { sessionId: id },
+        name: "search_skills", arguments: { current_task: "review", next_action: "Find relevant guidance", mode: "discovery" }, _meta: { sessionId: id },
       });
       assert.notEqual(result.isError, true);
     }

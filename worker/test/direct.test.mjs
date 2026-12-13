@@ -109,7 +109,7 @@ test("native HTTP and GJC's real stdio proxy preserve discovery, load errors, an
       assert.ok(!result.isError, JSON.stringify(result));
       return JSON.parse(result.content[0].text);
     };
-    const found = await call("search_skills", { query: "R2 workflow", mode: "discovery" });
+    const found = await call("search_skills", { current_task: "Find guidance for the team workflow", next_action: "R2 workflow", mode: "discovery" });
     assert.equal(found.skills[0].uri, uri);
     assert.equal(found.skills[0].invocation, "automatic");
     await activate(bucket, b.identity, 2);
@@ -117,7 +117,7 @@ test("native HTTP and GJC's real stdio proxy preserve discovery, load errors, an
     assert.equal(loaded.markdown, a.markdown);
     assert.equal(loaded.commit, a.identity.commit);
     assert.equal((await call("read_skill_file", { skill_uri: uri, load_id: loaded.load_id, uri: `${root}references/guide-0.md` })).text, "Supporting a-0");
-    assert.equal((await call("search_skills", { query: "R2 workflow", mode: "discovery" })).commit, b.identity.commit);
+    assert.equal((await call("search_skills", { current_task: "Find guidance for the team workflow", next_action: "R2 workflow", mode: "discovery" })).commit, b.identity.commit);
     assert.equal((await client.callTool({ name: "read_skill_file", arguments: { skill_uri: uri, load_id: "wrong", uri: `${root}references/guide-0.md` } })).isError, true);
     await client.close();
   }
@@ -167,7 +167,7 @@ test("real HTTP bridge keeps old bodies and directories pinned while a new conne
     };
   };
   const first = await connect();
-  const found = await first("search_skills", { query: "R2 workflow" });
+  const found = await first("search_skills", { current_task: "Find guidance for the team workflow", next_action: "R2 workflow" });
   assert.equal(found.commit, a.identity.commit);
   assert.ok(!JSON.stringify(found).includes("Supporting a"));
   assert.equal(wireReads.length, 0, "discovery must not fetch skill bodies");
@@ -177,7 +177,7 @@ test("real HTTP bridge keeps old bodies and directories pinned while a new conne
   assert.equal(wireReads.length, 1, "load fetches only SKILL.md");
   assert.equal(wireReads[0].params._meta["app.skillar/commit"], a.identity.commit);
   const second = await connect();
-  assert.equal((await second("search_skills", {})).commit, b.identity.commit);
+  assert.equal((await second("search_skills", { current_task: "Verify catalog revision", next_action: "Read the current catalog" })).commit, b.identity.commit);
   assert.equal((await second("load_skill", { uri })).markdown, b.markdown);
   const directory = await first("read_skill_file", { skill_uri: uri, uri: `${root}references` });
   assert.equal(directory.files.length, 21);
@@ -197,7 +197,7 @@ test("real HTTP bridge keeps old bodies and directories pinned while a new conne
   const readCount = wireReads.length;
   assert.equal((await first("read_skill_file", oldRead)).text, "Supporting a-0");
   assert.equal(wireReads.length, readCount, "old snapshot reads retain modern private caching");
-  assert.equal((await first("search_skills", { commit: found.commit })).commit, a.identity.commit);
+  assert.equal((await first("search_skills", { current_task: "Verify catalog revision", next_action: "Read the pinned catalog", commit: found.commit })).commit, a.identity.commit);
   assert.equal((await first("load_skill", { uri, commit: found.commit })).markdown, a.markdown);
 
 });

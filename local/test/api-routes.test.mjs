@@ -114,7 +114,7 @@ test("read endpoints return their DTOs and validate parameters", async () => {
 test("/api/stats counts unattributed MCP activity in the filter range and reports no-data runtimes as null", async () => {
   const t0 = Date.now();
   const client = modernClient(s.port, s.token, "openclaw");
-  await client.callTool({ name: "search_skills", arguments: { query: "review pull request code" } });
+  await client.callTool({ name: "search_skills", arguments: { current_task: "review pull request code", next_action: "Find relevant guidance" } });
   const stats = await get(`/api/stats?from=${t0}&runtime=openclaw`);
   assert.equal(stats.status, 200);
   assert.deepEqual(stats.json.unattributed, { searches: 1, loads: 0 });
@@ -135,7 +135,7 @@ test("Streamable HTTP MCP works through the composed daemon", async () => {
   const client = modernClient(s.port, s.token, "claude-code");
     const tools = await client.listTools();
     assert.ok(tools.tools.some((t) => t.name === "search_skills"));
-    const result = await client.callTool({ name: "search_skills", arguments: { query: "review pull request code" } });
+    const result = await client.callTool({ name: "search_skills", arguments: { current_task: "review pull request code", next_action: "Find relevant guidance" } });
     const body = JSON.parse(result.content[0].text);
     assert.equal(body.candidates[0].uri, "skill://local/agents/pr-review/SKILL.md");
 });

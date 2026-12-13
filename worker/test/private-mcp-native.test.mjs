@@ -78,7 +78,7 @@ test("MCP search and reads refresh publication versions and deletion without a d
   let head = (await f.publish(first)).body.skill.head;
   await f.assign(issued.connection.connectionId, first.manifestDigest);
   const found = completed(await f.mcp(issued.token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
+    name: "search_skills", arguments: { current_task: "quartz", next_action: "Find relevant guidance" },
   }));
   assert.equal(found.structuredContent.total, 1);
   assert.equal(found.structuredContent.candidates[0].uri, wire(first));
@@ -96,7 +96,7 @@ test("MCP search and reads refresh publication versions and deletion without a d
 test("the same connection rechecks assignments and never falls forward from the approved version", async t => {
   const f = await fixture(t, { accounts: ["a", "b"], outboundService: async req => {
     const { messages } = await req.clone().json();
-    if (JSON.parse(messages.at(-1).content).query === "foreign-lantern") {
+    if (JSON.parse(messages.at(-1).content).query.startsWith("Current task: foreign-lantern\n")) {
       return Response.json({ choices: [{ message: { content: "[]" } }] });
     }
     return fixtureSearchResponse(req);
@@ -112,7 +112,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   const b = (await f.manage("POST", { name: "B", expiresInDays: 1, recordActivity: false }, browser("b"))).body;
   const _meta = { sessionId: "pilot-session-a1" };
   const search = async (agent, query) => completed(await f.mcp(agent.token, "tools/call", {
-    name: "search_skills", arguments: { query }, _meta,
+    name: "search_skills", arguments: { current_task: query, next_action: "Find relevant guidance" }, _meta,
   })).structuredContent;
   const read = (agent, uri) => f.mcp(agent.token, "resources/read", { uri, _meta });
   const externalError = ({ status, body: { id, ...body } }) => ({ status, body });
@@ -226,7 +226,7 @@ test("only explicit recording writes remote MCP observations through the account
   const issued = await f.pat(true);
   await f.assign(issued.connection.connectionId, value.manifestDigest);
   const found = completed(await f.mcp(issued.token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
+    name: "search_skills", arguments: { current_task: "quartz", next_action: "Find relevant guidance" },
   }));
   const trace = found.structuredContent.trace_id;
   completed(await f.mcp(issued.token, "resources/read", {
@@ -299,7 +299,7 @@ for (const recordActivity of [false, true]) test(
   const listed = completed(await f.mcp(tokens.body.access_token, "skills/list"));
   assert.equal(listed.skills[0].uri, wire(value));
   const found = completed(await f.mcp(tokens.body.access_token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
+    name: "search_skills", arguments: { current_task: "quartz", next_action: "Find relevant guidance" },
   }));
   completed(await f.mcp(tokens.body.access_token, "resources/read", {
     uri: wire(value), _meta: { "app.skillar/traceId": found.structuredContent.trace_id },
@@ -359,7 +359,7 @@ test("concurrent consented MCP calls serialize native recording cuts without dro
   await f.publish(value);
   await f.assign(issued.connection.connectionId, value.manifestDigest);
   const calls = await Promise.all(Array.from({ length: 3 }, () => f.mcp(issued.token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
+    name: "search_skills", arguments: { current_task: "quartz", next_action: "Find relevant guidance" },
   })));
   for (const response of calls) assert.equal(completed(response).isError, undefined);
   const stream = await f.db.prepare("SELECT sequence,journal_through FROM device_streams").first();
@@ -398,7 +398,7 @@ test("search provider routes query, task context and candidate metadata only to 
     const { model, messages } = await req.json();
     const data = JSON.parse(messages[1].content);
     calls.push({ url: req.url, authorization: req.headers.get("authorization"), model, ...data });
-    return Response.json({ choices: [{ message: { content: data.query === "empty selection" ? "[]" : "[2,0,0]" } }] });
+    return Response.json({ choices: [{ message: { content: data.query.startsWith("Current task: empty selection\n") ? "[]" : "[2,0,0]" } }] });
   } });
   const versions = new Map();
   for (const account of ["a", "b", "d"]) {
@@ -433,10 +433,10 @@ test("search provider routes query, task context and candidate metadata only to 
   const search = async (account, args) => completed(await f.mcp(tokens.get(account), "tools/call", {
     name: "search_skills", arguments: args,
   }));
-  await Promise.all(["a", "b"].flatMap(account => [false, true].map(async contextual => {
+  await Promise.all(["a", "b"].map(async account => {
     const current_task = `Task ${account}`, next_action = `Action ${account}`;
-    const query = contextual ? `Current task: ${current_task}\nNext action: ${next_action}` : `query ${account}`;
-    const result = await search(account, contextual ? { current_task, next_action } : { query });
+    const query = `Current task: ${current_task}\nNext action: ${next_action}`;
+    const result = await search(account, { current_task, next_action });
     assert.equal(result.isError, undefined, JSON.stringify(result));
     assert.equal(result.structuredContent.total, 1);
     assert.equal(result.structuredContent.candidates[0].name, `skill-${account}`);
@@ -445,28 +445,33 @@ test("search provider routes query, task context and candidate metadata only to 
       authorization: `Bearer synthetic-key-${account}`, model: `model-${account}`, mode: "discovery",
       query, candidates: [{ id: 0, name: `skill-${account}`, description: `private metadata ${account}`, automatic: true }],
     }]);
-  })));
+  }));
   const missing = await search("d", { current_task: "Task d", next_action: "Action d" });
   assert.equal(missing.isError, true);
   assert.equal(missing.content[0].text, "search_provider_not_configured");
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 2);
 });
 
-test("unconfigured legacy MCP query keeps the empty result and setup hint", async t => {
-  const f = await fixture(t), { token } = await f.pat();
-  const reply = completed(await f.mcp(token, "tools/call", {
-    name: "search_skills", arguments: { query: "quartz" },
-  }));
-  assert.equal(reply.isError, undefined);
-  const parsed = JSON.parse(reply.content[0].text);
-  assert.deepEqual(parsed, reply.structuredContent);
-  assert.match(parsed.trace_id, /^[a-f0-9-]{36}$/);
-  assert.equal(parsed.total, 0);
-  assert.deepEqual(parsed.candidates, []);
-  assert.deepEqual(parsed.abstained, {
-    reason: "no_overlap",
-    hint: "Configure your search agent provider at https://skillar.sh/dashboard/#search-provider before searching.",
-  });
+test("hosted MCP advertises only contextual inputs and rejects obsolete calls before the provider", async t => {
+  let calls = 0;
+  const f = await fixture(t, { outboundService: async request => { calls++; return fixtureSearchResponse(request); } });
+  const { token } = await f.pat();
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const { inputSchema } = completed(await f.mcp(token, "tools/list")).tools.find(tool => tool.name === "search_skills");
+  assert.equal(Object.hasOwn(inputSchema.properties, "query"), false);
+  assert.deepEqual(inputSchema.required, ["current_task", "next_action"]);
+  for (const [args, message] of [
+    [{ query: "quartz" }, /Remove query and send current_task and next_action together/],
+    [{ query: "quartz", current_task: "Review", next_action: "Inspect diff" }, /Remove query and send current_task and next_action together/],
+    [{ current_task: "Review" }, /next_action/],
+    [{ next_action: "Inspect diff" }, /current_task/],
+  ]) {
+    const result = completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args }));
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent, undefined);
+    assert.match(result.content[0].text, message);
+  }
+  assert.equal(calls, 0);
 });
 
 test("hosted task search filters semantic matches before returning ranks, reasons or references", async t => {
@@ -556,7 +561,7 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
 });
 
-test("task context and a legacy query share hosted MCP selection; abstention differs from provider failures", { timeout: 35000 }, async t => {
+test("hosted MCP selects guidance by task context and distinguishes abstention from provider failures", { timeout: 35000 }, async t => {
   const calls = [];
   const f = await fixture(t, { outboundService: async req => {
     const { messages } = await req.json();
@@ -589,14 +594,10 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
   await expectFailure(forAction("Deploy quartz"), "search_provider_not_configured");
   assert.equal(calls.length, 0);
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
-  const legacy = await search({ query: "quartz" });
   const deploy = await forAction("Deploy quartz"), audit = await forAction("Check invoices");
-  // The old text parser and the structured MCP result see the same candidate contract.
-  assert.deepEqual(JSON.parse(legacy.content[0].text), legacy.structuredContent);
-  assert.deepEqual(legacy.structuredContent.candidates, deploy.structuredContent.candidates);
-  assert.equal(legacy.structuredContent.candidates[0].uri, wire(deployment));
+  assert.deepEqual(JSON.parse(deploy.content[0].text), deploy.structuredContent);
   assert.equal(new Set(calls.map(call => call.prompt)).size, 1);
-  assert.deepEqual(calls.map(({ query }) => query), ["quartz",
+  assert.deepEqual(calls.map(({ query }) => query), [
     "Current task: Close the weekly checklist\nNext action: Deploy quartz",
     "Current task: Close the weekly checklist\nNext action: Check invoices"]);
   for (const [result, name] of [[deploy, "deploy"], [audit, "billing"]]) {
@@ -614,7 +615,7 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
 });
 
 
-test("single-skill preview returns one pinned recommendation without changing legacy callers", async t => {
+test("single-skill preview returns one pinned recommendation after the cutoff", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse, singleRecommendationPreview: true });
   const value = await packet(), { token, connection } = await f.pat();
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
@@ -626,5 +627,4 @@ test("single-skill preview returns one pinned recommendation without changing le
   assert.equal(preview.recommendation.kind, "skill");
   assert.equal(preview.recommendation.uri, wire(value));
   assert.ok(preview.recommendation.reason.trim());
-  assert.equal((await search({ query: "quartz" })).candidates[0].uri, wire(value));
 });

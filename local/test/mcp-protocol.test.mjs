@@ -81,7 +81,7 @@ test("legacy initialize opens a session served with legacy result shapes and cli
   const tools = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, headers);
   assert.deepEqual(tools.body.result.tools.map((t) => t.name), ["search_skills"]);
   for (const key of ["resultType", "ttlMs", "cacheScope", "_meta"]) assert.equal(key in tools.body.result, false, key);
-  const search = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_skills", arguments: { query: "pr-review pull request code changes" } } }, headers);
+  const search = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_skills", arguments: { current_task: "pr-review pull request code changes", next_action: "Find relevant guidance" } } }, headers);
   assert.equal(JSON.parse(search.body.result.content[0].text).candidates[0].uri, uriOf("pr-review"));
   const read = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: uriOf("pr-review") } }, headers);
   assert.equal(read.body.result.contents[0].mimeType, "text/markdown");

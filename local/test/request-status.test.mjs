@@ -48,8 +48,8 @@ test("historical searches use total before page size; missing evidence never inv
 test("MCP attempts retain failure and retry without counting detailed observations twice", () => withDaemon(async (daemon) => {
   const client = modernClient(daemon.port);
   const meta = { threadId: "request-outcomes" };
-  await call(client, "search_skills", { query: "pr-review code", limit: 1, offset: 100 }, meta);
-  await call(client, "search_skills", { query: "" }, meta);
+  await call(client, "search_skills", { current_task: "pr-review code", next_action: "Find relevant guidance", limit: 1, offset: 100 }, meta);
+  await call(client, "search_skills", { current_task: "Unrelated subject", next_action: "no-match" }, meta);
   await call(client, "search_skills", { limit: -1 }, meta);
   await assert.rejects(client.readResource({ uri: uriOf("missing"), _meta: meta }));
   await client.readResource({ uri: uriOf("pr-review"), _meta: meta });
@@ -58,7 +58,7 @@ test("MCP attempts retain failure and retry without counting detailed observatio
   assert.equal(row.requests.search.total, 3);
   assert.deepEqual(row.requests.search.counts, { in_progress: 0, succeeded: 2, failed: 1, cancelled: 0, unknown: 0 });
   assert.deepEqual(row.requests.search.results, { candidates_found: 1, no_candidates: 1 });
-  assert.equal(row.requests.search.reasons.empty_query, 1);
+  assert.equal(row.requests.search.reasons.no_overlap, 1);
   assert.equal(row.requests.load.total, 2);
   assert.equal(row.requests.load.counts.failed, 1);
   assert.equal(row.requests.load.counts.succeeded, 1);

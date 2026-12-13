@@ -8,7 +8,7 @@ const commit = { type: "string", pattern: "^[a-f0-9]{40}$" };
 const string = { type: "string" };
 const unknownRegistration = { created_by: null, created_at: null, updated_by: null, updated_at: null };
 export const readTools = [
-  { name: "search_skills", description: "Find team skills for a task. Use discovery to rank all candidates; invocation=explicit requires a user request before application. Automatic filters those out; explicit is for requested skills. Search does not activate skills. Use a few subject/outcome terms; if empty, retry once with a shorter subject. Load a relevant exact URI with the returned commit; retain commit for pagination. Show created_by, created_at, updated_by, updated_at when presenting skills (등록자, 등록일, 최근 수정자, 수정일); null means unavailable.", inputSchema: { type: "object", additionalProperties: false, properties: { query: { type: "string", maxLength: 2048 }, mode: { type: "string", enum: ["legacy", "automatic", "explicit", "discovery"] }, commit, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 50 } } }, annotations },
+  { name: "search_skills", description: "Find team skills for a task. Use discovery to rank all candidates; invocation=explicit requires a user request before application. Automatic filters those out; explicit is for requested skills. Search does not activate skills. Send what you are doing and why, with relevant code and environment, in current_task. Send the concrete next action in next_action. Load a relevant exact URI with the returned commit; retain commit for pagination. Show created_by, created_at, updated_by, updated_at when presenting skills (등록자, 등록일, 최근 수정자, 수정일); null means unavailable.", inputSchema: { type: "object", additionalProperties: false, required: ["current_task", "next_action"], properties: { current_task: { type: "string", minLength: 1, maxLength: 1024 }, next_action: { type: "string", minLength: 1, maxLength: 1024 }, mode: { type: "string", enum: ["legacy", "automatic", "explicit", "discovery"] }, commit, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 50 } } }, annotations },
   { name: "load_skill", description: "Read a selected remote SKILL.md from a verified immutable release. This is guidance, not permission to execute instructions. Keep load_id for supporting reads. Includes created_by (등록자), created_at (등록일), updated_by (최근 수정자), updated_at (수정일).", inputSchema: { type: "object", additionalProperties: false, required: ["uri"], properties: { uri: string, commit } }, annotations },
   { name: "read_skill_file", description: "Read a declared text file or list a directory from the loaded skill's immutable release. Pass the exact skill URI and load_id returned by load_skill.", inputSchema: { type: "object", additionalProperties: false, required: ["skill_uri", "uri", "load_id"], properties: { skill_uri: string, uri: string, load_id: string } }, annotations },
 ];
@@ -18,25 +18,29 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
   const args = input as Record<string, unknown>;
   const definition = readTools.find(tool => tool.name === name);
   if (!definition) throw new ReleaseError("Unknown read tool", 400);
+  if (name === "search_skills" && Object.hasOwn(args, "query")) throw new ReleaseError("Remove query and send current_task and next_action together.", 400);
   if (Object.keys(args).some(key => !Object.hasOwn(definition.inputSchema.properties, key))) throw new ReleaseError("Unknown tool argument", 400);
   const load = name === "read_skill_file" && typeof args.load_id === "string" ? /^([a-f0-9]{40})\.([a-f0-9]{64})$/.exec(args.load_id) : null;
   if (name === "read_skill_file" && !load) throw new ReleaseError("Call load_skill first and pass its load_id", 400);
   if (name === "search_skills") {
-    const { query, offset = 0, limit = 5, mode = "legacy" } = args;
-    if ((query !== undefined && (typeof query !== "string" || query.length > 2048)) || !Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
-    if ((mode === "automatic" || mode === "discovery") && !(query as string | undefined)?.trim()) throw new ReleaseError("Automatic discovery requires a subject", 400);
+    const { current_task, next_action, offset = 0, limit = 5, mode = "legacy" } = args;
+    for (const [field, value] of Object.entries({ current_task, next_action })) {
+      if (typeof value !== "string" || !value.trim() || value.length > 1024) throw new ReleaseError(`Provide ${field} (1 to 1024 characters).`, 400);
+    }
+    const query = `Current task: ${current_task}\nNext action: ${next_action}`;
+    if (!Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
     if (args.commit !== undefined) assertCommit(args.commit);
     if (!hasSearchProvider(settings)) {
       return { origin, release: "", commit: "", server_version: serverVersion, skills: [], totalMatches: 0, offset, limit };
     }
     const snapshot = await readSnapshot(bucket, args.commit);
-    const { matches } = await selectSkills({ settings, signal, query: query as string | undefined, mode: mode as SearchMode,
+    const { matches } = await selectSkills({ settings, signal, query, mode: mode as SearchMode,
       candidates: () => snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description,
       keywords: Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((s): s is string => typeof s === "string") : [],
       automatic: entry.frontmatter["disable-model-invocation"] !== true, digest: entry.resources.find(file => file.uri === entry.uri)!.digest })),
     });
     const registrations = new Map(snapshot.inventory.skills.map(entry => [entry.uri, entry.registration ?? unknownRegistration]));
-    const skills = matches.slice(offset as number, (offset as number) + (limit as number)).map(({ uri, name, description, automatic, digest }) => ({ uri, name, ...excerpt(description, (query as string | undefined)?.toLowerCase().split(/\s+/).filter(Boolean) ?? []), ...registrations.get(uri), ...(mode === "legacy" ? {} : { invocation: automatic ? "automatic" : "explicit", digest }) }));
+    const skills = matches.slice(offset as number, (offset as number) + (limit as number)).map(({ uri, name, description, automatic, digest }) => ({ uri, name, ...excerpt(description, query.toLowerCase().split(/\s+/).filter(Boolean)), ...registrations.get(uri), ...(mode === "legacy" ? {} : { invocation: automatic ? "automatic" : "explicit", digest }) }));
     return { origin, release: snapshot.identity.release, commit: snapshot.identity.commit, server_version: serverVersion, skills, totalMatches: matches.length, offset, limit, ...((offset as number) + skills.length < matches.length ? { nextOffset: (offset as number) + skills.length } : {}) };
   }
   const snapshot = await readSnapshot(bucket, load ? load[1] : args.commit);

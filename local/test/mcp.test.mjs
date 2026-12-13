@@ -24,7 +24,7 @@ test("modern search and resource reads record load/read_file observations and su
   const client = modernClient(daemon.port);
   await client.request("server/discover");
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
-  const search = await call(client, "search_skills", { query: "pr-review pull request code changes" }, { threadId: "t1" });
+  const search = await call(client, "search_skills", { current_task: "pr-review pull request code changes", next_action: "Find relevant guidance" }, { threadId: "t1" });
   assert.equal(search.isError, false);
   assert.match(search.body.trace_id, /^[0-9a-f-]{36}$/);
   assert.ok(search.body.candidates.length >= 2);
@@ -81,8 +81,8 @@ test("changed resource bytes fail until catalog refresh then match the refreshed
 }));
 
 test("client and vendor metadata retain runtime attribution without transport sessions", () => withDaemon(async (daemon) => {
-  await call(modernClient(daemon.port, undefined, "senpi-mcp-client"), "search_skills", { query: "plan a product release" });
-  await call(modernClient(daemon.port, undefined, "claude-code"), "search_skills", { query: "plan a product release" }, { "claudecode/toolUseId": "tu9" });
+  await call(modernClient(daemon.port, undefined, "senpi-mcp-client"), "search_skills", { current_task: "plan a product release", next_action: "Find relevant guidance" });
+  await call(modernClient(daemon.port, undefined, "claude-code"), "search_skills", { current_task: "plan a product release", next_action: "Find relevant guidance" }, { "claudecode/toolUseId": "tu9" });
   const rows = daemon.rows().filter((r) => r.kind !== "skill_request");
   assert.equal(rows[0].runtime, "omo");
   assert.equal(rows[1].runtime, "claude-code");
@@ -115,13 +115,13 @@ test("omo requests join their exact session, not a different open session or the
 
 test("search supports offset pagination, abstention and actionable input validation", () => withDaemon(async (daemon) => {
   const client = modernClient(daemon.port);
-  const first = await call(client, "search_skills", { query: "review pull request code changes", limit: 1 });
-  const second = await call(client, "search_skills", { query: "review pull request code changes", limit: 1, offset: 1 });
+  const first = await call(client, "search_skills", { current_task: "review pull request code changes", next_action: "Find relevant guidance", limit: 1 });
+  const second = await call(client, "search_skills", { current_task: "review pull request code changes", next_action: "Find relevant guidance", limit: 1, offset: 1 });
   assert.equal(first.body.candidates.length, 1);
   assert.deepEqual(Object.keys(first.body).sort(), ["candidates", "note", "total", "trace_id"]);
   assert.deepEqual(Object.fromEntries(Object.entries(first.body.candidates[0]).map(([key, value]) => [key, typeof value])),
-    { uri: "string", name: "string", description: "string", score: "number", rank: "number", invocation: "string", digest: "string" });
-  const empty = (await call(client, "search_skills", { query: "missing" })).body;
+    { uri: "string", name: "string", description: "string", score: "number", rank: "number", invocation: "string", digest: "string", reason: "string" });
+  const empty = (await call(client, "search_skills", { current_task: "Unrelated subject", next_action: "no-match" })).body;
   assert.deepEqual(Object.keys(empty).sort(), ["abstained", "candidates", "note", "total", "trace_id"]);
   assert.equal(typeof empty.trace_id, "string");
   assert.equal(typeof empty.note, "string");
@@ -131,7 +131,20 @@ test("search supports offset pagination, abstention and actionable input validat
   assert.equal(empty.total, 0);
   assert.equal(second.body.candidates[0].rank, 2);
   assert.equal(first.body.total, second.body.total);
-  assert.equal((await call(client, "search_skills", {})).body.abstained.reason, "empty_query");
+  const { inputSchema } = (await client.listTools()).tools.find(tool => tool.name === "search_skills");
+  assert.equal(Object.hasOwn(inputSchema.properties, "query"), false);
+  assert.deepEqual(inputSchema.required, ["current_task", "next_action"]);
+  for (const [args, message] of [
+    [{ query: "review" }, /Remove query and send current_task and next_action together/],
+    [{ query: "review", current_task: "Review", next_action: "Inspect diff" }, /Remove query and send current_task and next_action together/],
+    [{ current_task: "Review" }, /next_action/],
+    [{ next_action: "Inspect diff" }, /current_task/],
+  ]) {
+    const reply = await call(client, "search_skills", args);
+    assert.equal(reply.isError, true);
+    assert.equal(reply.body.candidates, undefined);
+    assert.match(reply.body.error.message, message);
+  }
   assert.equal((await call(client, "search_skills", { limit: 51 })).isError, true);
 }));
 
@@ -205,9 +218,9 @@ test("skills and resources paginate with stable method-scoped cursors and atomic
 
 test("search calls are rate limited independently of caller-supplied client identity", () => withDaemon(async (daemon) => {
   const client = modernClient(daemon.port);
-  for (let i = 0; i < 120; i++) assert.equal((await call(client, "search_skills", {})).isError, false);
+  for (let i = 0; i < 120; i++) assert.equal((await call(client, "search_skills", { current_task: "Unrelated subject", next_action: "no-match" })).isError, false);
   const other = modernClient(daemon.port, undefined, "other-client");
-  const limited = await call(other, "search_skills", {});
+  const limited = await call(other, "search_skills", { current_task: "Unrelated subject", next_action: "no-match" });
   assert.equal(limited.isError, true);
   assert.equal(limited.body.error.code, "rate_limited");
 }, { now: () => 1000 }));

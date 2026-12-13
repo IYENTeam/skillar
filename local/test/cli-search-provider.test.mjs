@@ -18,7 +18,7 @@ test("local CLI settings take effect without restarting the daemon and clear ret
     await withDaemon(async (daemon, dir) => {
       process.env.SKILLAR_HOME = dir;
       const client = modernClient(daemon.port);
-      const query = () => call(client, "search_skills", { query: "pr-review pull request" });
+      const query = () => call(client, "search_skills", { current_task: "pr-review pull request", next_action: "Find relevant guidance" });
       assert.match((await query()).body.abstained.hint, /skillar search-provider set/);
       const save = spawnSync(process.execPath, [cli, "search-provider", "set", "--base-url",
         provider.env.SKILLAR_SEARCH_BASE_URL, "--model", provider.env.SKILLAR_SEARCH_MODEL],

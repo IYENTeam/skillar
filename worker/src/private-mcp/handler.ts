@@ -106,7 +106,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
-    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history, or use a short query. " +
+    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history. " +
       "The account's configured provider receives the input and candidate metadata. " +
       (env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
         "For contextual input, use the single recommendation as returned: read the skill once or call load_pack once with the pinned packs. Do not re-search or apply part of a pack." :
@@ -134,7 +134,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const recommendation = packRecommendation ?? (best?.reason?.trim() ? {
       kind: "skill", uri: best.uri, digest: best.digest, invocation: best.invocation, reason: best.reason,
     } : undefined);
-    if (preview && input.current_task !== undefined && recommendation !== undefined) {
+    if (preview && recommendation !== undefined) {
       const body = { trace_id: result.traceId, recommendation };
       return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
     }

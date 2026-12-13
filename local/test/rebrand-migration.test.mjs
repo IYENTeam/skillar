@@ -171,7 +171,7 @@ test("historical gisoolMcp payloads still reconcile to the original session with
 
 test("legacy trace metadata joins a resource read to its original search", () => withDaemon(async daemon => {
   const client = modernClient(daemon.port);
-  const result = await call(client, "search_skills", { query: "pull request review", mode: "discovery" }, { threadId: "migration-thread" });
+  const result = await call(client, "search_skills", { current_task: "pull request review", next_action: "Find relevant guidance", mode: "discovery" }, { threadId: "migration-thread" });
   await client.readResource({ uri: uriOf("pr-review"), _meta: { "app.gisool/traceId": result.body.trace_id } });
   assert.equal(daemon.rows().find(r => r.kind === "load").trace_id, result.body.trace_id);
 }));
