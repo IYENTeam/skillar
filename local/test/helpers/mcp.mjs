@@ -79,7 +79,7 @@ export async function startDaemon(dir, opts = {}) {
   search.rebuild(catalog.list());
   store.upsertSkills(catalog.list());
   const app = express();
-  registerMcp(app, { catalog, search, store, ingest: createIngestDeps(store, { log: () => {}, ...opts }), token: TOKEN });
+  registerMcp(app, { catalog, search, store, ingest: createIngestDeps(store, { log: () => {}, ...opts }), token: TOKEN, ...(opts.packAccess ? { packs: opts.packAccess(dir) } : {}) });
   const http = app.listen(0, "127.0.0.1");
   await once(http, "listening");
   let stopped = false;

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
+import { packSearchEntries } from "../../../shared/search/pack-recommendation.ts";
+import { searchPrivatePacks } from "../activity/private-packs-read.ts";
+import { PrivatePackStore } from "../activity/private-packs-store.ts";
 import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
@@ -105,12 +108,22 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       if (contextual && !hasSearchProvider(settings)) {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
+      const packPreview = principal.kind === "mcp" && contextual && input.mode !== "automatic" &&
+        request.headers.get("x-skillar-pack-preview") === "1";
+      const packStore = packPreview ? new PrivatePackStore({ ...this.env,
+        CONTENT_KEYRING: this.env.CONTENT_KEYRING ?? "",
+      }, principal, "skills:read") : undefined;
+      const packEntries = async () => packStore === undefined ? [] : packSearchEntries(await searchPrivatePacks(packStore, {
+        query: mcpInput!.next_action!, mode: "discovery", offset: 0, limit: 8,
+      }));
+      let offeredPacks: Awaited<ReturnType<typeof packEntries>> = [];
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
       const approved = assignments === null ? null : new Map(assignments);
       try {
-        const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings, input, publicOnly: true, requireQuery: true,
+        const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings,
+          input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
-          resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) ? entry
+          resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
             : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
           candidates: async () => {
             const entries = await store.projection();
@@ -120,15 +133,26 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
               if (this.env.ALLOW_UNPUBLISHED_PUBLIC_CATALOG === "true" && error instanceof NoPublishedReleaseError) return [];
               throw new PrivateSkillError(503, "public_catalog_unavailable");
             });
+            offeredPacks = await packEntries();
             await store.live();
-            return [...entries, ...publicEntries];
+            return [...entries, ...publicEntries, ...offeredPacks];
           },
         });
         if (assignments !== null && JSON.stringify(assignments) !== JSON.stringify(await mcpSearchAssignments(store))) {
           throw new PrivateSkillError(409, "assignments_changed");
         }
+        const best = result.candidates[0];
+        const chosenPack = best?.uri.startsWith("pack://private/") ? best : undefined;
+        if (offeredPacks.length && JSON.stringify(offeredPacks) !== JSON.stringify(await packEntries())) {
+          throw new PrivateSkillError(409, "pack_candidates_changed");
+        }
+        const packRecommendation = chosenPack?.reason ? {
+          kind: "pack", packs: [{ uri: chosenPack.uri, digest: chosenPack.digest }], reason: chosenPack.reason,
+        } : undefined;
         // Do not put task context into the consented search observation.
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
+          candidates: result.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/")),
+          ...(packRecommendation === undefined ? {} : { packRecommendation }),
           ...(restrictedMatch ? { abstained: { reason: "permission_denied",
             hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
         } : result;

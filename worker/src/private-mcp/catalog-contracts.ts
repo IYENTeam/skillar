@@ -3,6 +3,7 @@ import {
   privateSkillCatalogSchema, privateSkillManifestSchema, privateSkillResourceSchema,
   privateSkillVersionSchema, privateSkillSearchResultSchema, PRIVATE_SKILL_MAX_URI_LENGTH,
 } from "../../../shared/private-skills.ts";
+import { privatePackLoadSchema } from "../../../shared/private-packs.ts";
 import { searchEntrySchema } from "../private-skills/contracts.ts";
 
 /** Matches Local's search tool input, without altering the P10 transport. */
@@ -22,6 +23,9 @@ export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().ext
     reason: z.string().min(1).max(240).optional(),
   }).readonly()).max(50).readonly(),
   total: z.number().int().nonnegative().safe(),
+  packRecommendation: privatePackLoadSchema.unwrap().extend({
+    kind: z.literal("pack"), reason: z.string().trim().min(1).max(240),
+  }).optional(),
 }).readonly();
 export const mcpCatalogVersionSchema = privateSkillVersionSchema.unwrap().extend({
   current: z.boolean(),
