@@ -40,7 +40,10 @@ jobs:
         working-directory: site
       - run: npm ci && npm run typecheck
         working-directory: worker
-      - run: bun install --frozen-lockfile && bun run typecheck
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run typecheck
         working-directory: local
       - run: npm ci && npx --no-install tsc --noEmit
         working-directory: clients/cloudflare-agents
