@@ -21,5 +21,86 @@
     "database_name": "example-accounts",
     "database_id": "00000000-0000-0000-0000-000000000000",
     "migrations_dir": "../site/migrations"
-  }]
+  }],
+  // Static validation only. Provisioned IDs and enabled flags are supplied separately.
+    "env": {
+      "dev": {
+        "name": "skillar-dev-auth-worker",
+        "workers_dev": false,
+        "preview_urls": false,
+        "routes": [],
+        "vars": {
+          "PUBLIC_ORIGIN": "https://dev.skillar.sh",
+          "MCP_ENABLED": "false"
+        },
+        "kv_namespaces": [
+          {
+            "binding": "OAUTH_KV",
+            "id": "00000000000040008000000000000002"
+          }
+        ],
+        "d1_databases": [
+          {
+            "binding": "ACCOUNTS",
+            "database_name": "skillar-dev-accounts-d1",
+            "database_id": "00000000-0000-4000-8000-000000000002",
+            "migrations_dir": "../site/migrations"
+          }
+        ],
+        "ratelimits": [
+          {
+            "name": "OAUTH_RATE_LIMITER",
+            "namespace_id": "2001",
+            "simple": {
+              "limit": 120,
+              "period": 60
+            }
+          }
+        ],
+        "triggers": {
+          "crons": [
+            "*/15 * * * *"
+          ]
+        }
+      },
+    "prod": {
+      "name": "skillar-prod-auth-worker",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
+        "MCP_ENABLED": "false"
+      },
+      "kv_namespaces": [
+        {
+          "binding": "OAUTH_KV",
+          "id": "00000000000040009000000000000002"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "ACCOUNTS",
+          "database_name": "skillar-prod-accounts-d1",
+          "database_id": "00000000-0000-4000-9000-000000000002",
+          "migrations_dir": "../site/migrations"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "OAUTH_RATE_LIMITER",
+          "namespace_id": "3001",
+          "simple": {
+            "limit": 120,
+            "period": 60
+          }
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/15 * * * *"
+        ]
+      }
+    }
+  }
 }
