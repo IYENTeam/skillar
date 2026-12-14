@@ -15,11 +15,11 @@
 | Google OAuth | `skillar-dev-auth-oauth` | `skillar-prod-auth-oauth` |
 | GitHub environment | `skillar-dev` | `skillar-prod` |
 
-`AccountHub` and `PrivateSkillCatalog` keep their class names and binding keys in each activity Worker. GitHub environment names are repository settings, and the environment-scoped secret is named `WRANGLER_CONFIGS` because secret names cannot contain hyphens. The existing `production` deployment stays unchanged.
+`AccountHub` and `PrivateSkillCatalog` keep their class names and binding keys in each activity Worker. The existing `production` deployment stays unchanged.
 
 ## Static validation
 
-Run `bun scripts/check-env-parity.mjs`. It compares the public Worker templates, not deployed settings or the private deployment configuration. Binding kinds, keys, DO classes and `vars` keys must match. Values intentionally differ: resource names, placeholder IDs, the dev origin, and rate limiter namespace (`2001` in dev, `1001` in the default template). For the new prod templates the namespace is `3001`. Pages uses separate `site/wrangler.<env>.jsonc.example` templates because each environment is a distinct Pages project. Static configs keep public routes and feature activation off. Never deploy these placeholders to serve traffic.
+Run `bun scripts/check-env-parity.mjs`. It compares the public Worker templates, not deployed settings or private configuration. Binding kinds, keys, DO classes and `vars` keys must match. Resource names and IDs, the dev origin, the rate limiter namespace (`2001` in dev, `1001` in the default template, `3001` in new prod), and cron schedules intentionally differ. The first dev deployment has no cron schedules and keeps feature activation off, so scheduled writes cannot race the binding audit. Pages uses separate `site/wrangler.<env>.jsonc.example` templates because each environment is a distinct Pages project. The named dev and new prod configs contain provisioned resource IDs, not credentials.
 
 ## Live checks before writes
 
@@ -27,7 +27,12 @@ Record the checked source SHA, Cloudflare version and Pages deployment IDs, and 
 
 The site Google callback is `/auth/google/callback`: dev uses `https://dev.skillar.sh/auth/google/callback`. For the new prod client, use the same callback path on the verified new Pages origin only (the template assumes `https://skillar-prod-web-pages.pages.dev`); do not register the active production domain in this rollout.
 
-Do not enable a secret-bearing deploy job until the `skillar-dev` environment has an explicit ref policy and approved manual deployment path. Use the same checked SHA for build and deploy, then record the observed version and commit metadata. Treat the MCP URL and account access procedure as unverified until the deployed topology and both accounts have been checked.
+## Approved dev deployment
+
+1. Configure `skillar-dev` to permit only the `main` workflow ref, require an independent reviewer, and disable admin bypass. Set the environment variable `CLOUDFLARE_ACCOUNT_ID` and its scoped secret `CLOUDFLARE_API_TOKEN` there. A tag is a source selector, not a ref allowed to run the deployment workflow. Do not put deploy credentials in repository-wide secrets.
+2. After review of the exact source SHA, use `refs/heads/main` or have the deployment owner create a `v*` tag at that commit. Do not use a tag at a raw PR SHA that lacks the integrated dev workflow/configs. For an unmerged change, review the exact integration SHA (including the dev infrastructure) before tagging it.
+3. Dispatch **Runtime validation** at that source ref. Use its successful run ID, full source ref, and 40-character SHA to dispatch **Dev deployment** from `main`. A PR run is not accepted. The gate resolves the ref and matches the run's workflow, source, and successful jobs before requesting environment approval. The environment reviewer must confirm the independent review record covers the exact SHA shown in the job summary (including the build scripts and dev configs). Reject if the ref or review cannot be confirmed. The checkout is pinned to that SHA even if the ref later moves.
+4. Record the Workers' observed version IDs and SHA annotations and the Pages deployment ID and commit hash. This workflow does not apply D1 migrations, set OAuth secrets, or seed data. Stop before any data write until the live checks above pass. Treat the MCP URL and account access procedure as unverified until the deployed topology and both accounts have been checked.
 
 ## Site validation (local)
 

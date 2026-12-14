@@ -28,7 +28,7 @@
     {
       "binding": "ACCOUNTS",
       "database_name": "skillar-dev-accounts-d1",
-      "database_id": "00000000-0000-4000-8000-000000000002",
+      "database_id": "929dc823-b362-4f94-94c9-4587d7d64394",
       "migrations_dir": "migrations"
     }
   ]

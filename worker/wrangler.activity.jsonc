@@ -40,7 +40,7 @@
     { "binding": "PUBLIC_SKILLS_BUCKET", "bucket_name": "example-skills-bucket" },
     { "binding": "ACTIVITY_RAW", "bucket_name": "example-activity-raw" }
   ],
-  // Static validation only. Provisioned IDs and enabled flags are supplied separately.
+  // Isolated targets. Feature activation is a separate, reviewed change.
     "env": {
       "dev": {
         "name": "skillar-dev-activity-worker",
@@ -65,13 +65,13 @@
           {
             "binding": "ACTIVITY",
             "database_name": "skillar-dev-activity-d1",
-            "database_id": "00000000-0000-4000-8000-000000000003",
+            "database_id": "07d950a2-be8e-438e-bf2d-4d2ab2852c7c",
             "migrations_dir": "activity-migrations"
           },
           {
             "binding": "ACCOUNTS",
             "database_name": "skillar-dev-accounts-d1",
-            "database_id": "00000000-0000-4000-8000-000000000002",
+            "database_id": "929dc823-b362-4f94-94c9-4587d7d64394",
             "migrations_dir": "../site/migrations"
           }
         ],
@@ -95,10 +95,7 @@
           }
         ],
         "triggers": {
-          "crons": [
-            "* * * * *",
-            "*/15 * * * *"
-          ]
+          "crons": []
         }
       },
     "prod": {
@@ -124,13 +121,13 @@
         {
           "binding": "ACTIVITY",
           "database_name": "skillar-prod-activity-d1",
-          "database_id": "00000000-0000-4000-9000-000000000003",
+          "database_id": "af3c13c9-bb09-4858-bba6-7cd6e66ea66c",
           "migrations_dir": "activity-migrations"
         },
         {
           "binding": "ACCOUNTS",
           "database_name": "skillar-prod-accounts-d1",
-          "database_id": "00000000-0000-4000-9000-000000000002",
+          "database_id": "55bcc098-ce31-432d-8018-8b3e1904cc4a",
           "migrations_dir": "../site/migrations"
         }
       ],
