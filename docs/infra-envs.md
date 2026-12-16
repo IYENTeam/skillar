@@ -19,7 +19,7 @@
 
 ## Static validation
 
-Run `bun scripts/check-env-parity.mjs`. It compares the public Worker templates, not deployed settings or private configuration. Binding kinds, keys, DO classes and `vars` keys must match. Resource names and IDs, the dev origin, the rate limiter namespace (`2001` in dev, `1001` in the default template, `3001` in new prod), and cron schedules intentionally differ. The first dev deployment has no cron schedules and keeps feature activation off, so scheduled writes cannot race the binding audit. Pages uses separate `site/wrangler.<env>.jsonc.example` templates because each environment is a distinct Pages project. The named dev and new prod configs contain provisioned resource IDs, not credentials.
+Run `bun scripts/check-env-parity.mjs`. It compares the public Worker templates, not deployed settings or private configuration. Binding kinds, keys, DO classes and `vars` keys must match. Resource names and IDs, the dev origin, the rate limiter namespace (`2001` in dev, `1001` in the default template, `3001` in new prod), and cron schedules intentionally differ. The check requires explicit `crons: []` in dev and new prod for Activity and Auth so scheduled writes cannot race either binding audit. The first dev deployment also keeps feature activation off. Pages uses separate `site/wrangler.<env>.jsonc.example` templates because each environment is a distinct Pages project. The named dev and new prod configs contain provisioned resource IDs, not credentials.
 
 ## Live checks before writes
 

@@ -41,6 +41,14 @@ const d1Ids = new Map();
 for (const { suffix, name, config } of configs) {
   const dev = config.env?.dev;
   const fail = message => errors.push(`${suffix}: ${message}`);
+  if (suffix === 'activity' || suffix === 'mcp-auth') {
+    for (const env of ['dev', 'prod']) {
+      const crons = config.env?.[env]?.triggers?.crons;
+      if (!Array.isArray(crons) || crons.length !== 0) {
+        fail(`env.${env} must explicitly set triggers.crons to [] for the initial binding audit`);
+      }
+    }
+  }
   if (!dev) {
     fail('missing env.dev');
     continue;
