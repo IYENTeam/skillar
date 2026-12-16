@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "skillar-dev-web-pages",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-09-03",
+  "vars": {
+    "PUBLIC_ORIGIN": "https://dev.skillar.sh",
+    "ACTIVITY_ENABLED": "false",
+    "ACTIVITY_INGEST_ENABLED": "false",
+    "PRIVATE_SKILLS_ENABLED": "false",
+    "MCP_ENABLED": "false"
+  },
+  "services": [
+    {
+      "binding": "ACTIVITY_SERVICE",
+      "service": "skillar-dev-activity-worker"
+    },
+    {
+      "binding": "MCP_AUTH",
+      "service": "skillar-dev-auth-worker"
+    },
+    {
+      "binding": "MCP_RESOURCE",
+      "service": "skillar-dev-mcp-worker"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "ACCOUNTS",
+      "database_name": "skillar-dev-accounts-d1",
+      "database_id": "929dc823-b362-4f94-94c9-4587d7d64394",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

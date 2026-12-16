@@ -39,5 +39,120 @@
   "r2_buckets": [
     { "binding": "PUBLIC_SKILLS_BUCKET", "bucket_name": "example-skills-bucket" },
     { "binding": "ACTIVITY_RAW", "bucket_name": "example-activity-raw" }
-  ]
+  ],
+  // Isolated targets. Feature activation is a separate, reviewed change.
+    "env": {
+      "dev": {
+        "name": "skillar-dev-activity-worker",
+        "workers_dev": false,
+        "preview_urls": false,
+        "routes": [],
+        "vars": {
+          "ACTIVITY_INGEST_ENABLED": "false",
+          "PRIVATE_SKILLS_ENABLED": "false"
+        },
+        "r2_buckets": [
+          {
+            "binding": "PUBLIC_SKILLS_BUCKET",
+            "bucket_name": "skillar-dev-skills-r2"
+          },
+          {
+            "binding": "ACTIVITY_RAW",
+            "bucket_name": "skillar-dev-activity-raw-r2"
+          }
+        ],
+        "d1_databases": [
+          {
+            "binding": "ACTIVITY",
+            "database_name": "skillar-dev-activity-d1",
+            "database_id": "07d950a2-be8e-438e-bf2d-4d2ab2852c7c",
+            "migrations_dir": "activity-migrations"
+          },
+          {
+            "binding": "ACCOUNTS",
+            "database_name": "skillar-dev-accounts-d1",
+            "database_id": "929dc823-b362-4f94-94c9-4587d7d64394",
+            "migrations_dir": "../site/migrations"
+          }
+        ],
+        "durable_objects": {
+          "bindings": [
+            {
+              "name": "ACCOUNT_HUB",
+              "class_name": "AccountHub"
+            },
+            {
+              "name": "PRIVATE_SKILL_CATALOG",
+              "class_name": "PrivateSkillCatalog"
+            }
+          ]
+        },
+        "workflows": [
+          {
+            "binding": "REPORT_FLOW",
+            "name": "skillar-dev-report-flow-wf",
+            "class_name": "ReportFlow"
+          }
+        ],
+        "triggers": {
+          "crons": []
+        }
+      },
+    "prod": {
+      "name": "skillar-prod-activity-worker",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "ACTIVITY_INGEST_ENABLED": "false",
+        "PRIVATE_SKILLS_ENABLED": "false"
+      },
+      "r2_buckets": [
+        {
+          "binding": "PUBLIC_SKILLS_BUCKET",
+          "bucket_name": "skillar-prod-skills-r2"
+        },
+        {
+          "binding": "ACTIVITY_RAW",
+          "bucket_name": "skillar-prod-activity-raw-r2"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "ACTIVITY",
+          "database_name": "skillar-prod-activity-d1",
+          "database_id": "af3c13c9-bb09-4858-bba6-7cd6e66ea66c",
+          "migrations_dir": "activity-migrations"
+        },
+        {
+          "binding": "ACCOUNTS",
+          "database_name": "skillar-prod-accounts-d1",
+          "database_id": "55bcc098-ce31-432d-8018-8b3e1904cc4a",
+          "migrations_dir": "../site/migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "ACCOUNT_HUB",
+            "class_name": "AccountHub"
+          },
+          {
+            "name": "PRIVATE_SKILL_CATALOG",
+            "class_name": "PrivateSkillCatalog"
+          }
+        ]
+      },
+      "workflows": [
+        {
+          "binding": "REPORT_FLOW",
+          "name": "skillar-prod-report-flow-wf",
+          "class_name": "ReportFlow"
+        }
+      ],
+      "triggers": {
+        "crons": []
+      }
+    }
+  }
 }

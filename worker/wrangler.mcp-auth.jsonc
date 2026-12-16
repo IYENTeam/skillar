@@ -21,5 +21,82 @@
     "database_name": "example-accounts",
     "database_id": "00000000-0000-0000-0000-000000000000",
     "migrations_dir": "../site/migrations"
-  }]
+  }],
+  // Isolated targets. Feature activation is a separate, reviewed change.
+    "env": {
+      "dev": {
+        "name": "skillar-dev-auth-worker",
+        "workers_dev": false,
+        "preview_urls": false,
+        "routes": [],
+        "vars": {
+          "PUBLIC_ORIGIN": "https://dev.skillar.sh",
+          "MCP_ENABLED": "false"
+        },
+        "kv_namespaces": [
+          {
+            "binding": "OAUTH_KV",
+            "id": "32d58b225c7b47e4b9ff5dd4fac772e5"
+          }
+        ],
+        "d1_databases": [
+          {
+            "binding": "ACCOUNTS",
+            "database_name": "skillar-dev-accounts-d1",
+            "database_id": "929dc823-b362-4f94-94c9-4587d7d64394",
+            "migrations_dir": "../site/migrations"
+          }
+        ],
+        "ratelimits": [
+          {
+            "name": "OAUTH_RATE_LIMITER",
+            "namespace_id": "2001",
+            "simple": {
+              "limit": 120,
+              "period": 60
+            }
+          }
+        ],
+        "triggers": {
+          "crons": []
+        }
+      },
+    "prod": {
+      "name": "skillar-prod-auth-worker",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
+        "MCP_ENABLED": "false"
+      },
+      "kv_namespaces": [
+        {
+          "binding": "OAUTH_KV",
+          "id": "02a6a8b9a32247b191702c59a1992464"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "ACCOUNTS",
+          "database_name": "skillar-prod-accounts-d1",
+          "database_id": "55bcc098-ce31-432d-8018-8b3e1904cc4a",
+          "migrations_dir": "../site/migrations"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "OAUTH_RATE_LIMITER",
+          "namespace_id": "3001",
+          "simple": {
+            "limit": 120,
+            "period": 60
+          }
+        }
+      ],
+      "triggers": {
+        "crons": []
+      }
+    }
+  }
 }

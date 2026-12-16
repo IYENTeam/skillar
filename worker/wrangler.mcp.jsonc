@@ -12,5 +12,60 @@
   "services": [
     { "binding": "MCP_AUTH", "service": "skillar-mcp-auth" },
     { "binding": "ACTIVITY_SERVICE", "service": "skillar-activity-foundation" }
-  ]
+  ],
+  // Static validation only. Provisioned IDs and enabled flags are supplied separately.
+    "env": {
+      "dev": {
+        "name": "skillar-dev-mcp-worker",
+        "workers_dev": false,
+        "preview_urls": false,
+        "routes": [],
+        "vars": {
+          "PUBLIC_ORIGIN": "https://dev.skillar.sh",
+          "MCP_ENABLED": "false"
+        },
+        "services": [
+          {
+            "binding": "MCP_AUTH",
+            "service": "skillar-dev-auth-worker"
+          },
+          {
+            "binding": "ACTIVITY_SERVICE",
+            "service": "skillar-dev-activity-worker"
+          }
+        ],
+        "r2_buckets": [
+          {
+            "binding": "PUBLIC_SKILLS_BUCKET",
+            "bucket_name": "skillar-dev-skills-r2"
+          }
+        ]
+      },
+    "prod": {
+      "name": "skillar-prod-mcp-worker",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
+        "MCP_ENABLED": "false"
+      },
+      "services": [
+        {
+          "binding": "MCP_AUTH",
+          "service": "skillar-prod-auth-worker"
+        },
+        {
+          "binding": "ACTIVITY_SERVICE",
+          "service": "skillar-prod-activity-worker"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "PUBLIC_SKILLS_BUCKET",
+          "bucket_name": "skillar-prod-skills-r2"
+        }
+      ]
+    }
+  }
 }

@@ -3,95 +3,129 @@ name: Runtime validation
 on:
   push:
     branches: [main, dev, feat/dev-tools-mvp]
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'docs/infra-envs.md', '.github/workflows/**', '.github/actions/**']
   pull_request:
-    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', '.github/workflows/**']
+    paths: ['server/**', 'worker/**', 'local/**', 'shared/**', 'site/**', 'clients/**', 'plugins/**', '.agents/plugins/**', 'scripts/**', 'docs/infra-envs.md', '.github/workflows/**', '.github/actions/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: runtime-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # One job per runtime package. Each package's package.json owns a `ci`
-  # script with its full CI sequence (install, cross-package prerequisites,
-  # build, tests and packaging dry-runs), so the job is just checkout + setup
-  # + that script, and `bun scripts/verify.mjs` runs the same scripts in
-  # dependency order from a checkout.
-  shared:
+  quick:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - run: bun run ci
-        working-directory: shared
-
-  hosted-clients:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - run: bun install --frozen-lockfile && node --test test/*.test.mjs
-        working-directory: clients/hosted
-
-  cloudflare-agents-example:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           node: "true"
-          cache-dependency-path: clients/cloudflare-agents/package-lock.json
-      - run: npm ci && npm run check
+          cache-dependency-path: |
+            worker/package-lock.json
+            site/package-lock.json
+            clients/cloudflare-agents/package-lock.json
+          shared: "true"
+      - run: bun scripts/check-env-parity.mjs
+      - run: bun run typecheck
+        working-directory: shared
+      - run: bun install --frozen-lockfile && bun run typecheck
+        working-directory: server
+      - run: npm ci
+        working-directory: site
+      - run: npm ci && npm run typecheck
+        working-directory: worker
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run typecheck
+        working-directory: local
+      - run: npm ci && npx --no-install tsc --noEmit
+        working-directory: clients/cloudflare-agents
+
+  unit:
+    needs: quick
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+          cache-dependency-path: |
+            worker/package-lock.json
+            site/package-lock.json
+            clients/cloudflare-agents/package-lock.json
+          shared: "true"
+      - run: bun run test
+        working-directory: shared
+      - run: bun install --frozen-lockfile && bun run build && bun run test
+        working-directory: server
+      - run: bun install --frozen-lockfile && node --test test/*.test.mjs
+        working-directory: clients/hosted
+      - run: npm ci && node --test
+        working-directory: clients/cloudflare-agents
+      - run: npm ci
+        working-directory: worker
+      - run: npm ci
+        working-directory: site
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run build && bun run test
+        working-directory: local
+
+  integration:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+          cache-dependency-path: |
+            worker/package-lock.json
+            site/package-lock.json
+            clients/cloudflare-agents/package-lock.json
+          shared: "true"
+      - run: bun install --frozen-lockfile && bun run build && bun bench/search.mjs --check && bun run build:codex-plugin
+        working-directory: server
+      - run: npm ci
+        working-directory: site
+      - run: npm run ci
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+      - name: Dry-run all dev Workers
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          for target in mcp-auth activity mcp; do
+            npx --no-install wrangler deploy --config "wrangler.$target.jsonc" --env dev --dry-run
+          done
+      - run: npm ci && npx --no-install wrangler deploy --dry-run
         working-directory: clients/cloudflare-agents
         env:
           WRANGLER_SEND_METRICS: "false"
-
-  server:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - run: bun run ci
-        working-directory: server
-
-  worker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-        with:
-          node: "true"
-          cache-dependency-path: worker/package-lock.json
-      - run: npm run ci
-        working-directory: worker
-
-  local:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-      - run: bun run ci
+      - run: bun install --frozen-lockfile
+        working-directory: local
+      - run: bun scripts/build-theme.mjs
+      - run: bun run build && bun bench/search.mjs --check
         working-directory: local
 
-  site:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-        with:
-          node: "true"
-          cache-dependency-path: site/package-lock.json
-      - run: npm run ci
-        working-directory: site
-
   sidecars:
+    needs: integration
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -107,6 +141,8 @@ jobs:
             target: linux-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
         with:
           shared: "true"

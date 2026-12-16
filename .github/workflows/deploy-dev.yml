@@ -1,0 +1,119 @@
+name: Dev deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: refs/heads/main or the exact refs/tags/v* approved for dev
+        required: true
+        default: refs/heads/main
+        type: string
+      source_sha:
+        description: Full, reviewed commit SHA at source_ref
+        required: true
+        type: string
+      validation_run:
+        description: Successful Runtime validation dispatch run ID for this exact ref and SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+
+concurrency:
+  group: skillar-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - id: verify
+        name: Resolve the approved source and verify its CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          VALIDATION_RUN: ${{ inputs.validation_run }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_REF" =~ ^(refs/heads/main|refs/tags/v[a-zA-Z0-9._-]+)$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$VALIDATION_RUN" =~ ^[1-9][0-9]*$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          # The commits API peels annotated tags; use the full ref to avoid name ambiguity.
+          resolved=$(gh api "$repo/commits/$SOURCE_REF" --jq .sha)
+          [[ "$resolved" == "$SOURCE_SHA" ]]
+          workflow=$(gh api "$repo/actions/workflows/runtime.yml" --jq .id)
+          gh api "$repo/actions/runs/$VALIDATION_RUN" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" \
+            --arg branch "${SOURCE_REF#refs/*/}" --argjson workflow "$workflow" '
+              .head_repository.full_name == $repo and .workflow_id == $workflow and
+              .head_sha == $sha and .head_branch == $branch and .event == "workflow_dispatch" and
+              .status == "completed" and .conclusion == "success"
+            ' >/dev/null
+          gh api --paginate "$repo/actions/runs/$VALIDATION_RUN/jobs?per_page=100" | jq -es '
+            [.[].jobs[] | select(.conclusion == "success") | .name] as $passed |
+            (["quick", "unit", "integration"] - $passed) == []
+          ' >/dev/null
+          echo "sha=$resolved" >> "$GITHUB_OUTPUT"
+          printf 'Review source: `%s` at `%s`\n\n[Exact-SHA CI](%s/%s/actions/runs/%s)\n' \
+            "$SOURCE_REF" "$resolved" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VALIDATION_RUN" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy reviewed ${{ needs.verify.outputs.sha }} to dev
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: skillar-dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Verify checkout
+        env:
+          SOURCE_SHA: ${{ needs.verify.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: ./.github/actions/setup
+        with:
+          node: 'true'
+          cache-dependency-path: |
+            worker/package-lock.json
+            site/package-lock.json
+      - run: bun scripts/check-env-parity.mjs
+      - run: npm run ci
+        working-directory: site
+      - run: npm ci
+        working-directory: worker
+      - name: Deploy isolated Workers and Pages
+        env:
+          SOURCE_SHA: ${{ needs.verify.outputs.sha }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing dev deployment token}"
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]
+          (
+            cd worker
+            for target in activity mcp-auth mcp; do
+              npx --no-install wrangler deploy --config "wrangler.$target.jsonc" --env dev --message "$SOURCE_SHA"
+            done
+          )
+          (
+            cd site
+            cp wrangler.dev.jsonc.example wrangler.jsonc
+            npx --no-install wrangler pages deploy dist --project-name skillar-dev-web-pages --branch main --commit-hash "$SOURCE_SHA" --commit-dirty=false
+          )
+          printf 'Deployed source: `%s`. Verify live bindings before any seeding or write smoke.\n' "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
