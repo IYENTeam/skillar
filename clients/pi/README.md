@@ -1,5 +1,7 @@
 # Skillar for pi
 
+For hosted MCP or the local daemon, send `current_task` and `next_action` to `search_skills`. See the [search migration guide](../../docs/search-context-migration.md) for setup and verification.
+
 Use the [hosted runtime guide](../hosted/README.md) to register the Skillar MCP
 bridge with pi 1.7.x's built-in MCP and authenticate. The Bun installer writes
 the selected profile's configuration without installing pi packages. It

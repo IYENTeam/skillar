@@ -4,6 +4,8 @@ import { paginate } from "./pagination.js";
 import { getSkill, listResources, listSkills, readResource, SKILLS_EXTENSION_ID } from "./skills-extension.js";
 import { createSearchTool, packageVersion, SEARCH_TOOL, SERVER_INSTRUCTIONS, type ToolDeps } from "./tools.js";
 
+import { callPackTool, PACK_RECOVERY, PACK_TOOLS } from "./private-packs.js";
+
 const listParams = z.object({ cursor: z.string().optional() }).passthrough();
 const uriParams = z.object({ uri: z.string().min(1) }).passthrough();
 const toolParams = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()).optional() }).passthrough();
@@ -25,14 +27,15 @@ export function createDispatcher(deps: ToolDeps) {
         break;
       case "tools/list": {
         const { cursor } = listParams.parse(params);
-        const { page, ...next } = paginate("tools/list", [SEARCH_TOOL], { cursor, key: (tool) => tool.name });
+        const { page, ...next } = paginate("tools/list", [SEARCH_TOOL, ...(deps.packs ? PACK_TOOLS : [])], { cursor, key: (tool) => tool.name });
         result = { tools: page, ...next, ...CACHE };
         break;
       }
       case "tools/call": {
         const { name, arguments: args } = toolParams.parse(params);
-        if (name !== SEARCH_TOOL.name) throw new RpcError(-32602, `Unknown tool: ${name}`);
-        result = await search(args, ctx);
+        if (name === SEARCH_TOOL.name) result = await search(args, ctx);
+        else if (deps.packs && PACK_TOOLS.some(tool => tool.name === name)) result = await callPackTool(deps.packs, name, args, signal);
+        else throw new RpcError(-32602, `Unknown tool: ${name}`);
         break;
       }
       case "skills/list":
@@ -44,9 +47,17 @@ export function createDispatcher(deps: ToolDeps) {
       case "resources/list":
         result = listResources(deps.catalog, listParams.parse(params).cursor);
         break;
-      case "resources/read":
-        result = await readResource(deps, uriParams.parse(params).uri, ctx);
+      case "resources/read": {
+        const { uri } = uriParams.parse(params);
+        if (deps.packs && uri.startsWith("skill://private/")) {
+          try { result = await deps.packs.read(uri, signal); }
+          catch (error) {
+            if (signal?.aborted) throw error;
+            throw new RpcError(-32602, PACK_RECOVERY);
+          }
+        } else result = await readResource(deps, uri, ctx);
         break;
+      }
       default:
         throw new RpcError(-32601, `Unknown method: ${request.method}`);
     }

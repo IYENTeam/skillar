@@ -28,7 +28,9 @@ export async function fixtureSearchResponse(request) {
   else if (q === "plan a product release") selected = ids(c => c.name === "release-plan");
   else if (q.startsWith("inspect sql query plans")) selected = ids(c => c.name === "database-query");
   else selected = ids();
-  return Response.json({ choices: [{ message: { content: JSON.stringify(selected) } }] });
+  const explained = messages[0].content.includes('"reason": string');
+  const result = explained ? selected.map(id => ({ id, reason: "Relevant to the requested next action." })) : selected;
+  return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
 }
 
 export async function startTestSearchProvider() {

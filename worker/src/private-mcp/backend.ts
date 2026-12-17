@@ -40,6 +40,8 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
       method: input === undefined ? "GET" : "POST",
       headers: {
         "content-type": "application/json",
+        ...(path === searchPath && env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
+          { "x-skillar-pack-preview": "1" } : {}),
         "x-skillar-principal": JSON.stringify(context.principal),
       },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }), signal,

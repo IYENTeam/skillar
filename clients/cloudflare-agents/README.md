@@ -15,10 +15,18 @@ Choose a unique Worker name in `wrangler.jsonc`, then run:
 npm ci
 npm run check
 npx wrangler login
-npm run deploy
+npm run deploy -- --env=""
 ```
 
-Use the HTTPS URL Wrangler reports. For a local UI smoke test, use
+For IYEN-77 dev verification, deploy the separate example environment with
+`npm run deploy -- --env dev`. Open the HTTPS URL Wrangler reports for that
+Worker, not the default example URL. The dev example connects to
+`https://dev.skillar.sh/mcp` and accepts OAuth authorization only from
+`https://dev.skillar.sh`. The default example still connects to production.
+Start with fresh browser profiles and verify the OAuth redirect origin before
+signing in.
+
+For a local UI smoke test, use
 `npm run dev -- --local-protocol https` instead. The example is for short-lived
 verification: it does not provide a production application login, rate limits,
 or session cleanup. Do not keep a shared verification deployment online longer
@@ -41,6 +49,17 @@ changing its bindings, and open the URL again in the same browser profile.
 Search for the same skill without refreshing or reauthorizing. For each path,
 record the deployed version, time to the search form, and search result.
 
+## Retry an unavailable pack
+
+If the pack load or a required member read fails, the example returns no
+members. After checking access, connection, pinned versions and member
+conditions, choose **Retry same pack** on the error page. This loads the same
+URI and digest once without searching again. A JSON client can likewise POST
+its `retry_id` as the URL-encoded `id` field to `/retry-pack` in the same browser
+session. Each retry ID can be used only once; if the retry fails, the response
+offers a new retry for the same pack. Starting a new search discards the
+previous retry, so don't use the search form to retry a pack.
+
 ## Verify two accounts on the same deployment
 
 1. Prepare two Skillar test accounts, A and B, with search providers configured.
@@ -54,7 +73,7 @@ record the deployed version, time to the search form, and search result.
    private skill to a connection.
 3. In each profile, search for its own test skill and copy its exact resource
    URI from the result. Read the URI in that profile and verify its body marker.
-4. In each profile, search with the other profile's successful query. A search
+4. In each profile, search with the other profile's successful task and next action. A search
    error is not a pass: the search must complete without the other skill in the
    results (`isError` must not be `true`). Then submit the other profile's exact
    URI from step 3 to **Read skill**. Expect HTTP `404` with only

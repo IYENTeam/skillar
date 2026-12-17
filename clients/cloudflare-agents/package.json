@@ -2,7 +2,7 @@
   "name": "skillar-cloudflare-agents-example",
   "version": "1.0.0",
   "scripts": {
-    "check": "node --test && tsc --noEmit && wrangler deploy --dry-run",
+    "check": "node --test && tsc --noEmit && wrangler deploy --env=\"\" --dry-run && wrangler deploy --env dev --dry-run",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },

@@ -5,10 +5,12 @@ import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-reco
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
 import { localSearchProvider } from "../search/provider.js";
+import type { PrivatePackAccess } from "./private-packs.js";
+import { packSearchEntries } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
-  "skillar searches skills on this machine. Before substantive work, call search_skills with a short intent sentence. " +
+  "skillar searches skills on this machine. Before substantive work, call search_skills with current_task and next_action. " +
   "Choose relevant candidates, then read the returned SKILL.md URI through the host's resources/read on this server. " +
   "Read supporting files only as needed, resolving relative references against the skill root (the directory containing SKILL.md). " +
   "Pass the search trace_id as request _meta app.skillar/traceId to correlate reads when supported. " +
@@ -19,18 +21,24 @@ export type ToolDeps = {
   search: SearchIndex;
   store: Pick<Store, "putLoad">;
   ingest: IngestDeps;
+  packs?: PrivatePackAccess;
 };
 
 export const searchSchema = z.object({
   query: z.string().max(2048).optional(),
+  current_task: z.string().trim().min(1).max(1024).optional().describe("What you are doing and why, including relevant code and environment. Do not include secrets or conversation history."),
+  next_action: z.string().trim().min(1).max(1024).optional().describe("The concrete action you will take next. Do not include secrets or conversation history."),
   mode: z.enum(["discovery", "automatic", "explicit"]).default("discovery"),
   limit: z.number().int().min(1).max(50).default(5),
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).strict();
+}).strict().refine(({ query, current_task, next_action }) =>
+  (current_task === undefined && next_action === undefined) ||
+  (query === undefined && current_task !== undefined && next_action !== undefined),
+  "Send either query or both current_task and next_action.");
 
 export const SEARCH_TOOL = {
   name: "search_skills",
-  description: `Find local skills for the current task without reading their bodies. The configured provider selects candidates from query and skill metadata. Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
+  description: `Find local skills for the current task without reading their bodies. The configured provider selects candidates from task context and skill metadata. Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
   inputSchema: z.toJSONSchema(searchSchema, { target: "draft-2020-12", io: "input" }),
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
@@ -55,16 +63,39 @@ export function createSearchTool(deps: ToolDeps) {
         return { content: [{ type: "text", text: JSON.stringify({ error: failure }) }], isError: true };
       }
       if (!parsed.success) throw parsed.error;
-      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: parsed.data, requireQuery: true,
-        candidates: () => deps.catalog.list(), signal: ctx.signal });
-      const page = all.candidates;
-      const event = searchEvent(ctx, { ...all, candidates: page }, { total: all.total }, now);
+      const { current_task, next_action, ...legacyInput } = parsed.data;
+      const contextual = current_task !== undefined;
+      const input = contextual ? { ...legacyInput, query: `Current task: ${current_task}\nNext action: ${next_action}` } : legacyInput;
+      const packAccess = contextual && legacyInput.mode !== "automatic" ? deps.packs : undefined;
+      const connection = packAccess?.connection();
+      const queryPacks = () => packAccess!.search({ query: next_action!, mode: "discovery", offset: 0, limit: 8 }, ctx.signal);
+      let offeredPacks: ReturnType<typeof packSearchEntries> = [];
+      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, requireQuery: true,
+        candidates: async () => {
+          if (connection) offeredPacks = packSearchEntries(await queryPacks());
+          return [...deps.catalog.list(), ...offeredPacks];
+        }, signal: ctx.signal });
+      if (offeredPacks.length && (JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()) ||
+          JSON.stringify(offeredPacks) !== JSON.stringify(packSearchEntries(await queryPacks())) ||
+          JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()))) {
+        throw new Error("Pack authorization or publication changed; retry the search.");
+      }
+      const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
+      const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest);
-      attempt.finish("succeeded", { total: all.total, firstCandidateUri: all.candidates[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
+      attempt.finish("succeeded", { total: all.total, firstCandidateUri: page[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
+      const best = all.candidates[0];
+      if ((deps.packs || process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1") && contextual && best?.reason?.trim()) {
+        const { uri, digest, invocation, reason } = best;
+        const recommendation = uri.startsWith("pack://private/") ? { kind: "pack", packs: [{ uri, digest }], reason }
+          : { kind: "skill", uri, digest, invocation, reason };
+        const body = { trace_id: all.traceId, recommendation };
+        return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+      }
       const body = {
         trace_id: all.traceId,
-        candidates: page.map(({ uri, name, description, score, rank, invocation, digest }) => ({ uri, name, description, score, rank, invocation, digest })),
+        candidates: page.map(({ uri, name, description, score, rank, invocation, digest, reason }) => ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
         ...(all.abstained ? { abstained: all.abstained } : {}),
         total: all.total,
         note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",

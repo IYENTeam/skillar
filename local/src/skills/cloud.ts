@@ -10,12 +10,12 @@ import { PRIVATE_SKILL_MAX_REQUEST_BYTES, privateSkillIdentitySchema } from "./p
 const DEFAULT_CLOUD_ORIGIN = "https://skillar.sh";
 
 /** A private request never depends on activity capture or releases its bearer token. */
-export async function privateSkillCloud(home: string, write: boolean, fetcher: typeof fetch = fetch) {
+export async function privateSkillCloud(home: string, write: boolean, fetcher: typeof fetch = fetch, signal?: AbortSignal) {
   const connection = readConnection(home);
   if (connection === null) throw new CloudSyncError("not_connected");
   if (connection.expiresAt <= Math.floor(Date.now() / 1000)) throw new CloudSyncError("credentials_expired");
   const http = new CloudHttp(connection.origin, connection.token, fetcher);
-  const current = privateSkillIdentitySchema.parse(await http.request("/v1/skills/identity"));
+  const current = privateSkillIdentitySchema.parse(await http.request("/v1/skills/identity", { ...(signal === undefined ? {} : { signal }) }));
   if (current.accountId !== connection.accountId || current.deviceId !== connection.deviceId ||
       current.generation !== connection.generation) throw new CloudSyncError("device_identity_mismatch");
   if (!current.scopes.includes("skills:read") || (write && !current.scopes.includes("skills:write"))) {
@@ -26,8 +26,12 @@ export async function privateSkillCloud(home: string, write: boolean, fetcher: t
       accountId: connection.accountId, generation: connection.generation, deviceId: connection.deviceId,
       origin: connection.origin, instanceId: connection.instanceId,
     },
+    packRequest: (action: "search" | "load", body: object) => http.request(`/v1/packs/${action}`, {
+      body: JSON.stringify(body), maxResponseBytes: 3 * 1024 * 1024, ...(signal === undefined ? {} : { signal }),
+    }),
     request: (suffix: "" | `/${string}`, body?: object) => http.request(`/v1/skills${suffix}`, {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal === undefined ? {} : { signal }),
       maxRequestBytes: PRIVATE_SKILL_MAX_REQUEST_BYTES, maxResponseBytes: PRIVATE_SKILL_MAX_REQUEST_BYTES,
     }),
   };

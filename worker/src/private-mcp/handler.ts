@@ -107,17 +107,21 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
     description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history, or use a short query. " +
-      "The account's configured provider receives the input and candidate metadata. Returns ranked candidates, reasons and a trace_id; read chosen URIs with resources/read.",
+      "The account's configured provider receives the input and candidate metadata. " +
+      (env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
+        "For contextual input, use the single recommendation as returned: read the skill once or call load_pack once with the pinned packs. Do not re-search or apply part of a pack." :
+        "Returns ranked candidates, reasons and a trace_id; read chosen URIs with resources/read."),
     inputSchema: mcpSearchSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
-    const result = await backend.search(input, ctx.mcpReq.signal).catch((error: unknown) => {
+    const response = await backend.search(input, ctx.mcpReq.signal).catch((error: unknown) => {
       if (error instanceof SearchToolError) return error;
       throw error;
     });
-    if (result instanceof SearchToolError) {
-      return { isError: true, content: [{ type: "text", text: result.message }] };
+    if (response instanceof SearchToolError) {
+      return { isError: true, content: [{ type: "text", text: response.message }] };
     }
+    const { packRecommendation, ...result } = response;
     const candidates = result.candidates.map(candidate => ({
       ...candidate, uri: candidate.uri.startsWith(publicSkillPrefix) ? candidate.uri : mcpUri(candidate.uri),
       matched: [...candidate.matched],
@@ -125,6 +129,15 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     await backend.observe({ kind: "search", observation: { ...result,
       candidates: candidates.map(({ reason: _reason, ...candidate }) => candidate) },
       identity: identityFor(ctx.mcpReq._meta) }, ctx.mcpReq.signal);
+    const best = candidates[0];
+    const preview = env.MCP_SINGLE_RECOMMENDATION_PREVIEW === "1" || env.MCP_PACK_RECOMMENDATION_PREVIEW === "1";
+    const recommendation = packRecommendation ?? (best?.reason?.trim() ? {
+      kind: "skill", uri: best.uri, digest: best.digest, invocation: best.invocation, reason: best.reason,
+    } : undefined);
+    if (preview && input.current_task !== undefined && recommendation !== undefined) {
+      const body = { trace_id: result.traceId, recommendation };
+      return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+    }
     const body = {
       trace_id: result.traceId,
       candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
