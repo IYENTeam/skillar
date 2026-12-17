@@ -7,8 +7,8 @@
     "PUBLIC_ORIGIN": "https://dev.skillar.sh",
     "ACTIVITY_ENABLED": "false",
     "ACTIVITY_INGEST_ENABLED": "false",
-    "PRIVATE_SKILLS_ENABLED": "false",
-    "MCP_ENABLED": "false"
+    "PRIVATE_SKILLS_ENABLED": "true",
+    "MCP_ENABLED": "true"
   },
   "services": [
     {

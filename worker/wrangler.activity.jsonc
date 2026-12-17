@@ -49,7 +49,7 @@
         "routes": [],
         "vars": {
           "ACTIVITY_INGEST_ENABLED": "false",
-          "PRIVATE_SKILLS_ENABLED": "false"
+          "PRIVATE_SKILLS_ENABLED": "true"
         },
         "r2_buckets": [
           {
