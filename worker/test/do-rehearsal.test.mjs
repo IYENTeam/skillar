@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
+
+import { runRehearsal } from "../scripts/do-rehearsal/run.mjs";
 
 const configs = { ACCOUNT_HUB: "AccountHub", PRIVATE_SKILL_CATALOG: "PrivateSkillCatalog" };
 const a = "iyen78-fixture-a", b = "iyen78-fixture-b";
@@ -51,6 +56,39 @@ test("both fixture accounts in both SQLite DO classes round-trip; exactly one la
     ["rehearsal-after-dump", true]);
   for (const row of before) await command(mf, row.kind, row.account, "restore", row);
   for (const row of before) assert.deepEqual(await command(mf, row.kind, row.account, "dump"), row);
+});
+
+test("runner restores both classes for both accounts and reports only the marker lost", async t => {
+  const mf = await runtime(t);
+  const dir = await mkdtemp(join(tmpdir(), "do-rehearsal-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "backup.json");
+  const writes = [];
+  // Both bridge ports use the same local storage; this does not simulate a namespace transfer.
+  const bridgeFetch = (url, { method, body }) => {
+    const { pathname, port } = new URL(url);
+    if (!pathname.endsWith("/dump")) writes.push([port, pathname]);
+    return mf.dispatchFetch(`https://do-rehearsal.internal${pathname}`, { method, body });
+  };
+  const before = await runRehearsal("before", file, bridgeFetch);
+  assert.equal(before.markerWrites, 1);
+  assert.deepEqual(writes.filter(([, path]) => path.endsWith("/marker")), [["8788", `/${a}/${catalog}/marker`]]);
+  const after = await runRehearsal("after", file, bridgeFetch);
+  assert.deepEqual(writes.filter(([port]) => port === "8789"), [
+    ["8789", `/${a}/${hub}/restore`], ["8789", `/${b}/${hub}/restore`],
+    ["8789", `/${a}/${catalog}/restore`], ["8789", `/${b}/${catalog}/restore`],
+  ]);
+  assert.equal(after.beforeTransfer, after.afterTransfer);
+  assert.equal(after.recovered, before.baseline);
+  assert.equal(after.lostFixtureWrites, 1);
+  assert.deepEqual(after.restores.map(({ kind, account, verified, lostFixtureKeys }) =>
+    [kind, account, verified, lostFixtureKeys]), [
+    [hub, a, true, []], [hub, b, true, []], [catalog, a, true, ["rehearsal-after-dump"]], [catalog, b, true, []],
+  ]);
+  for (const row of after.restores) {
+    assert.equal(row.recovered, row.baseline);
+    assert(Number.isInteger(row.restoreAndVerifyMs) && row.restoreAndVerifyMs >= 0);
+  }
 });
 
 test("wrong target and malformed SQL restore cannot partially overwrite existing storage", async t => {
