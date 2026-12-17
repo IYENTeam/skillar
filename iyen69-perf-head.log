@@ -1,0 +1,11 @@
+159.0.8154.6
+{"scenario":"sessions","trial":0,"frames":67,"slow":0,"tap":69.9}
+{"scenario":"settings","trial":0,"frames":64,"slow":1,"tap":78.8}
+{"scenario":"sessions","trial":1,"frames":66,"slow":1,"tap":76.4}
+{"scenario":"settings","trial":1,"frames":65,"slow":2,"tap":65.3}
+{"scenario":"sessions","trial":2,"frames":66,"slow":1,"tap":124.7}
+{"scenario":"settings","trial":2,"frames":65,"slow":1,"tap":63.2}
+{"scenario":"sessions","trial":3,"frames":64,"slow":1,"tap":76.4}
+{"scenario":"settings","trial":3,"frames":64,"slow":1,"tap":64}
+{"scenario":"sessions","trial":4,"frames":66,"slow":1,"tap":68.1}
+{"scenario":"settings","trial":4,"frames":65,"slow":1,"tap":80.2}
