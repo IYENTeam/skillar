@@ -1,0 +1,40 @@
+{
+  "name": "skillar-dev-do-rehearsal-target",
+  "main": "./src/do-rehearsal/index.ts",
+  "compatibility_date": "2026-09-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "vars": {
+    "REHEARSAL": "iyen78-isolated-fixtures-v1"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ACCOUNT_HUB",
+        "class_name": "AccountHub"
+      },
+      {
+        "name": "PRIVATE_SKILL_CATALOG",
+        "class_name": "PrivateSkillCatalog"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "iyen78-v1",
+      "transferred_classes": [
+        {
+          "from": "AccountHub",
+          "from_script": "skillar-dev-do-rehearsal-source",
+          "to": "AccountHub"
+        },
+        {
+          "from": "PrivateSkillCatalog",
+          "from_script": "skillar-dev-do-rehearsal-source",
+          "to": "PrivateSkillCatalog"
+        }
+      ]
+    }
+  ]
+}

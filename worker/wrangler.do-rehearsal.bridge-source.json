@@ -1,0 +1,15 @@
+{
+  "name": "skillar-dev-do-rehearsal-local-source",
+  "main": "./scripts/do-rehearsal/bridge.mjs",
+  "compatibility_date": "2026-09-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "services": [
+    {
+      "binding": "TARGET",
+      "service": "skillar-dev-do-rehearsal-source",
+      "remote": true
+    }
+  ]
+}

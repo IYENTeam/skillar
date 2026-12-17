@@ -126,6 +126,14 @@ jobs:
         working-directory: worker
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Dry-run isolated dev DO rehearsal Workers
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          for phase in source target; do
+            npx --no-install wrangler deploy --dry-run --config "wrangler.do-rehearsal.$phase.json"
+          done
       - name: Apply and verify all activity migrations on an empty local D1
         working-directory: worker
         env:

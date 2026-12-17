@@ -37,6 +37,10 @@ The site Google callback is `/auth/google/callback`: dev uses `https://dev.skill
    The same gate verifies the pinned `ACTIVITY` binding and the active dev Activity Worker deployment. It checks the D1 ID in every version receiving traffic and the name and ID in D1 metadata. It verifies both databases before any SQL and checks `worker/activity-migrations` against the Activity migration ledger. Failed lookups, target mismatches, failed applies, and incomplete or unreadable ledgers block Worker and Pages deployment. A brand-new Activity Worker also needs a separate dev bootstrap: verify its dev D1 name and ID, initialize from the reviewed SHA, deploy the dev-only Worker with features and cron off, and verify the active version binding before using the normal deploy workflow. Do not use bootstrap for an existing deployment with a failed or mismatched binding check.
 5. Record the Workers' observed version IDs and SHA annotations and the Pages deployment ID and commit hash. The workflow does not set OAuth secrets or seed data. Passing the D1 gate is not the post-deployment isolation audit: stop before seeding, public-skill copying, or write smoke tests until the live checks above pass. Treat the MCP URL and account access procedure as unverified until the deployed topology and both accounts have been checked.
 
+## Dev DO rehearsal
+
+See [Dev Durable Object transfer and restore](dev-do-rehearsal.md). The rehearsal uses separate dev-only Workers and is not part of the standard deploy job.
+
 ## Site validation (local)
 
 From a clean checkout with the CI toolchain, run `(cd site && npm run ci)` and record the result in the PR. This installs dependencies, runs the site unit tests, checks all three TypeScript configs and builds `dist`. After preparing local-only Pages bindings, use `(cd site && npm run dev:pages)` for a Pages smoke test. Runtime CI still installs site dependencies needed by Worker and local packages; it does not run the standalone site test or build job.
