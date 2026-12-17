@@ -1,0 +1,9 @@
+Chromium 159.0.8154.6
+{"route":"/sessions/","width":390,"colorScheme":"light","after":[false,true,["rgb(250, 251, 246)","none"],["rgb(250, 251, 246)","none"]]}
+{"route":"/dashboard/","width":390,"colorScheme":"light","after":[false,true,["rgb(250, 251, 246)","none"],["rgb(250, 251, 246)","none"]]}
+{"route":"/sessions/","width":1440,"colorScheme":"light","after":[false,true,["rgb(250, 251, 246)","none"]]}
+{"route":"/dashboard/","width":1440,"colorScheme":"light","after":[false,true,["rgb(250, 251, 246)","none"]]}
+{"route":"/sessions/","width":390,"colorScheme":"dark","after":[false,true,["rgb(34, 39, 31)","none"],["rgb(34, 39, 31)","none"]]}
+{"route":"/dashboard/","width":390,"colorScheme":"dark","after":[false,true,["rgb(34, 39, 31)","none"],["rgb(34, 39, 31)","none"]]}
+{"route":"/sessions/","width":1440,"colorScheme":"dark","after":[false,true,["rgb(34, 39, 31)","none"]]}
+{"route":"/dashboard/","width":1440,"colorScheme":"dark","after":[false,true,["rgb(34, 39, 31)","none"]]}
