@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { prepareDevAccountsD1 } from './dev-accounts-d1.mjs';
+import { prepareDevAccountsD1, prepareDevD1 } from './dev-d1.mjs';
 
 const load = path => Bun.JSONC.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const migrations = new URL('../site/migrations/', import.meta.url);
@@ -137,4 +137,103 @@ test('unreadable ledger blocks deployment before apply', async () => {
   input.apply = () => { input.calls.push('apply'); };
   await expect(prepareDevAccountsD1(input)).rejects.toThrow(/no such column/);
   expect(input.calls).not.toContain('apply');
+});
+
+const activityId = '07d950a2-be8e-438e-bf2d-4d2ab2852c7c';
+const activityPath = 'workers/scripts/skillar-dev-activity-worker';
+const versionA = '00000000-0000-4000-8000-000000000002';
+const versionB = '00000000-0000-4000-8000-000000000003';
+const activityFiles = readdirSync(new URL('../worker/activity-migrations/', import.meta.url))
+  .filter(name => name.endsWith('.sql')).sort();
+
+function activityFixture({ fault } = {}) {
+  const calls = [];
+  let applied = [];
+  const activity = {
+    config: load('../worker/wrangler.activity.jsonc'),
+    required: activityFiles,
+    async get(path) {
+      calls.push(path);
+      if (path === `${activityPath}/deployments`) {
+        if (fault === 'deployment lookup') throw new Error('lookup failed');
+        if (fault === 'no active deployment') return { deployments: [] };
+        return { deployments: [{ id: deploymentId, versions: [
+          { version_id: versionA, percentage: 95 }, { version_id: versionB, percentage: 5 },
+        ] }] };
+      }
+      if (path.startsWith(`${activityPath}/versions/`)) {
+        const version = path.split('/').at(-1);
+        if (version === versionB && fault === 'version lookup') throw new Error('lookup failed');
+        return { id: version, resources: { bindings: fault === 'missing binding' ? [] : [
+          { name: 'ACTIVITY', type: 'd1', id: version === versionB && fault === 'split mismatch' ? prodId : activityId },
+        ] } };
+      }
+      if (path === `d1/database/${activityId}`) {
+        return { uuid: activityId, name: fault === 'wrong name' ? 'skillar-prod-activity-d1' : 'skillar-dev-activity-d1' };
+      }
+      throw new Error(`Unexpected API path: ${path}`);
+    },
+    query(sql) {
+      calls.push('activity SQL');
+      if (fault === 'requery failure' && applied.length) throw new Error('ledger unavailable');
+      if (sql.includes('sqlite_schema')) return applied.length ? [{ name: 'd1_migrations' }] : [];
+      return applied.map(name => ({ name }));
+    },
+    apply() {
+      calls.push('activity apply');
+      if (fault === 'apply failure') throw new Error('apply failed');
+      applied = fault === 'remaining migration' ? activityFiles.slice(0, -1) : activityFiles;
+    },
+    log() {},
+  };
+  if (fault === 'checkout mismatch') activity.config.env.dev.d1_databases.find(row => row.binding === 'ACTIVITY').database_id = prodId;
+  return { activity, calls };
+}
+
+const rejectsBeforeSql = [
+  ['checkout mismatch', /provisioned dev D1/],
+  ['deployment lookup', /lookup failed/],
+  ['no active deployment', /No verified active/],
+  ['version lookup', /lookup failed/],
+  ['missing binding', /does not bind ACTIVITY/],
+  ['split mismatch', /does not bind ACTIVITY/],
+  ['wrong name', /metadata does not match/],
+];
+
+test.each(rejectsBeforeSql)('activity %s blocks both SQL paths and deployment', async (fault, error) => {
+  using db = new Database(':memory:');
+  const accounts = fixture(db);
+  const { activity, calls } = activityFixture({ fault });
+  const deploy = () => calls.push('deploy');
+  await expect(prepareDevD1({ accounts, activity }).then(deploy)).rejects.toThrow(error);
+  expect(accounts.calls).not.toContain('query');
+  expect(calls).not.toContain('activity SQL');
+  expect(calls).not.toContain('activity apply');
+  expect(calls).not.toContain('deploy');
+});
+
+test.each([
+  ['apply failure', /apply failed/],
+  ['requery failure', /ledger unavailable/],
+  ['remaining migration', /still pending/],
+])('activity %s blocks deployment', async (fault, error) => {
+  using db = new Database(':memory:');
+  sqliteApply(db, required);
+  const accounts = fixture(db);
+  const { activity, calls } = activityFixture({ fault });
+  await expect(prepareDevD1({ accounts, activity }).then(() => calls.push('deploy'))).rejects.toThrow(error);
+  expect(calls).toContain('activity apply');
+  expect(calls).not.toContain('deploy');
+});
+
+test('activity applies a missing ledger, verifies it, then permits deployment without applying again when current', async () => {
+  using db = new Database(':memory:');
+  sqliteApply(db, required);
+  const accounts = fixture(db);
+  const { activity, calls } = activityFixture();
+  await prepareDevD1({ accounts, activity }).then(() => calls.push('deploy'));
+  expect(calls.slice(-5)).toEqual(['activity SQL', 'activity apply', 'activity SQL', 'activity SQL', 'deploy']);
+  calls.length = 0;
+  await prepareDevD1({ accounts, activity });
+  expect(calls).not.toContain('activity apply');
 });

@@ -102,8 +102,8 @@ jobs:
         working-directory: server
       - run: npm ci
         working-directory: site
-      - name: Test dev accounts D1 deployment gate
-        run: bun test scripts/dev-accounts-d1.test.mjs
+      - name: Test dev D1 deployment gate
+        run: bun test scripts/dev-d1.test.mjs
       - name: Apply and verify all account migrations on an empty local D1
         working-directory: site
         env:
@@ -126,6 +126,22 @@ jobs:
         working-directory: worker
         env:
           WRANGLER_SEND_METRICS: "false"
+      - name: Apply and verify all activity migrations on an empty local D1
+        working-directory: worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          wrangler() {
+            node node_modules/wrangler/bin/wrangler.js "$@" --config wrangler.activity.jsonc --env dev --local --persist-to "$work/state"
+          }
+          node node_modules/wrangler/bin/wrangler.js --version
+          wrangler d1 migrations apply ACTIVITY
+          wrangler d1 execute ACTIVITY --json --command 'SELECT name FROM d1_migrations ORDER BY name' > "$work/ledger.json"
+          jq -er '.[0] | select(.success == true) | .results[].name' "$work/ledger.json" > "$work/applied.txt"
+          printf '%s\n' activity-migrations/*.sql | cut -d/ -f2 > "$work/required.txt"
+          diff -u "$work/required.txt" "$work/applied.txt"
       - name: Dry-run all dev Workers
         working-directory: worker
         env:
