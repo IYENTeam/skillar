@@ -49,6 +49,7 @@
         "routes": [],
         "vars": {
           "PUBLIC_ORIGIN": "https://dev.skillar.sh",
+          "ALLOW_UNPUBLISHED_PUBLIC_CATALOG": "true",
           "ACTIVITY_INGEST_ENABLED": "false",
           "PRIVATE_SKILLS_ENABLED": "true"
         },

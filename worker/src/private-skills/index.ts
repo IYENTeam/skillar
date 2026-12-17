@@ -19,6 +19,7 @@ import { createPrivateSkillSearch } from "./search-index.ts";
 import { admitPrivateSkill } from "./rate-limit.ts";
 import { mcpCatalog, mcpSearchAssignments } from "./mcp.ts";
 import { publicSearchEntries, publicSkillPrefix } from "../private-mcp/public-catalog.ts";
+import { NoPublishedReleaseError } from "../release-reader.ts";
 import { mcpSearchSchema } from "../private-mcp/catalog-contracts.ts";
 import { mcpObservationPath, recordMcpObservation } from "../private-mcp/telemetry-api.ts";
 import { dispatchAccountControls } from "../activity/event-controls.ts";
@@ -116,6 +117,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
               if (request.signal.aborted) throw error;
+              if (this.env.ALLOW_UNPUBLISHED_PUBLIC_CATALOG === "true" && error instanceof NoPublishedReleaseError) return [];
               throw new PrivateSkillError(503, "public_catalog_unavailable");
             });
             await store.live();

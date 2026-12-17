@@ -15,6 +15,7 @@ export interface PrivateSkillsEnv {
 }
 export type CatalogEnv = PrivateSkillsEnv & {
   readonly PUBLIC_SKILLS_BUCKET?: R2Bucket;
+  readonly ALLOW_UNPUBLISHED_PUBLIC_CATALOG?: string;
   readonly PRIVATE_SKILL_CATALOG: DurableObjectNamespace;
 };
 export class PrivateSkillError extends Error {

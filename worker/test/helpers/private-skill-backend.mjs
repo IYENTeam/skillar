@@ -56,7 +56,7 @@ export async function migrate(db, url) {
   assert.equal(current, "");
   await db.batch(statements);
 }
-export async function fixture(t, { searchProvider = false } = {}) {
+export async function fixture(t, { searchProvider = false, publicCatalog = false, allowUnpublished = false } = {}) {
   const runtime = new Miniflare({ telemetry: { enabled: false }, workers: [{
     ...(searchProvider ? { dev: { outboundService: { type: "fetcher", handler: fixtureSearchResponse } } } : {}),
     config: {
@@ -68,6 +68,8 @@ export async function fixture(t, { searchProvider = false } = {}) {
       ACCOUNTS: { type: "d1", name: "private-accounts" },
       ACTIVITY: { type: "d1", name: "private-activity" },
       ACTIVITY_RAW: { type: "r2", name: "private-bytes" },
+      ...(publicCatalog ? { PUBLIC_SKILLS_BUCKET: { type: "r2", name: "public-catalog" } } : {}),
+      ...(allowUnpublished ? { ALLOW_UNPUBLISHED_PUBLIC_CATALOG: { type: "text", value: "true" } } : {}),
       ...(searchProvider ? { CONTENT_KEYRING: { type: "text", value: JSON.stringify({
         current: 1, keys: { 1: Buffer.alloc(32, 7).toString("base64url") },
       }) } } : {}),
@@ -117,6 +119,7 @@ export async function fixture(t, { searchProvider = false } = {}) {
   const rows = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
   return {
     accounts, activity, bucket, seed, send, rows,
+    publicBucket: publicCatalog ? await runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET") : undefined,
     hook: action => send("/test/hook", "POST", action),
     relay: () => send("/test/relay", "POST", {}),
     config: value => send("/test/config", "POST", value),
