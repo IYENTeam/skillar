@@ -147,6 +147,9 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const openingSessions = emptyView === "sessions" && profiles.status === "ready" && hasViewableSources && dismissedAutoSelect.current === null;
   const readyList = list.filter(profile => profile.availability === "ready");
   const lastReceived = readyList.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null);
+  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" : "출처를 읽지 못했습니다";
+  const lastReceivedLabel = profiles.status === "ready" ? formatWhen(lastReceived)
+    : lastReceived === null ? receiptStatus : `${formatWhen(lastReceived)} (이전 확인값 · ${receiptStatus})`;
   const current = selected === null ? null : list.find(profile => profileKey(profile) === profileKey(selected)) ?? selected;
   const closeRecord = () => {
     dismissedAutoSelect.current = selected === null ? dismissedAutoSelect.current : profileKey(selected);
@@ -213,7 +216,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
       </div>
       <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
         <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
-        <p className="note dash-received">마지막 수신: {formatWhen(lastReceived)}</p>
+        <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
         {allSources && <details className="dash-source-diagnostics">
           <summary>출처 진단 및 보고서</summary>
           <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}

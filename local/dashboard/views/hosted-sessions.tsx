@@ -375,7 +375,6 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
       <dt>최근 활동</dt><dd>{full(row.lastEventMs)}</dd>
       <dt>출처</dt><dd>{label(source)}</dd>
       <dt>실행 환경</dt><dd>{runtimeLabel(row.runtime)}</dd>
-      <dt>이벤트 · 읽기 · 검색</dt><dd>{row.events} · {row.reads} · {row.searches}</dd>
     </dl>}
     {row !== undefined && <dl aria-label="세션 요약">
       <dt>요청</dt><dd>검색 {row.searches}건 · 스킬 읽기 {row.reads}건</dd>
