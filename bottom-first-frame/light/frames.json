@@ -1,0 +1,73 @@
+{
+  "chromium": "159.0.8154.6",
+  "theme": "light",
+  "previousCapture": {
+    "i": 0,
+    "ms": 0,
+    "hasDamage": true,
+    "screenshot": true,
+    "styleAfterFrame": null
+  },
+  "firstCandidate": {
+    "i": 4,
+    "ms": 353,
+    "hasDamage": true,
+    "screenshot": true,
+    "styleAfterFrame": {
+      "x": 8,
+      "y": 780,
+      "width": 390,
+      "height": 56,
+      "backgroundColor": "rgb(250, 251, 246)",
+      "backdropFilter": "none",
+      "opacity": "1",
+      "visibility": "visible"
+    }
+  },
+  "records": [
+    {
+      "i": 0,
+      "ms": 0,
+      "hasDamage": true,
+      "screenshot": true,
+      "styleAfterFrame": null
+    },
+    {
+      "i": 1,
+      "ms": 58,
+      "hasDamage": false,
+      "screenshot": false,
+      "styleAfterFrame": null
+    },
+    {
+      "i": 2,
+      "ms": 130,
+      "hasDamage": false,
+      "screenshot": false,
+      "styleAfterFrame": null
+    },
+    {
+      "i": 3,
+      "ms": 212,
+      "hasDamage": false,
+      "screenshot": false,
+      "styleAfterFrame": null
+    },
+    {
+      "i": 4,
+      "ms": 353,
+      "hasDamage": true,
+      "screenshot": true,
+      "styleAfterFrame": {
+        "x": 8,
+        "y": 780,
+        "width": 390,
+        "height": 56,
+        "backgroundColor": "rgb(250, 251, 246)",
+        "backdropFilter": "none",
+        "opacity": "1",
+        "visibility": "visible"
+      }
+    }
+  ]
+}
