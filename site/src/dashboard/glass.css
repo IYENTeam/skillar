@@ -1,0 +1,78 @@
+/* These tokens are scoped to hosted activity and its settings, not the public site. */
+.app-glass {
+  --glass-opaque: #fafbf6;
+  --glass-tint: rgb(248 251 241 / .86);
+  --glass-rim: #74796c;
+  --glass-blur: 9px;
+  --quick-bar-height: 56px;
+  --quick-bar-gap: 8px;
+  --quick-bar-safe: env(safe-area-inset-bottom, 0px);
+}
+:root[data-theme="dark"] .app-glass {
+  --glass-opaque: #22271f;
+  --glass-tint: rgb(29 35 25 / .88);
+  --glass-rim: #8f9685;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .app-glass {
+    --glass-opaque: #22271f;
+    --glass-tint: rgb(29 35 25 / .88);
+    --glass-rim: #8f9685;
+  }
+}
+body.app-glass.app-shell > .app-topbar.shell,
+.app-glass .dashboard-quick-nav {
+  background: var(--glass-opaque);
+  border-color: var(--glass-rim);
+}
+/* Keep the fixed desktop navigation out of the backdrop-filter containing block. */
+body.app-glass.app-shell > .app-topbar.shell { position: relative; z-index: 4; background: transparent; }
+body.app-glass.app-shell > .app-topbar.shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-opaque);
+  pointer-events: none;
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    body.app-glass.app-shell > .app-topbar.shell::before,
+    .app-glass .dashboard-quick-nav {
+      background: var(--glass-tint);
+      backdrop-filter: blur(var(--glass-blur));
+    }
+  }
+}
+@media (forced-colors: active) {
+  body.app-glass.app-shell > .app-topbar.shell::before,
+  .app-glass .dashboard-quick-nav { background: Canvas; backdrop-filter: none; }
+}
+.app-glass .dash-management { padding-top: var(--lf-space-4); }
+.app-glass .dash-received { margin-block: var(--lf-space-2) var(--lf-space-4); }
+.dashboard-quick-nav { display: none; }
+@media (max-width: 1023.98px) {
+  .app-glass { --glass-blur: 5px; }
+  .sessions-glass.app-shell:has(.dashboard-quick-nav) > main.shell {
+    --quick-bar-clearance: calc(var(--quick-bar-height) + 2 * var(--quick-bar-gap) + var(--quick-bar-safe));
+    padding-block-end: var(--quick-bar-clearance);
+    scroll-padding-block-end: var(--quick-bar-clearance);
+  }
+  .app-glass .dashboard-quick-nav {
+    position: fixed;
+    inset-inline: max(var(--quick-bar-gap), env(safe-area-inset-left, 0px)) max(var(--quick-bar-gap), env(safe-area-inset-right, 0px));
+    inset-block-end: calc(var(--quick-bar-gap) + var(--quick-bar-safe));
+    height: var(--quick-bar-height);
+    box-sizing: border-box;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 4px;
+    padding-inline: 4px;
+    border: 1px solid var(--glass-rim);
+    border-radius: var(--lf-radius-lg);
+  }
+  .app-glass .dashboard-quick-nav .button { min-height: 44px; justify-content: center; padding-inline: 2px; }
+  .app-glass.app-shell .app-topbar #app-menu { min-height: 44px; min-width: 44px; }
+}

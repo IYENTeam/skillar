@@ -17,7 +17,7 @@ import { SnapshotSection, SourcesSection } from "./sources";
 import { HomeChecklist } from "./home-checklist";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
-import { devicesSettledForAutoSelect, mergeReports, profileKey, shortId } from "./status";
+import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
 import type { RequestFailure } from "./status";
 import { dashboardPaths, dashboardQuerySchema, dashboardReferenceSchema, dashboardReportStatusSchema, dashboardResultPartRequestSchema } from "../../../shared/dist/activity-dashboard.js";
 
@@ -89,7 +89,6 @@ type SignedInProps = {
 function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills" }: SignedInProps) {
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
-  const management = useRef<HTMLDetailsElement>(null);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
   const [devices, reloadDevices] = useLoad(loadDevices, "기기 읽기", signal, onUnauthorized);
   const reload = () => {
@@ -148,6 +147,9 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const openingSessions = emptyView === "sessions" && profiles.status === "ready" && hasViewableSources && dismissedAutoSelect.current === null;
   const readyList = list.filter(profile => profile.availability === "ready");
   const lastReceived = readyList.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null);
+  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" : "출처를 읽지 못했습니다";
+  const lastReceivedLabel = profiles.status === "ready" ? formatWhen(lastReceived)
+    : lastReceived === null ? receiptStatus : `${formatWhen(lastReceived)} (이전 확인값 · ${receiptStatus})`;
   const current = selected === null ? null : list.find(profile => profileKey(profile) === profileKey(selected)) ?? selected;
   const closeRecord = () => {
     dismissedAutoSelect.current = selected === null ? dismissedAutoSelect.current : profileKey(selected);
@@ -212,9 +214,11 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           )}
         </div>
       </div>
-      <details ref={management} id="dashboard-management" className="dash-management">
-        <summary>기기 및 비공개 팩 관리</summary>
-        {allSources && <>
+      <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
+        <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
+        <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
+        {allSources && <details className="dash-source-diagnostics">
+          <summary>출처 진단 및 보고서</summary>
           <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}
             message={loadMessage(profiles, "출처를 읽는 중\u2026")} onSelect={profile => onSelect(profile, devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null)} onReload={reload} />
           {selected !== null && current !== null && (
@@ -222,12 +226,25 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
               commands={<CommandsDisclosure key={profileKey(selected)} profile={current} sourcesBusy={profiles.status === "loading"} sourcesLoad={sourcesLoad}
                 signal={signal} onRefreshSources={reloadProfiles} onUnauthorized={onUnauthorized} />}>{null}</SnapshotSection>
           )}
-        </>}
+        </details>}
         <DevicesSection devices={devices.data ?? []} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
           settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
           signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
         <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
-      </details>
+      </section>
+      {emptyView === "sessions" && <nav className="dashboard-quick-nav glass-surface" aria-label="대시보드 빠른 이동">
+        <button className="button secondary" type="button" onClick={() => {
+          const main = document.querySelector<HTMLElement>("#main");
+          main?.focus();
+          main?.scrollTo({ top: 0 });
+        }}>세션</button>
+        <a className="button secondary" href="/dashboard/#search-provider">검색 설정</a>
+        <button className="button secondary" type="button" onClick={() => {
+          const heading = document.querySelector<HTMLElement>("#dash-management-title");
+          heading?.focus({ preventScroll: true });
+          heading?.scrollIntoView({ block: "start" });
+        }}>기기 관리</button>
+      </nav>}
     </>
   );
 }
