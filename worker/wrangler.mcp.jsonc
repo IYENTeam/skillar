@@ -22,7 +22,8 @@
         "routes": [],
         "vars": {
           "PUBLIC_ORIGIN": "https://dev.skillar.sh",
-          "MCP_ENABLED": "true"
+          "MCP_ENABLED": "true",
+          "MCP_PACK_RECOMMENDATION_PREVIEW": "1"
         },
         "services": [
           {

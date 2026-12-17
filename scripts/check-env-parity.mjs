@@ -57,6 +57,14 @@ for (const { suffix, name, config } of configs) {
     fail('incorrect worker name or routes enabled in static dev configuration');
   }
   const baseShape = shape(config);
+  const packPreview = 'MCP_PACK_RECOMMENDATION_PREVIEW';
+  if (suffix === 'mcp') {
+    baseShape.vars = [...baseShape.vars, packPreview].sort();
+    if (dev.vars?.[packPreview] !== '1') fail('dev MCP must enable recommendation preview');
+    if (config.vars?.[packPreview] !== undefined || config.env?.prod?.vars?.[packPreview] !== undefined) {
+      fail('only dev may enable MCP pack recommendation preview');
+    }
+  }
   // Activity sets the dev issuer and allows search before the first public release.
   if (suffix === 'activity') {
     baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN', 'ALLOW_UNPUBLISHED_PUBLIC_CATALOG'])].sort();
