@@ -57,6 +57,10 @@ for (const { suffix, name, config } of configs) {
     fail('incorrect worker name or routes enabled in static dev configuration');
   }
   const baseShape = shape(config);
+  // Activity overrides the fallback origin only in dev.
+  if (suffix === 'activity') {
+    baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN'])].sort();
+  }
   for (const [kind, names] of Object.entries(shape(dev))) {
     if (JSON.stringify(names) !== JSON.stringify(baseShape[kind])) fail(`${kind} binding/vars parity mismatch`);
   }
@@ -76,8 +80,8 @@ for (const { suffix, name, config } of configs) {
   for (const row of dev.kv_namespaces ?? []) {
     if (!row.id || defaultIds.has(row.id)) fail(`${row.binding} lacks a distinct dev KV ID`);
   }
-  if (Object.hasOwn(dev.vars ?? {}, 'PUBLIC_ORIGIN') && dev.vars.PUBLIC_ORIGIN !== 'https://dev.skillar.sh') {
-    fail('PUBLIC_ORIGIN is not the dev site');
+  if (dev.vars?.PUBLIC_ORIGIN !== 'https://dev.skillar.sh') {
+    fail('PUBLIC_ORIGIN must be set to https://dev.skillar.sh');
   }
 }
 

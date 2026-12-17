@@ -48,6 +48,7 @@
         "preview_urls": false,
         "routes": [],
         "vars": {
+          "PUBLIC_ORIGIN": "https://dev.skillar.sh",
           "ACTIVITY_INGEST_ENABLED": "false",
           "PRIVATE_SKILLS_ENABLED": "true"
         },
