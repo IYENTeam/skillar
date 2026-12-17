@@ -31,7 +31,7 @@
         "routes": [],
         "vars": {
           "PUBLIC_ORIGIN": "https://dev.skillar.sh",
-          "MCP_ENABLED": "false"
+          "MCP_ENABLED": "true"
         },
         "kv_namespaces": [
           {
