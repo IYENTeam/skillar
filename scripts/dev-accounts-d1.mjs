@@ -27,16 +27,26 @@ export async function prepareDevAccountsD1({ pages, workers, required, get, quer
   workers.forEach(verifyBinding);
   if (!required.length) throw new Error('No account migrations found in the source checkout');
 
-  const live = await get(`pages/projects/${project}`);
+  const projectPath = `pages/projects/${project}`;
+  const live = await get(projectPath);
   if (live?.name !== project || live.production_branch !== 'main' ||
       live.deployment_configs?.production?.d1_databases?.ACCOUNTS?.id !== id) {
     throw new Error('Cloudflare Pages production slot does not bind ACCOUNTS to the provisioned dev D1');
+  }
+  const deploymentId = live.canonical_deployment?.id;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(deploymentId ?? '')) {
+    throw new Error('No verified canonical dev Pages deployment; use the separate first-deployment procedure');
+  }
+  const active = await get(`${projectPath}/deployments/${deploymentId}`);
+  if (active?.id !== deploymentId || active.project_name !== project || active.environment !== 'production' ||
+      active.d1_databases?.ACCOUNTS?.id !== id) {
+    throw new Error('Canonical dev Pages deployment does not bind ACCOUNTS to the provisioned dev D1');
   }
   const remote = await get(`d1/database/${id}`);
   if (remote?.uuid !== id || remote?.name !== database) {
     throw new Error('Cloudflare D1 metadata does not match the provisioned dev D1');
   }
-  log(`Verified ${project}.ACCOUNTS -> ${database} (${id})`);
+  log(`Verified ${project} deployment ${deploymentId}: ACCOUNTS -> ${database} (${id})`);
 
   async function missing() {
     const ledger = await query("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'd1_migrations'");

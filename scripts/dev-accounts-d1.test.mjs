@@ -9,6 +9,8 @@ const required = readdirSync(migrations).filter(name => name.endsWith('.sql')).s
 const name = 'skillar-dev-accounts-d1';
 const id = '929dc823-b362-4f94-94c9-4587d7d64394';
 const prodId = '55bcc098-ce31-432d-8018-8b3e1904cc4a';
+const deploymentId = '00000000-0000-4000-8000-000000000001';
+const deploymentPath = `pages/projects/skillar-dev-web-pages/deployments/${deploymentId}`;
 
 function fixture(db) {
   const calls = [];
@@ -24,8 +26,12 @@ function fixture(db) {
         return {
           name: project,
           production_branch: 'main',
+          canonical_deployment: { id: deploymentId },
           deployment_configs: { production: { d1_databases: { ACCOUNTS: { id } } } },
         };
+      }
+      if (path === deploymentPath) {
+        return { id: deploymentId, project_name: project, environment: 'production', d1_databases: { ACCOUNTS: { id } } };
       }
       if (path === `d1/database/${id}`) return { uuid: id, name };
       throw new Error('Unexpected Cloudflare request');
@@ -58,6 +64,7 @@ test('empty dev database reports pending files, then passes only after applying 
     input.calls.push('apply');
   };
   await prepareDevAccountsD1(input);
+  expect(input.calls.indexOf(deploymentPath)).toBeLessThan(input.calls.indexOf('query'));
   const pending = input.calls.indexOf(`Pending dev account migrations: ${required.join(', ')}`);
   expect(pending).toBeGreaterThan(0);
   expect(input.calls.slice(pending + 1, pending + 4)).toEqual(['apply', 'query', 'query']);
@@ -84,6 +91,30 @@ test.each(['checkout', 'worker', 'live Pages', 'live D1', 'missing metadata'])('
   expect(input.calls).not.toContain('query');
   expect(input.calls).not.toContain('apply');
 });
+
+test.each(['no canonical deployment', 'lookup failed', 'missing binding', 'different binding', 'different deployment', 'preview deployment'])(
+  '%s blocks SQL even when the Pages slot and D1 metadata match', async failure => {
+    using db = new Database(':memory:');
+    const input = fixture(db);
+    const get = input.get;
+    input.get = async path => {
+      const result = await get(path);
+      if (failure === 'no canonical deployment' && result.canonical_deployment) result.canonical_deployment = null;
+      if (path === deploymentPath) {
+        if (failure === 'lookup failed') throw new Error('Deployment lookup failed');
+        if (failure === 'missing binding') delete result.d1_databases;
+        if (failure === 'different binding') result.d1_databases.ACCOUNTS.id = prodId;
+        if (failure === 'different deployment') result.id = prodId;
+        if (failure === 'preview deployment') result.environment = 'preview';
+      }
+      return result;
+    };
+    input.apply = () => { input.calls.push('apply'); };
+    await expect(prepareDevAccountsD1(input)).rejects.toThrow(/canonical dev Pages deployment|Deployment lookup failed/i);
+    expect(input.calls).not.toContain('query');
+    expect(input.calls).not.toContain('apply');
+  },
+);
 
 test('failed apply blocks deployment', async () => {
   using db = new Database(':memory:');
