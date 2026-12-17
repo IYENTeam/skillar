@@ -65,6 +65,15 @@ for (const { suffix, name, config } of configs) {
       fail('only dev may enable MCP pack recommendation preview');
     }
   }
+  const diagnostics = 'MCP_SEARCH_PROVIDER_DIAGNOSTICS';
+  if (suffix === 'activity') {
+    baseShape.vars = [...baseShape.vars, diagnostics].sort();
+    if (dev.vars?.[diagnostics] !== '1') fail('dev Activity must enable MCP search diagnostics');
+  }
+  if (config.vars?.[diagnostics] !== undefined || config.env?.prod?.vars?.[diagnostics] !== undefined ||
+      (suffix !== 'activity' && dev.vars?.[diagnostics] !== undefined)) {
+    fail('only dev Activity may enable MCP search diagnostics');
+  }
   // Activity sets the dev issuer and allows search before the first public release.
   if (suffix === 'activity') {
     baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN', 'ALLOW_UNPUBLISHED_PUBLIC_CATALOG'])].sort();

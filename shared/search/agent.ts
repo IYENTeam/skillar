@@ -26,6 +26,14 @@ export class SearchProviderError extends Error {
   }
 }
 
+type ProviderFailure = {
+  stage: "fetch" | "http_status" | "missing_body" | "read_body" | "body_limit" | "timeout" |
+    "response_json" | "content_type" | "content_empty" | "content_json" | "content_shape" | "candidate_ids";
+  elapsedMs: number;
+  httpStatus?: number;
+  completionId?: string;
+};
+
 type Metadata = { name: string; description: string; automatic: boolean };
 
 export function searchEndpoint(baseURL: string, publicOnly = false): string {
@@ -53,6 +61,7 @@ export async function selectSkills<T extends Metadata>(options: {
   publicOnly?: boolean;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
+  onProviderFailure?: (failure: ProviderFailure) => void;
   explain?: boolean;
 }): Promise<{ configured: boolean; matches: T[]; reasons?: Map<T, string> }> {
   const { SKILLAR_SEARCH_BASE_URL: baseURL, SKILLAR_SEARCH_API_KEY: key,
@@ -64,7 +73,11 @@ export async function selectSkills<T extends Metadata>(options: {
   const data = JSON.stringify({ query: options.query ?? "", mode: options.mode,
     candidates: eligible.map(({ name, description, automatic }, id) => ({ id, name, description, automatic })) });
   if (new TextEncoder().encode(data).length > 512_000) throw new SearchProviderError("Search candidate metadata exceeds the provider request limit");
-  const deadline = Date.now() + 12_000;
+  const start = Date.now();
+  const deadline = start + 12_000;
+  let stage: ProviderFailure["stage"] = "fetch";
+  let httpStatus: number | undefined;
+  let completionId: string | undefined;
   const timeout = AbortSignal.timeout(12_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
@@ -78,10 +91,13 @@ export async function selectSkills<T extends Metadata>(options: {
         { role: "user", content: data },
       ] }),
     });
+    httpStatus = response.status;
     if (!response.ok || !response.body) {
+      stage = response.ok ? "missing_body" : "http_status";
       await response.body?.cancel();
       throw new Error();
     }
+    stage = "read_body";
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let body = "";
     try {
@@ -89,15 +105,29 @@ export async function selectSkills<T extends Metadata>(options: {
         const { done, value } = await reader.read();
         if (done) break;
         body += value;
-        if (body.length > 256_000) throw new Error();
+        if (body.length > 256_000) {
+          stage = "body_limit";
+          throw new Error();
+        }
       }
     } finally { await reader.cancel(); }
     signal.throwIfAborted();
     if (Date.now() >= deadline) throw new SearchProviderError("Search agent provider timed out", true);
-    const content: unknown = JSON.parse(body)?.choices?.[0]?.message?.content;
+    stage = "response_json";
+    const envelope = JSON.parse(body);
+    if (options.onProviderFailure) {
+      // Only the observed LiteLLM completion ID format, never arbitrary response text or headers.
+      const id: unknown = envelope?.id;
+      if (typeof id === "string" && id.length === 41 && /^chatcmpl_[0-9a-f]{32}$/.test(id)) completionId = id;
+    }
+    stage = "content_type";
+    const content: unknown = envelope?.choices?.[0]?.message?.content;
     if (typeof content !== "string") throw new Error();
+    stage = content.trim().length === 0 ? "content_empty" : "content_json";
     const ids: unknown = JSON.parse(content);
+    stage = "content_shape";
     if (!Array.isArray(ids)) throw new Error();
+    stage = "candidate_ids";
     const matches: T[] = [], reasons = new Map<T, string>(), seen = new Set<number>();
     for (const selection of ids) {
       const entry = options.explain && selection !== null && typeof selection === "object" ? selection : undefined;
@@ -115,8 +145,15 @@ export async function selectSkills<T extends Metadata>(options: {
     return { configured: true, matches, reasons };
   } catch (error) {
     options.signal?.throwIfAborted();
+    const timedOut = error instanceof SearchProviderError ? error.timedOut : timeout.aborted;
+    options.onProviderFailure?.({
+      stage: timedOut ? "timeout" : stage,
+      elapsedMs: Date.now() - start,
+      ...(httpStatus === undefined ? {} : { httpStatus }),
+      ...(completionId === undefined ? {} : { completionId }),
+    });
     if (error instanceof SearchProviderError) throw error;
-    throw new SearchProviderError("Search agent provider request failed", timeout.aborted);
+    throw new SearchProviderError("Search agent provider request failed", timedOut);
   }
 }
 
@@ -129,6 +166,7 @@ export async function selectPrivateSkills<T extends {
   publicOnly?: boolean;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
+  onProviderFailure?: (failure: ProviderFailure) => void;
   requireQuery?: boolean;
   setupHint?: string;
   explain?: boolean;
