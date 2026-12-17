@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="내 기기가 명시적 동의에 따라 업로드한 활동 기록으로 만든 세션, 작업 공간, 사용 흐름, 활동 분포.">
     <meta name="theme-color" content="#171916">
     <meta property="og:title" content="대시보드 — skillar">
@@ -33,12 +33,13 @@
     <link rel="stylesheet" href="/src/shell.css">
     <link rel="stylesheet" href="/src/dashboard/dashboard.css">
     <link rel="stylesheet" href="/src/hosted.css">
+    <link rel="stylesheet" href="/src/dashboard/glass.css">
   </head>
-  <body class="app-shell hosted-screen">
+  <body class="app-shell hosted-screen app-glass dashboard-glass">
     <a class="skip" href="#main">본문으로 건너뛰기</a>
-    <header class="shell header app-topbar">
+    <header class="shell header app-topbar glass-surface">
       <a class="wordmark" href="/" aria-label="skillar 홈"><img class="wordmark-light" src="/wordmark-light.svg" width="120" height="24" alt=""><img class="wordmark-dark" src="/wordmark-dark.svg" width="120" height="24" alt=""></a>
-      <nav class="app-breadcrumb" aria-label="현재 위치"><details><summary>호스팅</summary><div><a href="/dashboard/">대시보드</a><a href="/skills/">스킬</a><a href="/connections/">연결</a><a href="/login/">계정</a></div></details><span aria-hidden="true">›</span><span data-breadcrumb-item>대시보드</span></nav>
+      <nav class="app-breadcrumb" aria-label="현재 위치"><span aria-current="page">검색 프로바이더 설정</span></nav>
       <button id="app-jump" class="button secondary app-jump" type="button" aria-haspopup="dialog" aria-controls="app-command" aria-label="이동…" title="이동…"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg> <kbd>⌘K</kbd></button>
       <div class="theme-label theme-picker">
         <button id="theme" class="theme-picker__button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu" aria-label="테마 선택" title="테마 선택"></button>

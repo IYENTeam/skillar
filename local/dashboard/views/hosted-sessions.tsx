@@ -264,7 +264,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
       {skillId !== undefined && <span className="hs-chip" role="status">스킬 {hostedSkillLabel(`skill://private/${skillId}/`, skillNames)} 읽은 세션만
         <button type="button" className="pe-button" aria-label="스킬 필터 해제" onClick={() => { const { skill: _s, ...rest } = route.filter; navigate({ ...route, filter: rest, cur: undefined, peek: undefined }); }}>해제</button></span>}
       {hasFilter && <button type="button" className="pe-button" onClick={clear}>필터 해제</button>}
-      <span className="hs-summary" data-testid="source-summary" title="읽기 기록은 작업 성공을 뜻하지 않습니다.">{`출처 ${hosted.sources.length}개`}{hosted.lastReceivedMs == null ? "" : ` · 마지막 수신 ${clock.format(hosted.lastReceivedMs).slice(0, 5)}`}</span>
+      <span className="hs-summary" data-testid="source-summary">{`출처 ${hosted.sources.length}개`}{hosted.lastReceivedMs == null ? "" : ` · 마지막 수신 ${clock.format(hosted.lastReceivedMs).slice(0, 5)}`}</span>
     </TableToolbar></div>
     {failed.length > 0 && <div className="hs-partial"><Alert variant="warning" announce>
       {`출처 ${failed.length}개(${failed.map(labelOf).join(", ")})를 불러오지 못해 빠져 있습니다. 아래 목록과 개수는 전체가 아닙니다.`}
@@ -377,11 +377,13 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
       <dt>실행 환경</dt><dd>{runtimeLabel(row.runtime)}</dd>
       <dt>이벤트 · 읽기 · 검색</dt><dd>{row.events} · {row.reads} · {row.searches}</dd>
     </dl>}
-    {row !== undefined && row.skills.length > 0 && <>
-      <h3 className="sr-only">읽은 스킬</h3>
-      <div className="hs-skills" aria-label="읽은 스킬">{row.skills.map(s => <Tag key={`${s.skillId}:${s.digest ?? ""}`} text={hostedSkillLabel(s.skillId, skillNames)}
-        secondaryText={s.digest === null ? "버전 알 수 없음" : s.digest.slice(0, 8)} />)}</div>
-    </>}
+    {row !== undefined && <dl aria-label="세션 요약">
+      <dt>요청</dt><dd>검색 {row.searches}건 · 스킬 읽기 {row.reads}건</dd>
+      <dt>읽은 스킬 버전</dt><dd>{row.skills.length === 0 ? "읽기 기록 없음" :
+        <div className="hs-skills">{row.skills.map(s => <Tag key={`${s.skillId}:${s.digest ?? ""}`} text={hostedSkillLabel(s.skillId, skillNames)}
+          secondaryText={s.digest === null ? "버전 알 수 없음" : s.digest.slice(0, 8)} />)}</div>}</dd>
+      <dt>기록</dt><dd>이벤트 {row.events}건</dd>
+    </dl>}
     <h3>이벤트 타임라인</h3>
     <p className="hs-body-note">종류와 시각만 보입니다. 요청문·검색어·본문은 이 화면에서 열지 않습니다.</p>
     {state === "loading" && <StatusMessage level="DEFAULT" announce message="이벤트 불러오는 중…" />}
