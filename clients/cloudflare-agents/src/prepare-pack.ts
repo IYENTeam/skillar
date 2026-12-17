@@ -3,21 +3,24 @@ const packUri = /^pack:\/\/private\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const skillUri = /^skill:\/\/private\/[^/]+\/[a-f0-9]{64}\/SKILL\.md$/;
 const digestFormat = /^[a-f0-9]{64}$/;
 const phases = ["scope", "investigate", "verify", "handoff", "explain"];
-type Ref = { uri: string; digest: string };
+export type PackRef = { uri: string; digest: string };
 const record = (value: unknown) => value && typeof value === "object" ? value as Record<string, unknown> : undefined;
 
-export async function preparePack(
-  refs: unknown,
-  load: (refs: Ref[]) => Promise<unknown>,
-  read: (uri: string) => Promise<unknown>,
-) {
+export function pinnedPackRefs(refs: unknown): PackRef[] {
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > 8) throw new Error("Invalid pack references");
-  const pinned = refs.map(value => {
+  return refs.map(value => {
     const ref = record(value);
     if (typeof ref?.uri !== "string" || !packUri.test(ref.uri) ||
         typeof ref.digest !== "string" || !digestFormat.test(ref.digest)) throw new Error("Invalid pack reference");
     return { uri: ref.uri, digest: ref.digest };
   });
+}
+
+export async function preparePack(
+  pinned: PackRef[],
+  load: (refs: PackRef[]) => Promise<unknown>,
+  read: (uri: string) => Promise<unknown>,
+) {
   const result = record(await load(pinned));
   const body = record(result?.structuredContent);
   if (!body || result?.isError) throw new Error("Pack could not be loaded");

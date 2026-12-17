@@ -10,5 +10,16 @@
   "durable_objects": {
     "bindings": [{ "name": "SKILLAR_AGENT", "class_name": "SkillarAgent" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SkillarAgent"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SkillarAgent"] }],
+  "env": {
+    "dev": {
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": false },
+      "vars": { "SKILLAR_TARGET": "dev" },
+      "durable_objects": {
+        "bindings": [{ "name": "SKILLAR_AGENT", "class_name": "SkillarAgent" }]
+      }
+    }
+  }
 }

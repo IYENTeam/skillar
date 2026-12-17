@@ -1,20 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Agent, getAgentByName } from "agents";
-import { preparePack } from "./prepare-pack.ts";
+import { pinnedPackRefs, preparePack, type PackRef } from "./prepare-pack.ts";
 import { privateResourceUnavailable } from "./read-error.ts";
 
-type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent> };
+type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent>; SKILLAR_TARGET?: "dev" };
+type PackRetry = { id: string; packs: PackRef[]; reason: string; traceId?: string };
 
 const serverId = "skillar";
 const readinessWaitMs = 60_000;
-const mcpUrl = "https://skillar.sh/mcp";
+const retryKey = "skillar:pack-retry";
+const packError = "No pack members were applied. Check access, connection, pinned versions and member conditions before retrying.";
+
+function skillarOrigin(env: Env) {
+  if (env.SKILLAR_TARGET === "dev") return "https://dev.skillar.sh";
+  if (env.SKILLAR_TARGET === undefined) return "https://skillar.sh";
+  throw new Error("Unknown Skillar target");
+}
+
+function contentSecurityPolicy(targetOrigin?: string) {
+  return `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'${targetOrigin ? ` ${targetOrigin}` : ""}`;
+}
 const callback = "/oauth/callback";
 const cookie = "__Host-skillar-example";
 const headers = {
   "cache-control": "no-store",
   "referrer-policy": "same-origin",
   "x-content-type-options": "nosniff",
-  "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://skillar.sh",
+  "content-security-policy": contentSecurityPolicy(),
 };
 
 function json(data: unknown, status = 200) {
@@ -41,6 +53,30 @@ function back(origin: string, result = "") {
 
 export class SkillarAgent extends Agent<Env> {
   static options = { sendIdentityOnConnect: false };
+
+  private async runPinnedPack(request: Request, { packs, reason, traceId }: Omit<PackRetry, "id">, searchResult?: object) {
+    let members;
+    try {
+      members = await preparePack(packs,
+        pinned => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs: pinned } }),
+        uri => this.mcp.readResource({ serverId, uri,
+          ...(traceId === undefined ? {} : { _meta: { "app.skillar/traceId": traceId } }) }));
+    } catch {
+      const id = crypto.randomUUID();
+      this.ctx.storage.kv.put(retryKey, { id, packs, reason, traceId });
+      if (request.headers.get("accept")?.includes("text/html")) {
+        return new Response(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pack unavailable</title><main><h1>Pack unavailable</h1><p>${packError}</p>
+<form method="post" action="/retry-pack"><input type="hidden" name="id" value="${id}"><button>Retry same pack</button></form>
+<p><a href="/">Back to search</a></p></main></html>`, {
+          status: 502, headers: { ...headers, "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      return json({ error: packError, applied: 0, retry_id: id }, 502);
+    }
+    return json({ ...(searchResult ?? { structuredContent: { recommendation: { kind: "pack", packs, reason } } }), members });
+  }
 
   onStart() {
     this.mcp.configureOAuthCallback({ customHandler: (result) => new Response(null, {
@@ -71,12 +107,13 @@ export class SkillarAgent extends Agent<Env> {
     try {
       if (pathname === "/connect") {
         if (server?.state === "ready") return back(origin);
+        const targetOrigin = skillarOrigin(this.env);
         const options = { id: serverId, callbackHost: origin, callbackPath: callback };
         const result = server ? await this.reconnectMcpServer(serverId)
-          : await this.addMcpServer("Skillar Cloudflare Agents example", mcpUrl, options);
+          : await this.addMcpServer("Skillar Cloudflare Agents example", `${targetOrigin}/mcp`, options);
         if (result.state === "authenticating") {
           const auth = new URL(result.authUrl);
-          if (auth.origin !== "https://skillar.sh" || auth.pathname !== "/oauth/authorize") {
+          if (auth.origin !== targetOrigin || auth.pathname !== "/oauth/authorize") {
             return back(origin, "?connection=failed");
           }
           return new Response(null, { status: 303, headers: { ...headers, location: auth.href } });
@@ -84,6 +121,7 @@ export class SkillarAgent extends Agent<Env> {
         return back(origin);
       }
       if (pathname === "/disconnect") {
+        this.ctx.storage.kv.delete(retryKey);
         if (server) await this.removeMcpServer(serverId);
         return new Response(null, { status: 303, headers: {
           ...headers, location: `${origin}/`, "set-cookie": `${cookie}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
@@ -91,12 +129,22 @@ export class SkillarAgent extends Agent<Env> {
       }
       if (server?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
       const form = new URLSearchParams(await request.text());
+      if (pathname === "/retry-pack") {
+        const pending = this.ctx.storage.kv.get<PackRetry>(retryKey);
+        if (!pending || form.get("id") !== pending.id) {
+          return json({ error: "This pack retry is no longer available.", applied: 0 }, 409);
+        }
+        // Consume before awaiting MCP so duplicate submissions cannot load the pack again.
+        this.ctx.storage.kv.delete(retryKey);
+        return await this.runPinnedPack(request, pending);
+      }
       if (pathname === "/search") {
         const current_task = form.get("current_task")?.trim();
         const next_action = form.get("next_action")?.trim();
         if (!current_task || current_task.length > 1024 || !next_action || next_action.length > 1024) {
           return json({ error: "Enter a current task and next action (1 to 1024 characters each)." }, 400);
         }
+        this.ctx.storage.kv.delete(retryKey);
         const result = await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } });
         const body = result.structuredContent as Record<string, unknown> | undefined;
         const recommendation = body?.recommendation;
@@ -106,13 +154,12 @@ export class SkillarAgent extends Agent<Env> {
             if (!("packs" in recommendation) || !("reason" in recommendation) ||
                 typeof recommendation.reason !== "string" || !recommendation.reason.trim()) throw new Error("Invalid pack recommendation");
             const traceId = body?.trace_id;
-            const members = await preparePack(recommendation.packs,
-              packs => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs } }),
-              uri => this.mcp.readResource({ serverId, uri,
-                ...(typeof traceId === "string" ? { _meta: { "app.skillar/traceId": traceId } } : {}) }));
-            return json({ ...result, members });
+            return await this.runPinnedPack(request, {
+              packs: pinnedPackRefs(recommendation.packs), reason: recommendation.reason,
+              traceId: typeof traceId === "string" ? traceId : undefined,
+            }, result);
           } catch {
-            return json({ error: "No pack members were applied. Check access, connection, pinned versions and member conditions before retrying.", applied: 0 }, 502);
+            return json({ error: packError, applied: 0 }, 502);
           }
         }
         if (result.isError || !recommendation || typeof recommendation !== "object" ||
@@ -149,7 +196,8 @@ export class SkillarAgent extends Agent<Env> {
   }
 }
 
-const postPaths = new Set(["/connect", "/search", "/read", "/disconnect"]);
+const formPaths = new Set(["/search", "/read", "/retry-pack"]);
+const postPaths = new Set(["/connect", "/disconnect", ...formPaths]);
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -158,7 +206,7 @@ export default {
     if (postPaths.has(pathname)) {
       if (request.method !== "POST") return json({ error: "POST required." }, 405);
       if (request.headers.get("origin") !== origin) return json({ error: "Origin not allowed." }, 403);
-      if (pathname === "/search" || pathname === "/read") {
+      if (formPaths.has(pathname)) {
         if (request.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded") {
           return json({ error: "URL-encoded form required." }, 415);
         }
@@ -170,12 +218,14 @@ export default {
     } else if (request.method !== "GET" || (pathname !== "/" && pathname !== callback)) {
       return json({ error: "Not found." }, 404);
     }
+    const policy = contentSecurityPolicy(skillarOrigin(env));
     // The browser cookie is the only routing key, including on the callback.
     const session = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-skillar-example=([a-f0-9]{64})(?:;|$)/)?.[1];
     if (!session) {
       if (pathname !== "/") return json({ error: "Open the example in the same browser that started the connection." }, 403);
       const id = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
       const response = page(false);
+      response.headers.set("content-security-policy", policy);
       response.headers.set("set-cookie", `${cookie}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`);
       return response;
     }
@@ -183,6 +233,7 @@ export default {
     const response = await stub.fetch(request);
     const secured = new Response(response.body, response);
     for (const [name, value] of Object.entries(headers)) secured.headers.set(name, value);
+    secured.headers.set("content-security-policy", policy);
     if (pathname === callback) secured.headers.set("referrer-policy", "no-referrer");
     return secured;
   },
