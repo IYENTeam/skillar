@@ -102,6 +102,26 @@ jobs:
         working-directory: server
       - run: npm ci
         working-directory: site
+      - name: Test dev accounts D1 deployment gate
+        run: bun test scripts/dev-accounts-d1.test.mjs
+      - name: Apply and verify all account migrations on an empty local D1
+        working-directory: site
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cp wrangler.dev.jsonc.example "$work/wrangler.jsonc"
+          ln -s "$PWD/migrations" "$work/migrations"
+          wrangler() {
+            node node_modules/wrangler/bin/wrangler.js "$@" --config "$work/wrangler.jsonc" --local --persist-to "$work/state"
+          }
+          node node_modules/wrangler/bin/wrangler.js --version
+          wrangler d1 migrations apply ACCOUNTS
+          wrangler d1 execute ACCOUNTS --json --command 'SELECT name FROM d1_migrations ORDER BY name' > "$work/ledger.json"
+          jq -er '.[0] | select(.success == true) | .results[].name' "$work/ledger.json" > "$work/applied.txt"
+          printf '%s\n' migrations/*.sql | cut -d/ -f2 > "$work/required.txt"
+          diff -u "$work/required.txt" "$work/applied.txt"
       - run: npm run ci
         working-directory: worker
         env:

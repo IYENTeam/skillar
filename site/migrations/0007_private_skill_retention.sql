@@ -33,14 +33,14 @@ WHEN NEW.created_at=0 BEGIN
 END;
 CREATE TRIGGER private_skill_retire_head AFTER UPDATE OF digest ON private_skills
 WHEN NEW.digest!=OLD.digest BEGIN
-  UPDATE private_skill_versions SET retired_at=CASE
+  UPDATE private_skill_versions SET retired_at = CASE
     WHEN digest=NEW.digest OR pinned=1 THEN NULL ELSE NEW.updated_at END
   WHERE account_id=NEW.account_id AND generation=NEW.generation
   AND skill_id=NEW.skill_id AND digest IN (OLD.digest,NEW.digest);
 END;
 CREATE TRIGGER private_skill_retire_pin AFTER UPDATE OF pinned ON private_skill_versions
 WHEN NEW.pinned!=OLD.pinned BEGIN
-  UPDATE private_skill_versions SET retired_at=CASE
+  UPDATE private_skill_versions SET retired_at = CASE
     WHEN NEW.pinned=1 OR EXISTS(SELECT 1 FROM private_skills s
       WHERE s.account_id=NEW.account_id AND s.generation=NEW.generation
       AND s.skill_id=NEW.skill_id AND s.digest=NEW.digest) THEN NULL
