@@ -96,13 +96,13 @@ jobs:
         working-directory: site
       - run: npm ci
         working-directory: worker
-      - name: Verify and migrate the dev accounts D1
+      - name: Verify and migrate the dev accounts and activity D1s
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           cp site/wrangler.dev.jsonc.example site/wrangler.jsonc
-          bun scripts/dev-accounts-d1.mjs
+          bun scripts/dev-d1.mjs
       - name: Deploy isolated Workers and Pages
         env:
           SOURCE_SHA: ${{ needs.verify.outputs.sha }}
