@@ -102,6 +102,8 @@ jobs:
         working-directory: server
       - run: npm ci
         working-directory: site
+      - name: Test dev accounts D1 deployment gate (local SQLite only)
+        run: bun test scripts/dev-accounts-d1.test.mjs
       - run: npm run ci
         working-directory: worker
         env:
