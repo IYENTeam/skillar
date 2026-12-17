@@ -1,0 +1,33 @@
+{
+  "route": "sessions",
+  "width": 1440,
+  "theme": "light",
+  "surfaces": [
+    {
+      "sel": ".app-topbar",
+      "x": 204,
+      "y": 0,
+      "width": 1236,
+      "height": 44,
+      "backgroundColor": "rgb(250, 251, 246)",
+      "backdropFilter": "none"
+    }
+  ],
+  "paints": [
+    [
+      "firstContentfulPaint",
+      314837552645
+    ],
+    [
+      "firstPaint",
+      314837552645
+    ]
+  ],
+  "frames": [
+    314837144157,
+    314837552303,
+    314838034099,
+    314838116762,
+    314838271988
+  ]
+}

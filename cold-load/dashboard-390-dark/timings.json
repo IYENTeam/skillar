@@ -1,0 +1,33 @@
+{
+  "route": "dashboard",
+  "width": 390,
+  "theme": "dark",
+  "surfaces": [
+    {
+      "sel": ".app-topbar",
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 53,
+      "backgroundColor": "rgb(34, 39, 31)",
+      "backdropFilter": "none"
+    }
+  ],
+  "paints": [
+    [
+      "firstPaint",
+      314844097530
+    ],
+    [
+      "firstContentfulPaint",
+      314844206599
+    ]
+  ],
+  "frames": [
+    314843772766,
+    314844097791,
+    314844207047,
+    314844693090,
+    314844750542
+  ]
+}

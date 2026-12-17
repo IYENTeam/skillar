@@ -1,0 +1,44 @@
+{
+  "route": "sessions",
+  "width": 390,
+  "theme": "dark",
+  "surfaces": [
+    {
+      "sel": ".app-topbar",
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 53,
+      "backgroundColor": "rgb(34, 39, 31)",
+      "backdropFilter": "none"
+    },
+    {
+      "sel": ".dashboard-quick-nav",
+      "x": 8,
+      "y": 780,
+      "width": 390,
+      "height": 56,
+      "backgroundColor": "rgb(34, 39, 31)",
+      "backdropFilter": "none"
+    }
+  ],
+  "paints": [
+    [
+      "firstContentfulPaint",
+      314841402910
+    ],
+    [
+      "firstPaint",
+      314841402910
+    ]
+  ],
+  "frames": [
+    314841032687,
+    314841403268,
+    314841945065,
+    314842035272,
+    314842197611,
+    314842244262,
+    314842271845
+  ]
+}
