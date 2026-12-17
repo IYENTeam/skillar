@@ -57,9 +57,14 @@ for (const { suffix, name, config } of configs) {
     fail('incorrect worker name or routes enabled in static dev configuration');
   }
   const baseShape = shape(config);
-  // Activity overrides the fallback origin only in dev.
+  // Activity sets the dev issuer and allows search before the first public release.
   if (suffix === 'activity') {
-    baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN'])].sort();
+    baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN', 'ALLOW_UNPUBLISHED_PUBLIC_CATALOG'])].sort();
+    if (dev.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== 'true') fail('dev must allow an unpublished public catalog');
+    if (config.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== undefined ||
+        config.env?.prod?.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== undefined) {
+      fail('only dev may allow an unpublished public catalog');
+    }
   }
   for (const [kind, names] of Object.entries(shape(dev))) {
     if (JSON.stringify(names) !== JSON.stringify(baseShape[kind])) fail(`${kind} binding/vars parity mismatch`);

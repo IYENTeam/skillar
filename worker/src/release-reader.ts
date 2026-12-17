@@ -116,11 +116,15 @@ export function resolveAlias(inventory: ReleaseInventory, uri: string): string {
   return target;
 }
 
+export class NoPublishedReleaseError extends ReleaseError {
+  constructor() { super("No release is currently published", 503); }
+}
+
 export async function readSnapshot(bucket: R2Bucket, pin?: unknown): Promise<Snapshot> {
   let identity: ReleaseIdentity;
   if (pin === undefined) {
     const current = await readCurrent(bucket);
-    if (!current) throw new ReleaseError("No release is currently published", 503);
+    if (!current) throw new NoPublishedReleaseError();
     identity = current.value;
   } else {
     assertCommit(pin);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fixture as backendFixture, packet, browser, skillId, otherId, uri, now } from "./helpers/private-skill-backend.mjs";
 import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
 import {
@@ -163,8 +163,10 @@ test("catalog and projection refresh new heads pins unpins deletion and eviction
 
 test("catalog and provider results stay isolated even with identical skill IDs", async t => {
   // Given A's warm corpus and B's independent user/session/account.
-  const f = await fixture(t), value = await packet();
-  await f.publish(value);
+  const f = await backendFixture(t, { searchProvider: true, publicCatalog: true, allowUnpublished: true });
+  await configure(f);
+  const value = await packet();
+  assert.equal((await f.publish(value)).status, 200);
   await f.seed("account-b");
   const before = await search(f, { query: "quartz" });
   assert.deepEqual((await catalog(f, browser("account-b"))).body, { revision: 0, skills: [] });
@@ -181,9 +183,47 @@ test("catalog and provider results stay isolated even with identical skill IDs",
   // Then neither account's metadata affects the other account's results.
   assert.equal(other.body.skills[0].name, "工具");
   assert.equal((await catalog(f)).body.skills[0].name, "deploy");
+  assert.equal(found.status, 200);
+  assert.equal(after.status, 200);
   assert.deepEqual(found.body.candidates.map(c => c.name), ["工具"]);
+  assert.deepEqual(before.body.candidates.map(c => c.name), ["deploy"]);
   assert.deepEqual(after.body.candidates, before.body.candidates);
   assert.equal((await f.send("/resources/read", "POST", { uri: uri(value) }, browser("account-b"))).status, 404);
+});
+
+test("a bound but unpublished public catalog still fails without dev opt-in", async t => {
+  const f = await backendFixture(t, { searchProvider: true, publicCatalog: true });
+  await configure(f);
+  const result = await search(f, { query: "quartz" });
+  assert.equal(result.status, 503);
+  assert.equal(result.body.error, "public_catalog_unavailable");
+});
+
+test("dev search includes a published public release and does not mask a damaged release", async t => {
+  const f = await backendFixture(t, { searchProvider: true, publicCatalog: true, allowUnpublished: true });
+  await configure(f);
+  assert.equal((await f.publish(await packet())).status, 200);
+  const commit = "a".repeat(40), release = "test-public";
+  const uri = "skill://skillar/public-quartz/SKILL.md";
+  const resource = { uri, digest: `sha256:${"b".repeat(64)}`, size: 1 };
+  const inventory = JSON.stringify({ schema_version: 1, commit, release, aliases: {},
+    files: [{ ...resource, path: "public-quartz/SKILL.md" }],
+    skills: [{ uri, frontmatter: { name: "public-quartz", description: "Deploy quartz services" }, resources: [resource] }],
+  });
+  const inventoryKey = `releases/${commit}/inventory.json`;
+  await f.publicBucket.put(inventoryKey, inventory);
+  await f.publicBucket.put("current.json", JSON.stringify({ commit, release,
+    inventory_digest: `sha256:${createHash("sha256").update(inventory).digest("hex")}`,
+    revision: 1, sequence: 1, high_water: { commit, sequence: 1 },
+  }));
+  const found = await search(f, { query: "quartz" });
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.body.candidates.map(c => c.name).sort(), ["deploy", "public-quartz"]);
+
+  await f.publicBucket.delete(inventoryKey);
+  const damaged = await search(f, { query: "quartz" });
+  assert.equal(damaged.status, 503);
+  assert.equal(damaged.body.error, "public_catalog_unavailable");
 });
 
 for (const route of ["catalog", "search"]) {
