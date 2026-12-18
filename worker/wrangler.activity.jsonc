@@ -109,7 +109,8 @@
       "vars": {
         "ACTIVITY_INGEST_ENABLED": "false",
         "PRIVATE_SKILLS_ENABLED": "true",
-        "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev"
+        "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
+        "ALLOW_UNPUBLISHED_PUBLIC_CATALOG": "true"
       },
       "r2_buckets": [
         {
