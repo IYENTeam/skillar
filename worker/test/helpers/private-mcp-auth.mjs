@@ -50,7 +50,7 @@ async function migrate(db, name) {
 
 // Additional workers may share privateMcpAuthBindings.ACCOUNTS/OAUTH_KV and bind
 // AUTH to worker "private-mcp-authorization". This helper adds no resource server.
-export async function createPrivateMcpAuthFixture(t, { workers = [], accounts = ["a", "b"] } = {}) {
+export async function createPrivateMcpAuthFixture(t, { workers = [], accounts = ["a", "b"], handleStructuredLogs } = {}) {
   const [driver, auth] = await bundles;
   const env = privateMcpAuthBindings;
   const worker = (name, output, bindings) => ({ config: {
@@ -60,7 +60,7 @@ export async function createPrivateMcpAuthFixture(t, { workers = [], accounts = 
       "index.js": { type: "esm", contents: output.outputFiles[0].text },
     } }, env: bindings,
   } });
-  const runtime = new Miniflare({ telemetry: { enabled: false }, workers: [
+  const runtime = new Miniflare({ telemetry: { enabled: false }, handleStructuredLogs, workers: [
     worker("private-mcp-auth-driver", driver,
       { ...env, AUTH: { type: "worker", worker: "private-mcp-authorization" } }),
     worker("private-mcp-authorization", auth, env),

@@ -8,6 +8,7 @@ export interface PrivateSkillsEnv {
   readonly ACTIVITY_RAW: R2Bucket;
   readonly PRIVATE_SKILL_CATALOG?: DurableObjectNamespace;
   readonly PRIVATE_SKILLS_ENABLED?: string;
+  readonly MCP_SEARCH_PROVIDER_DIAGNOSTICS?: string;
   readonly ACTIVITY_INGEST_ENABLED?: string;
   readonly CONTENT_KEYRING?: string;
   readonly PUBLIC_ORIGIN?: string;
@@ -16,7 +17,6 @@ export interface PrivateSkillsEnv {
 export type CatalogEnv = PrivateSkillsEnv & {
   readonly PUBLIC_SKILLS_BUCKET?: R2Bucket;
   readonly ALLOW_UNPUBLISHED_PUBLIC_CATALOG?: string;
-  readonly MCP_SEARCH_PROVIDER_DIAGNOSTICS?: string;
   readonly PRIVATE_SKILL_CATALOG: DurableObjectNamespace;
 };
 export class PrivateSkillError extends Error {

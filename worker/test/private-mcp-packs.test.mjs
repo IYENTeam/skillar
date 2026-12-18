@@ -102,8 +102,9 @@ test("a private pack does not become readable through another account's MCP conn
 });
 
 test("native MCP recommends only one authorized pinned pack and reads its members in phase order", async t => {
-  const calls = [];
-  const f = await fixture(t, { packRecommendationPreview: true, outboundService: async request => {
+  const calls = [], logs = [];
+  const f = await fixture(t, { diagnostics: true, handleStructuredLogs: log => logs.push(log.message),
+    packRecommendationPreview: true, outboundService: async request => {
     const { messages } = await request.json();
     const { query, candidates } = JSON.parse(messages[1].content);
     calls.push({ query, candidates });
@@ -132,6 +133,7 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   assert.deepEqual(result.recommendation, { kind: "pack", packs: pinned, reason: "Scope and verify the synthetic review." });
   assert.equal(calls.filter(call => call.candidates.some(candidate => candidate.name === "Native pack")).length, 1);
   assert.ok(calls.at(-1).query.includes(args.current_task) && calls.at(-1).query.includes(args.next_action));
+  await tool("search_skills", { mode: "explicit", query: "Native pack", limit: 5 });
   const loaded = (await tool("load_pack", { packs: result.recommendation.packs })).body.result.structuredContent;
   assert.deepEqual(loaded.packs.map(({ uri, digest }) => ({ uri, digest })), pinned);
   assert.deepEqual(loaded.members.map(member => member.phase), ["scope", "investigate", "verify"]);
@@ -139,5 +141,21 @@ test("native MCP recommends only one authorized pinned pack and reads its member
     assert.equal(member.requirements[0].when, f.definition.members[i].when);
     const read = await rpc("resources/read", { uri: member.uri });
     assert.match(read.body.result.contents[0].text, /Synthetic body/);
+  }
+  const timings = logs.filter(message => message.includes("event: 'mcp_search_activity_timing'"));
+  const providers = logs.filter(message => message.includes("event: 'mcp_search_provider_success'"));
+  assert.equal(timings.length, 2, "only the two contextual searches emit timings");
+  assert.equal(providers.length, 2);
+  const id = message => /requestId: '([a-f0-9-]{36})'/.exec(message)?.[1];
+  assert.equal(new Set(timings.map(id)).size, 2);
+  assert.deepEqual(timings.map(id).sort(), providers.map(id).sort());
+  const milestones = ["activityReceivedAtMs", "doDispatchedAtMs", "doFetchAtMs", "doEnteredAtMs",
+    "authorityCheckedAtMs", "providerSettingsReadAtMs", "assignmentsReadAtMs", "privateCandidatesReadAtMs",
+    "publicCandidatesReadAtMs", "packCandidatesReadAtMs", "candidatesReadyAtMs", "doFinishedAtMs"];
+  for (const message of timings) {
+    assert.ok(id(message));
+    assert.deepEqual([...message.matchAll(/^  (\w+):/gm)].map(match => match[1]).sort(),
+      ["event", "requestId", ...milestones].sort(), "only allowlisted metadata is logged");
+    for (const milestone of milestones) assert.match(message, new RegExp(`${milestone}: \\d{13}`));
   }
 });

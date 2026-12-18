@@ -9,4 +9,5 @@ export interface ContentEnv {
   readonly ACCOUNT_HUB?: DurableObjectNamespace;
   readonly PRIVATE_SKILL_CATALOG?: DurableObjectNamespace;
   readonly PRIVATE_SKILLS_ENABLED?: string;
+  readonly MCP_SEARCH_PROVIDER_DIAGNOSTICS?: string;
 }
