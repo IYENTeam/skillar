@@ -74,14 +74,18 @@ for (const { suffix, name, config } of configs) {
       (suffix !== 'activity' && dev.vars?.[diagnostics] !== undefined)) {
     fail('only dev Activity may enable MCP search diagnostics');
   }
-  // Activity sets the dev issuer and allows search before the first public release.
+  const allowUnpublished = 'ALLOW_UNPUBLISHED_PUBLIC_CATALOG';
   if (suffix === 'activity') {
-    baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN', 'ALLOW_UNPUBLISHED_PUBLIC_CATALOG'])].sort();
-    if (dev.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== 'true') fail('dev must allow an unpublished public catalog');
-    if (config.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== undefined ||
-        config.env?.prod?.vars?.ALLOW_UNPUBLISHED_PUBLIC_CATALOG !== undefined) {
-      fail('only dev may allow an unpublished public catalog');
+    baseShape.vars = [...new Set([...baseShape.vars, 'PUBLIC_ORIGIN', allowUnpublished])].sort();
+    for (const env of ['dev', 'prod']) {
+      if (config.env?.[env]?.vars?.[allowUnpublished] !== 'true') {
+        fail(`env.${env} Activity must allow an unpublished public catalog`);
+      }
     }
+  }
+  if (config.vars?.[allowUnpublished] !== undefined || (suffix !== 'activity' &&
+      (dev.vars?.[allowUnpublished] !== undefined || config.env?.prod?.vars?.[allowUnpublished] !== undefined))) {
+    fail('only env.dev and env.prod Activity may allow an unpublished public catalog');
   }
   for (const [kind, names] of Object.entries(shape(dev))) {
     if (JSON.stringify(names) !== JSON.stringify(baseShape[kind])) fail(`${kind} binding/vars parity mismatch`);

@@ -68,7 +68,7 @@
       "routes": [],
       "vars": {
         "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
-        "MCP_ENABLED": "false"
+        "MCP_ENABLED": "true"
       },
       "kv_namespaces": [
         {
