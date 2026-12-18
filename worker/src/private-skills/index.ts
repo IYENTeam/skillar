@@ -28,6 +28,7 @@ import { mcpObservationPath, recordMcpObservation } from "../private-mcp/telemet
 import { dispatchAccountControls } from "../activity/event-controls.ts";
 import { deletionTargetSchema } from "../../../shared/activity-deletion.ts";
 import { storedDeletion } from "../activity/deletion-store.ts";
+import { mcpSearchTiming, mcpSearchTimingHeader } from "./search-timing.ts";
 export { privateSkillsRequest } from "./api.ts";
 
 const searchSchema = z.strictObject({
@@ -41,12 +42,17 @@ const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/
 /** One actor per account, across generations, serializes the complete async operation. */
 export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
   fetch(request: Request): Promise<Response> {
+    const timing = this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" &&
+      request.method === "POST" && new URL(request.url).pathname === `${prefix}/mcp/search`
+      ? mcpSearchTiming(request.headers.get(mcpSearchTimingHeader), Date.now()) : undefined;
     return this.ctx.blockConcurrencyWhile(async () => {
-      try { return await this.dispatch(request); }
+      timing?.mark("doEnteredAtMs");
+      try { return await this.dispatch(request, timing); }
       catch (error) { return privateFailure(error); }
+      finally { timing?.report(); }
     });
   }
-  private async dispatch(request: Request): Promise<Response> {
+  private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>): Promise<Response> {
     const purgeUrl = new URL(request.url);
     if (purgeUrl.origin === "https://activity.internal" && purgeUrl.pathname === `${prefix}/purge` &&
         request.method === "POST") {
@@ -81,6 +87,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     const read = method === "GET" || search || resource;
     const store = new PrivateSkillStore(this.env, principal, read ? "skills:read" : "skills:write");
     await store.live();
+    pendingTiming?.mark("authorityCheckedAtMs");
     admitPrivateSkill(this.ctx.storage, principal, search ? "search" : read ? "read" : "write");
     let output: unknown;
     let deleted = false;
@@ -101,10 +108,13 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const body = await privateJson(request);
       const mcpInput = mcpSearch ? mcpSearchSchema.parse(body) : undefined;
       const contextual = mcpInput?.current_task !== undefined;
+      const timing = contextual && principal.kind === "mcp" ? pendingTiming : undefined;
+      timing?.activate();
       const input = mcpInput === undefined ? { ...searchSchema.parse(body), offset: 0 } : {
         ...mcpInput, ...(contextual ? { query: `Current task: ${mcpInput.current_task}\nNext action: ${mcpInput.next_action}` } : {}),
       };
       const settings = await accountSearchProvider(this.ctx.storage, store).read();
+      timing?.mark("providerSettingsReadAtMs");
       if (contextual && !hasSearchProvider(settings)) {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
@@ -118,6 +128,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       }));
       let offeredPacks: Awaited<ReturnType<typeof packEntries>> = [];
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
+      timing?.mark("assignmentsReadAtMs");
       const approved = assignments === null ? null : new Map(assignments);
       try {
         const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings,
@@ -125,22 +136,27 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
           ...(contextual && principal.kind === "mcp" && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" ? {
             onProviderDiagnostic: ({ outcome, ...diagnostic }) => {
-              if (outcome === "failure") console.warn({ event: "mcp_search_provider_failure", ...diagnostic });
-              else console.info({ event: "mcp_search_provider_success", ...diagnostic });
+              const correlation = timing ? { requestId: timing.requestId } : {};
+              if (outcome === "failure") console.warn({ event: "mcp_search_provider_failure", ...correlation, ...diagnostic });
+              else console.info({ event: "mcp_search_provider_success", ...correlation, ...diagnostic });
             },
           } : {}),
           resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
             : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
           candidates: async () => {
             const entries = await store.projection();
+            timing?.mark("privateCandidatesReadAtMs");
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
               if (request.signal.aborted) throw error;
               if (this.env.ALLOW_UNPUBLISHED_PUBLIC_CATALOG === "true" && error instanceof NoPublishedReleaseError) return [];
               throw new PrivateSkillError(503, "public_catalog_unavailable");
             });
+            timing?.mark("publicCandidatesReadAtMs");
             offeredPacks = await packEntries();
+            timing?.mark("packCandidatesReadAtMs");
             await store.live();
+            timing?.mark("candidatesReadyAtMs");
             return [...entries, ...publicEntries, ...offeredPacks];
           },
         });

@@ -36,6 +36,7 @@ import { dispatchAccountEvents } from "./event-dispatch.ts";
 import { sweepAccountChanges } from "./event-replay.ts";
 import { dispatchAccountControls } from "./event-controls.ts";
 import { privateSkillsRequest } from "../private-skills/api.ts";
+import { PRIVATE_SKILL_SERVICE_PREFIX } from "../../../shared/private-skills.ts";
 import { privateMcpObservationRequest } from "../private-mcp/telemetry-api.ts";
 import { commandsRequest } from "./commands.ts";
 import { privatePacksRequest } from "./private-packs.ts";
@@ -108,11 +109,14 @@ async function body(request: Request): Promise<unknown> {
  */
 export async function activityContentRequest(request: Request, env: ReportEnv): Promise<Response> {
   const url = new URL(request.url);
+  const activityReceivedAtMs = env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" && request.method === "POST" &&
+    url.pathname === `${PRIVATE_SKILL_SERVICE_PREFIX}/mcp/search`
+    ? Date.now() : undefined;
   const deletionResponse = await deletionRequest(request, env);
   if (deletionResponse !== null) return deletionResponse;
   const observationResponse = await privateMcpObservationRequest(request, env);
   if (observationResponse !== null) return observationResponse;
-  const privateResponse = await privateSkillsRequest(request, env);
+  const privateResponse = await privateSkillsRequest(request, env, activityReceivedAtMs);
   if (privateResponse !== null) return privateResponse;
   const commandResponse = await commandsRequest(request, env);
   if (commandResponse !== null) return commandResponse;
