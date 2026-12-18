@@ -159,3 +159,65 @@ test("native MCP recommends only one authorized pinned pack and reads its member
     for (const milestone of milestones) assert.match(message, new RegExp(`${milestone}: \\d{13}`));
   }
 });
+
+for (const change of ["assignment revoked", "pack updated"]) {
+  test(`contextual pack recommendation is withheld when ${change} during provider ranking`, async t => {
+    let mutate, offered = false, changed = false;
+    const f = await fixture(t, { packRecommendationPreview: true, outboundService: async request => {
+      const { messages } = await request.json();
+      const { candidates } = JSON.parse(messages[1].content);
+      const selected = candidates.find(candidate => candidate.name === "Native pack");
+      offered = selected !== undefined;
+      if (offered) {
+        await mutate();
+        changed = true;
+      }
+      const content = JSON.stringify(selected ? [{ id: selected.id, reason: "Synthetic match." }] : []);
+      return Response.json({ choices: [{ message: { content } }] });
+    } });
+    const created = await f.create();
+    assert.equal(created.status, 200);
+    assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+    const issued = await f.pat();
+    const connectionId = issued.connection.connectionId;
+    for (const member of f.definition.members) {
+      const [, , , id, digest] = member.uri.split("/");
+      await f.assign(connectionId, digest, id);
+    }
+    const [, , , skillId] = f.definition.members[0].uri.split("/");
+    let currentDigest;
+    mutate = async () => {
+      if (change === "assignment revoked") {
+        const response = await f.manage("DELETE", { skillId, connectionId }, browser(), "/api/mcp/skill-shelf/assignments");
+        assert.equal(response.status, 200, JSON.stringify(response.body));
+      } else {
+        const response = await f.forward("activity", "https://activity.internal/v1/private-packs/update", {
+          headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify(browser()) },
+          body: { request_id: randomUUID(), acknowledge_private_upload: true, uri: created.body.uri,
+            expected_digest: created.body.digest, definition: { ...f.definition, description: "Updated synthetic pack" } },
+        });
+        assert.equal(response.status, 200, JSON.stringify(response.body));
+        currentDigest = response.body.digest;
+      }
+    };
+    const tool = (name, args) => f.mcp(issued.token, "tools/call", { name, arguments: args });
+    const search = await tool("search_skills", {
+      current_task: "Review a fixture change", next_action: "Run the Native pack for synthetic review",
+    });
+    assert.equal(offered, true, "the original pack was offered before the mutation");
+    assert.equal(changed, true, "the mutation completed before provider ranking returned");
+    const failure = search.body.result;
+    assert.equal(failure?.isError, true, JSON.stringify(search.body));
+    assert.match(failure.content[0].text, /Private catalog unavailable/);
+    assert.equal(failure.structuredContent, undefined, "the provider selection must not escape on conflict");
+
+    const direct = await tool("search_packs", { mode: "explicit", query: "" });
+    assert.equal(direct.body.error, undefined, JSON.stringify(direct.body));
+    const found = direct.body.result.structuredContent.packs;
+    if (change === "assignment revoked") assert.deepEqual(found, []);
+    else {
+      assert.notEqual(currentDigest, created.body.digest);
+      assert.deepEqual(found.map(({ uri, digest }) => ({ uri, digest })), [{ uri: created.body.uri, digest: currentDigest }]);
+    }
+  });
+}

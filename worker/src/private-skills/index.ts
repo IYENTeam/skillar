@@ -125,7 +125,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       }, principal, "skills:read") : undefined;
       const packEntries = async () => packStore === undefined ? [] : packSearchEntries(await searchPrivatePacks(packStore, {
         query: mcpInput!.next_action!, mode: "discovery", offset: 0, limit: 8,
-      }));
+      }, "recommendation"));
       let offeredPacks: Awaited<ReturnType<typeof packEntries>> = [];
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
       timing?.mark("assignmentsReadAtMs");
