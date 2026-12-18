@@ -7,7 +7,7 @@
     "PUBLIC_ORIGIN": "https://skillar-prod-web-pages.pages.dev",
     "ACTIVITY_ENABLED": "false",
     "ACTIVITY_INGEST_ENABLED": "false",
-    "PRIVATE_SKILLS_ENABLED": "false",
+    "PRIVATE_SKILLS_ENABLED": "true",
     "MCP_ENABLED": "true"
   },
   "services": [
