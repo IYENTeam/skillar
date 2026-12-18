@@ -124,7 +124,10 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
           ...(contextual && principal.kind === "mcp" && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" ? {
-            onProviderFailure: failure => console.warn({ event: "mcp_search_provider_failure", ...failure }),
+            onProviderDiagnostic: ({ outcome, ...diagnostic }) => {
+              if (outcome === "failure") console.warn({ event: "mcp_search_provider_failure", ...diagnostic });
+              else console.info({ event: "mcp_search_provider_success", ...diagnostic });
+            },
           } : {}),
           resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
             : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
