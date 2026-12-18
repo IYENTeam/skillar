@@ -28,21 +28,73 @@ for (const [stage, makeResponse, expected] of [
   test(`provider failure reports only safe metadata for ${stage}`, async () => {
     const reports = [];
     await assert.rejects(selectSkills({ ...options, fetcher: async () => makeResponse(),
-      onProviderFailure: failure => reports.push(failure),
+      onProviderDiagnostic: diagnostic => reports.push(diagnostic),
     }), error => error instanceof SearchProviderError &&
       error.message === "Search agent provider request failed" && !error.timedOut);
     assert.equal(reports.length, 1);
-    const [{ elapsedMs, ...fields }] = reports;
+    const [{ startedAtMs, elapsedMs, headersElapsedMs, bodyElapsedMs, ...fields }] = reports;
+    assert.ok(Number.isSafeInteger(startedAtMs) && startedAtMs > 0);
     assert.ok(Number.isFinite(elapsedMs) && elapsedMs >= 0);
-    assert.deepEqual(fields, { stage, ...expected });
+    if (stage === "fetch") assert.equal(headersElapsedMs, undefined);
+    else assert.ok(Number.isFinite(headersElapsedMs) && headersElapsedMs <= elapsedMs);
+    if (stage === "fetch" || stage === "http_status") assert.equal(bodyElapsedMs, undefined);
+    else assert.ok(Number.isFinite(bodyElapsedMs) && bodyElapsedMs >= headersElapsedMs && bodyElapsedMs <= elapsedMs);
+    assert.deepEqual(fields, { outcome: "failure", stage, ...expected });
   });
 }
 
-test("valid choices and no-match responses do not emit provider failure diagnostics", async () => {
-  for (const [content, matches] of [['[{"id":0,"reason":"valid"}]', [candidate]], ["[]", []]]) {
-    const result = await selectSkills({ ...options, fetcher: async () => response(content),
-      onProviderFailure: () => assert.fail("unexpected failure diagnostic"),
-    });
-    assert.deepEqual(result.matches, matches);
-  }
+test("provider success reports both milestones and does not log candidate or response content", async t => {
+  const startedAtMs = 1_790_000_000_000;
+  let now = startedAtMs;
+  t.mock.method(Date, "now", () => now);
+  const reports = [];
+  const result = await selectSkills({ ...options, fetcher: async () => {
+    now += 300;
+    const body = new ReadableStream({ pull(controller) {
+      now += 500;
+      controller.enqueue(new TextEncoder().encode(JSON.stringify({ id: completionId, choices: [
+        { message: { content: '[{"id":0,"reason":"private-reason"}]' } },
+      ] })));
+      controller.close();
+    } }, { highWaterMark: 0 });
+    return new Response(body);
+  }, onProviderDiagnostic: diagnostic => reports.push(diagnostic) });
+  assert.deepEqual(reports, [{ outcome: "success", startedAtMs,
+    headersElapsedMs: 300, bodyElapsedMs: 800, elapsedMs: 800, httpStatus: 200, completionId }]);
+  assert.deepEqual(result.matches, [candidate]);
+  assert.equal(result.reasons.get(candidate), "private-reason");
+});
+
+for (const afterHeaders of [false, true]) {
+  test(`provider timeout ${afterHeaders ? "after" : "before"} headers omits unobserved milestones`, async t => {
+    const startedAtMs = 1_790_000_000_000;
+    let now = startedAtMs;
+    const controller = new AbortController();
+    t.mock.method(Date, "now", () => now);
+    const timeout = t.mock.method(AbortSignal, "timeout", () => controller.signal);
+    const abort = () => {
+      now = startedAtMs + 12_000;
+      controller.abort(new DOMException("fixture timeout", "TimeoutError"));
+      return controller.signal.reason;
+    };
+    const reports = [];
+    await assert.rejects(selectSkills({ ...options, fetcher: async () => {
+      if (!afterHeaders) throw abort();
+      now += 100;
+      return new Response(new ReadableStream({ pull(stream) { stream.error(abort()); } }, { highWaterMark: 0 }));
+    }, onProviderDiagnostic: diagnostic => reports.push(diagnostic) }), error =>
+      error instanceof SearchProviderError && error.timedOut);
+    assert.equal(timeout.mock.callCount(), 1);
+    assert.deepEqual(timeout.mock.calls[0].arguments, [12_000]);
+    assert.deepEqual(reports, [{ outcome: "failure", stage: "timeout", startedAtMs, elapsedMs: 12_000,
+      ...(afterHeaders ? { headersElapsedMs: 100, httpStatus: 200 } : {}) }]);
+  });
+}
+
+test("no eligible candidates skips provider diagnostics", async () => {
+  const result = await selectSkills({ ...options, candidates: () => [],
+    fetcher: () => assert.fail("unexpected fetch"),
+    onProviderDiagnostic: () => assert.fail("unexpected diagnostic"),
+  });
+  assert.deepEqual(result.matches, []);
 });
