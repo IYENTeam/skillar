@@ -13,6 +13,11 @@ async function resolve(store: PrivatePackStore, version: PackVersion) {
   const members = await store.members(definition);
   const head = await store.head(version.name);
   if (head === null || head.tombstoned) throw new PrivatePackError("not_found", 404);
+  return packDetails(version, { definition, members, head });
+}
+
+function packDetails(version: PackVersion,
+  { definition, members, head }: Awaited<ReturnType<PrivatePackStore["readRecommendationCandidate"]>>) {
   return {
     uri: privatePackUri(version.name), digest: version.digest, definition, members,
     created_by: version.created_by, created_at: head.created_at,
@@ -21,7 +26,8 @@ async function resolve(store: PrivatePackStore, version: PackVersion) {
   };
 }
 
-export async function searchPrivatePacks(store: PrivatePackStore, input: z.infer<typeof privatePackSearchSchema>) {
+export async function searchPrivatePacks(store: PrivatePackStore, input: z.infer<typeof privatePackSearchSchema>,
+  surface: "direct" | "recommendation" = "direct") {
   await store.live();
   const rows = await store.env.ACTIVITY.prepare(`SELECT v.* FROM private_pack_versions v
     JOIN private_pack_heads h USING(account_id,generation,name,digest)
@@ -29,8 +35,11 @@ export async function searchPrivatePacks(store: PrivatePackStore, input: z.infer
     .bind(...store.identity()).all();
   const available = [];
   for (const version of z.array(packVersionSchema).parse(rows.results)) {
-    try { available.push(await resolve(store, version)); }
-    catch (error) {
+    try {
+      available.push(surface === "recommendation"
+        ? packDetails(version, await store.readRecommendationCandidate(version))
+        : await resolve(store, version));
+    } catch (error) {
       if (error instanceof PrivatePackError &&
           ["not_found", "pack_tombstoned", "member_unavailable", "member_not_pinned"].includes(error.code)) continue;
       throw error;
@@ -50,11 +59,14 @@ export async function searchPrivatePacks(store: PrivatePackStore, input: z.infer
       updated_by: pack.updated_by, updated_at: pack.updated_at, publication_status: pack.publication_status };
   });
   // ACCOUNTS membership and ACTIVITY metadata are separate authorities, not a distributed transaction.
-  for (const pack of packs) {
-    await store.version(pack.name, pack.digest);
-    await store.members(pack);
+  if (surface === "recommendation") await store.validateRecommendationPage(packs);
+  else {
+    for (const pack of packs) {
+      await store.version(pack.name, pack.digest);
+      await store.members(pack);
+    }
+    await store.live();
   }
-  await store.live();
   return privatePackSearchResultSchema.parse({
     packs, totalMatches: found.length, offset: input.offset, limit: input.limit,
     ...(input.offset + packs.length < found.length ? { nextOffset: input.offset + packs.length } : {}),

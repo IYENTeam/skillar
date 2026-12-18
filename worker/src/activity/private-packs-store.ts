@@ -74,6 +74,12 @@ export class PrivatePackStore {
   }
   async definition(record: Pick<PackVersion, "object_key" | "key_version" | "digest" | "name">) {
     await this.live();
+    const definition = await this.readDefinition(record);
+    if ((await this.head(record.name))?.tombstoned) throw new PrivatePackError("pack_tombstoned", 410);
+    await this.live();
+    return definition;
+  }
+  private async readDefinition(record: Pick<PackVersion, "object_key" | "key_version" | "digest" | "name">) {
     const object = await this.env.ACTIVITY_RAW.get(record.object_key);
     if (object === null) throw new PrivatePackError("pack_integrity");
     const key = await readContentKey(this.env.ACTIVITY, this.principal, this.env.CONTENT_KEYRING, record.key_version);
@@ -91,12 +97,15 @@ export class PrivatePackStore {
       throw error;
     }
     if (definition.name !== record.name) throw new PrivatePackError("pack_integrity");
-    if ((await this.head(record.name))?.tombstoned) throw new PrivatePackError("pack_tombstoned", 410);
-    await this.live();
     return definition;
   }
   async members(definition: PrivatePackDefinition) {
     await this.live();
+    const members = await this.readMembers(definition);
+    await this.live();
+    return members;
+  }
+  private async readMembers(definition: PrivatePackDefinition) {
     const connection = this.principal.kind === "mcp" ? this.principal.connectionId : null;
     const refs = definition.members.map(member => parsePrivateSkillUri(member.uri));
     // One primary query for the entire bounded membership, not three reads per skill/version.
@@ -130,7 +139,23 @@ export class PrivatePackStore {
       resolved.push({ ...member, skill_id: ref.skillId, manifest_digest: ref.digest,
         digest: resource.digest, invocation: entry.invocation, name: entry.name });
     }
-    await this.live();
     return resolved;
+  }
+
+  async readRecommendationCandidate(version: PackVersion) {
+    // The search brackets enumeration and page validation with tenant fences.
+    const definition = await this.readDefinition(version);
+    const members = await this.readMembers(definition);
+    const head = await this.head(version.name);
+    if (head === null || head.tombstoned) throw new PrivatePackError("not_found", 404);
+    return { definition, members, head };
+  }
+
+  async validateRecommendationPage(packs: readonly (PrivatePackDefinition & { digest: string })[]) {
+    for (const pack of packs) {
+      await this.version(pack.name, pack.digest);
+      await this.readMembers(pack);
+    }
+    await this.live();
   }
 }
