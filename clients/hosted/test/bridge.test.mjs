@@ -42,6 +42,7 @@ before(async () => {
     if (id === undefined) return res.writeHead(202).end();
     const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'skillar-fixture', version: '1' } }
       : method === 'tools/list' ? { tools: [{ name: 'search_skills', inputSchema: { type: 'object' } }] }
+      : method === 'tools/call' && params._meta?.fixture === true ? { content: [{ type: 'text', text: JSON.stringify(params._meta) }] }
       : method === 'resources/read' && params.uri === 'skill://fixture/readable' ? { contents: [{ uri: params.uri, text: 'Fixture skill body' }] }
       : { content: [{ type: 'text', text: req.headers.authorization === 'Bearer fixture-injected' ? 'injected' : 'stored' }] };
     json({ jsonrpc: '2.0', id, result });
@@ -102,6 +103,24 @@ test('pi bridge forwards tool discovery and resource reads', async () => {
     assert.deepEqual((await client.readResource({ uri })).contents, [{ uri, text: 'Fixture skill body' }]);
   } finally {
     await client.close();
+  }
+});
+
+test('discovery is opt-in, pi-only, and preserves existing search metadata', async () => {
+  const home = await mkdtemp(join(root, 'discovery-'));
+  const key = 'sh.skillar/discovery-version';
+  for (const [runtime, flags, enabled] of [['pi', ['--discovery-v1'], true], ['pi', [], false], ['codex', ['--discovery-v1'], false]]) {
+    const client = new Client({ name: 'fixture-client', version: '1' });
+    const transport = new StdioClientTransport({ command: 'bun', args: ['--no-env-file', entrypoint, runtime, url, 'file', ...flags], env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected' } });
+    try {
+      await client.connect(transport, { timeout: 10000 });
+      for (const name of ['search_skills', 'load_pack']) {
+        const result = await client.callTool({ name, _meta: { fixture: true } });
+        assert.deepEqual(JSON.parse(result.content[0].text), enabled && name === 'search_skills' ? { fixture: true, [key]: 1 } : { fixture: true });
+      }
+    } finally {
+      await client.close();
+    }
   }
 });
 
