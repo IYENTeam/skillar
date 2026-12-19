@@ -1,10 +1,16 @@
+import type { PrivatePackLoadResult } from "../private-packs.js";
+
 export const DISCOVERY_VERSION_KEY = "sh.skillar/discovery-version";
 
 export type DiscoveryRef = { uri: string; digest: string };
+type PackRequirement = Pick<PrivatePackLoadResult["members"][number]["requirements"][number], "phase" | "selection" | "when">;
+type ReadStep = { step_id: string; before_action: string; required: DiscoveryRef[];
+  pack?: DiscoveryRef; phase?: PackRequirement["phase"]; pack_rules?: (DiscoveryRef & Omit<PackRequirement, "phase">)[] };
+
 export type Discovery = {
   version: 1;
   axes: { id: string; candidates: DiscoveryRef[] }[];
-  read_plan: { step_id: string; before_action: string; required: DiscoveryRef[] }[];
+  read_plan: ReadStep[];
 };
 
 type Selection = {
@@ -75,6 +81,31 @@ export function assembleDiscovery(selection: Selection, resolve: (id: number) =>
   return { version: 1, axes, read_plan };
 }
 
+export function withPackReadPlan(discovery: Discovery, pack: DiscoveryRef,
+  members: PrivatePackLoadResult["members"], mapMember: (ref: DiscoveryRef) => DiscoveryRef = ref => ref): Discovery {
+  const phases = new Map<PackRequirement["phase"], ReadStep>();
+  const key = ({ uri, digest }: DiscoveryRef) => `${uri} ${digest}`;
+  const requiredByPack = new Set<string>();
+  for (const member of members) {
+    const requirement = member.requirements.find(req => req.pack_uri === pack.uri && req.pack_digest === pack.digest);
+    if (!requirement) throw new Error("Missing pinned pack requirement");
+    const ref = mapMember({ uri: member.uri, digest: member.digest });
+    const step = phases.get(member.phase) ?? { step_id: `pack-${member.phase}`, before_action: `Apply pack ${member.phase} phase`,
+      pack, phase: member.phase, required: [], pack_rules: [] };
+    // Keep the authored rule even for required members; it describes their scope of application.
+    if (member.required) {
+      step.required.push(ref);
+      requiredByPack.add(key(ref));
+    }
+    step.pack_rules!.push({ ...ref, selection: requirement.selection, when: requirement.when });
+    phases.set(member.phase, step);
+  }
+  return { ...discovery, read_plan: [...phases.values(), ...discovery.read_plan.flatMap(step => {
+    const required = step.required.filter(ref => !requiredByPack.has(key(ref)));
+    return required.length ? [{ ...step, required }] : [];
+  })] };
+}
+
 export function mapDiscoveryRefs(discovery: Discovery, map: (ref: DiscoveryRef) => DiscoveryRef | null): Discovery {
   function refs(items: DiscoveryRef[]) {
     return items.flatMap(item => map(item) ?? []);
@@ -84,7 +115,11 @@ export function mapDiscoveryRefs(discovery: Discovery, map: (ref: DiscoveryRef) 
     axes: discovery.axes.map(axis => ({ ...axis, candidates: refs(axis.candidates) })),
     read_plan: discovery.read_plan.flatMap(step => {
       const required = refs(step.required);
-      return required.length ? [{ ...step, required }] : [];
+      const pack_rules = step.pack_rules?.flatMap(item => {
+        const ref = map(item);
+        return ref ? [{ ...item, ...ref }] : [];
+      });
+      return required.length || pack_rules?.length ? [{ ...step, required, ...(pack_rules ? { pack_rules } : {}) }] : [];
     }),
   };
 }

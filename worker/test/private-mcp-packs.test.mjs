@@ -109,7 +109,9 @@ test("native MCP recommends only one authorized pinned pack and reads its member
     const { query, candidates } = JSON.parse(messages[1].content);
     calls.push({ query, candidates });
     const selection = candidates.find(candidate => candidate.name === "Native pack");
-    const content = JSON.stringify(selection ? [{ id: selection.id, reason: "Scope and verify the synthetic review." }] : []);
+    const ranked = selection ? [{ id: selection.id, reason: "Scope and verify the synthetic review." }] : [];
+    const content = JSON.stringify(messages[0].content.includes('"before_action"') ?
+      { ranked, axes: [{ id: "review", candidates: [] }], read_plan: [] } : ranked);
     return Response.json({ choices: [{ message: { content } }] });
   } });
   const created = await f.create();
@@ -137,6 +139,16 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   const loaded = (await tool("load_pack", { packs: result.recommendation.packs })).body.result.structuredContent;
   assert.deepEqual(loaded.packs.map(({ uri, digest }) => ({ uri, digest })), pinned);
   assert.deepEqual(loaded.members.map(member => member.phase), ["scope", "investigate", "verify"]);
+  const extended = (await rpc("tools/call", { name: "search_skills", arguments: args,
+    _meta: { "sh.skillar/discovery-version": 1 } })).body.result;
+  assert.equal(extended.isError, undefined, JSON.stringify(extended));
+  assert.deepEqual(JSON.parse(extended.content[0].text), extended.structuredContent);
+  assert.deepEqual(extended.structuredContent.recommendation, result.recommendation);
+  assert.deepEqual(extended.structuredContent.discovery.read_plan, loaded.members.map(member => ({
+    step_id: `pack-${member.phase}`, before_action: `Apply pack ${member.phase} phase`,
+    pack: pinned[0], phase: member.phase, required: [{ uri: member.uri, digest: member.digest }],
+    pack_rules: [{ uri: member.uri, digest: member.digest, selection: member.requirements[0].selection, when: member.requirements[0].when }],
+  })));
   for (const [i, member] of loaded.members.entries()) {
     assert.equal(member.requirements[0].when, f.definition.members[i].when);
     const read = await rpc("resources/read", { uri: member.uri });
@@ -144,10 +156,10 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   }
   const timings = logs.filter(message => message.includes("event: 'mcp_search_activity_timing'"));
   const providers = logs.filter(message => message.includes("event: 'mcp_search_provider_success'"));
-  assert.equal(timings.length, 2, "only the two contextual searches emit timings");
-  assert.equal(providers.length, 2);
+  assert.equal(timings.length, 3, "only contextual searches emit timings");
+  assert.equal(providers.length, 3);
   const id = message => /requestId: '([a-f0-9-]{36})'/.exec(message)?.[1];
-  assert.equal(new Set(timings.map(id)).size, 2);
+  assert.equal(new Set(timings.map(id)).size, 3);
   assert.deepEqual(timings.map(id).sort(), providers.map(id).sort());
   const milestones = ["activityReceivedAtMs", "doDispatchedAtMs", "doFetchAtMs", "doEnteredAtMs",
     "authorityCheckedAtMs", "providerSettingsReadAtMs", "assignmentsReadAtMs", "privateCandidatesReadAtMs",

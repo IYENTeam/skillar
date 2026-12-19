@@ -4,9 +4,9 @@ import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
-import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs } from "../../../shared/dist/search/discovery.js";
+import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs, withPackReadPlan } from "../../../shared/dist/search/discovery.js";
 import { localSearchProvider } from "../search/provider.js";
-import type { PrivatePackAccess } from "./private-packs.js";
+import { toPackMemberUri, type PrivatePackAccess } from "./private-packs.js";
 import { packSearchEntries } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
@@ -82,15 +82,23 @@ export function createSearchTool(deps: ToolDeps) {
           JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()))) {
         throw new Error("Pack authorization or publication changed; retry the search.");
       }
+      const best = all.candidates[0];
+      const packRef = best?.reason?.trim() && best.uri.startsWith("pack://private/") ? { uri: best.uri, digest: best.digest } : undefined;
+      const loadedPack = discovery && packRef && packAccess ? await packAccess.load({ packs: [packRef] }, ctx.signal) : undefined;
+      if (loadedPack && JSON.stringify(connection) !== JSON.stringify(packAccess?.connection())) {
+        throw new Error("Pack authorization changed; retry the search.");
+      }
       const live = discovery && new Map(deps.catalog.list().map(entry => [entry.uri as string, entry.digest]));
-      const extension = discovery === undefined ? {} : { discovery: mapDiscoveryRefs(discovery, ref =>
-        live?.get(ref.uri) === ref.digest ? ref : null) };
+      const checkedDiscovery = discovery && mapDiscoveryRefs(discovery, ref => live?.get(ref.uri) === ref.digest ? ref : null);
+      const extension = checkedDiscovery === undefined ? {} : {
+        discovery: loadedPack && packRef ? withPackReadPlan(checkedDiscovery, packRef, loadedPack.members,
+          ref => ({ ...ref, uri: toPackMemberUri(ref.uri) })) : checkedDiscovery,
+      };
       const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
       const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest);
       attempt.finish("succeeded", { total: all.total, firstCandidateUri: page[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
-      const best = all.candidates[0];
       if ((deps.packs || process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1") && contextual && best?.reason?.trim()) {
         const { uri, digest, invocation, reason } = best;
         const recommendation = uri.startsWith("pack://private/") ? { kind: "pack", packs: [{ uri, digest }], reason }

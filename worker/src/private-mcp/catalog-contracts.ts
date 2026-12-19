@@ -3,7 +3,7 @@ import {
   privateSkillCatalogSchema, privateSkillManifestSchema, privateSkillResourceSchema,
   privateSkillVersionSchema, privateSkillSearchResultSchema, PRIVATE_SKILL_MAX_URI_LENGTH,
 } from "../../../shared/private-skills.ts";
-import { privatePackLoadSchema } from "../../../shared/private-packs.ts";
+import { privatePackLoadSchema, privatePackPhases, privatePackSelectionSchema } from "../../../shared/private-packs.ts";
 import { searchEntrySchema } from "../private-skills/contracts.ts";
 
 /** Matches Local's search tool input, without altering the P10 transport. */
@@ -22,7 +22,12 @@ const discoveryRef = z.strictObject({ uri: z.string().min(1).max(PRIVATE_SKILL_M
 const discoverySchema = z.strictObject({
   version: z.literal(1),
   axes: z.array(z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), candidates: z.array(discoveryRef).max(8) })).max(12),
-  read_plan: z.array(z.strictObject({ step_id: z.string(), before_action: z.string().min(1).max(160), required: z.array(discoveryRef).min(1).max(8) })).max(24),
+  read_plan: z.array(z.strictObject({ step_id: z.string(), before_action: z.string().min(1).max(160), required: z.array(discoveryRef).max(64),
+    pack: privatePackSelectionSchema.optional(), phase: z.enum(privatePackPhases).optional(),
+    pack_rules: z.array(discoveryRef.extend({
+      selection: z.enum(["required", "when_applicable", "when_requested"]), when: z.string().min(1).max(2048),
+    })).min(1).max(64).optional(),
+  })).max(29),
 });
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
   candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({

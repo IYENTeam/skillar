@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
-import { mapDiscoveryRefs } from "../../../shared/search/discovery.ts";
+import { mapDiscoveryRefs, withPackReadPlan } from "../../../shared/search/discovery.ts";
 import { packSearchEntries } from "../../../shared/search/pack-recommendation.ts";
-import { searchPrivatePacks } from "../activity/private-packs-read.ts";
+import { loadPrivatePacks, searchPrivatePacks } from "../activity/private-packs-read.ts";
 import { PrivatePackStore } from "../activity/private-packs-store.ts";
 import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
@@ -180,6 +180,9 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         const hasPublicRefs = discovery?.axes.some(axis => axis.candidates.some(ref => ref.uri.startsWith(publicSkillPrefix)));
         const currentPublic = new Map(hasPublicRefs && publicBucket ?
           (await publicSearchEntries(publicBucket)).map(ref => [ref.uri, ref.digest]) : []);
+        const packRef = packRecommendation?.packs[0];
+        const loadedPack = discovery && packRef && packStore ?
+          await loadPrivatePacks(packStore, { packs: [packRef] }) : undefined;
         if (discoveryEnabled) {
           await store.live();
           await checkAssignments();
@@ -189,7 +192,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         // Do not put task context into the consented search observation.
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
           candidates: result.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/")),
-          ...(checkedDiscovery === undefined ? {} : { discovery: checkedDiscovery }),
+          ...(checkedDiscovery === undefined ? {} : { discovery: loadedPack && packRef ? withPackReadPlan(checkedDiscovery, packRef, loadedPack.members) : checkedDiscovery }),
           ...(packRecommendation === undefined ? {} : { packRecommendation }),
           ...(restrictedMatch ? { abstained: { reason: "permission_denied",
             hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
