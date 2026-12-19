@@ -4,8 +4,9 @@ export const DISCOVERY_VERSION_KEY = "sh.skillar/discovery-version";
 
 export type DiscoveryRef = { uri: string; digest: string };
 type PackRequirement = Pick<PrivatePackLoadResult["members"][number]["requirements"][number], "phase" | "selection" | "when">;
+type PackRule = DiscoveryRef & Omit<PackRequirement, "phase"> & { before_task_action?: string };
 type ReadStep = { step_id: string; before_action: string; required: DiscoveryRef[];
-  pack?: DiscoveryRef; phase?: PackRequirement["phase"]; pack_rules?: (DiscoveryRef & Omit<PackRequirement, "phase">)[] };
+  pack?: DiscoveryRef; phase?: PackRequirement["phase"]; pack_rules?: PackRule[] };
 
 export type Discovery = {
   version: 1;
@@ -85,23 +86,29 @@ export function withPackReadPlan(discovery: Discovery, pack: DiscoveryRef,
   members: PrivatePackLoadResult["members"], mapMember: (ref: DiscoveryRef) => DiscoveryRef = ref => ref): Discovery {
   const phases = new Map<PackRequirement["phase"], ReadStep>();
   const key = ({ uri, digest }: DiscoveryRef) => `${uri} ${digest}`;
-  const requiredByPack = new Set<string>();
+  const taskDeadlines = new Map<string, string>();
+  for (const step of discovery.read_plan) {
+    for (const ref of step.required) {
+      if (!taskDeadlines.has(key(ref))) taskDeadlines.set(key(ref), step.before_action);
+    }
+  }
+  const conditional = new Set<string>();
   for (const member of members) {
     const requirement = member.requirements.find(req => req.pack_uri === pack.uri && req.pack_digest === pack.digest);
     if (!requirement) throw new Error("Missing pinned pack requirement");
     const ref = mapMember({ uri: member.uri, digest: member.digest });
     const step = phases.get(member.phase) ?? { step_id: `pack-${member.phase}`, before_action: `Apply pack ${member.phase} phase`,
       pack, phase: member.phase, required: [], pack_rules: [] };
-    // Keep the authored rule even for required members; it describes their scope of application.
-    if (member.required) {
-      step.required.push(ref);
-      requiredByPack.add(key(ref));
-    }
-    step.pack_rules!.push({ ...ref, selection: requirement.selection, when: requirement.when });
+    const deadline = taskDeadlines.get(key(ref));
+    // A task deadline can advance the read without moving the pack rule.
+    if (member.required && !deadline) step.required.push(ref);
+    if (!member.required) conditional.add(key(ref));
+    step.pack_rules!.push({ ...ref, selection: requirement.selection, when: requirement.when,
+      ...(deadline === undefined ? {} : { before_task_action: deadline }) });
     phases.set(member.phase, step);
   }
   return { ...discovery, read_plan: [...phases.values(), ...discovery.read_plan.flatMap(step => {
-    const required = step.required.filter(ref => !requiredByPack.has(key(ref)));
+    const required = step.required.filter(ref => !conditional.has(key(ref)));
     return required.length ? [{ ...step, required }] : [];
   })] };
 }

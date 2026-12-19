@@ -21,6 +21,10 @@ isolated profile to opt in. Only `search_skills` requests from that bridge
 advertise version 1. An unflagged profile retains the legacy contract. For
 compound tasks, use the returned stage plan rather than reapplying the legacy
 recommendation. Load an indicated pinned pack first and keep its member rules.
+For a member with `before_task_action`, read the pinned body once before the
+first applicable task action or pack phase, then reuse it. Keep pack application
+in phase order. For conditional members this deadline applies only if the
+original rule selects the member; it does not make their body mandatory.
 
 For controlled runs, load a pi extension last that calls `attachReadObservation`
 from `session-observation.mjs`. Supply predeclared `expected` pinned references

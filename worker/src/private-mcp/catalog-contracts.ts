@@ -26,6 +26,7 @@ const discoverySchema = z.strictObject({
     pack: privatePackSelectionSchema.optional(), phase: z.enum(privatePackPhases).optional(),
     pack_rules: z.array(discoveryRef.extend({
       selection: z.enum(["required", "when_applicable", "when_requested"]), when: z.string().min(1).max(2048),
+      before_task_action: z.string().min(1).max(160).optional(),
     })).min(1).max(64).optional(),
   })).max(29),
 });
