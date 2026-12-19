@@ -4,10 +4,9 @@ import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
-import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs, withPackReadPlan } from "../../../shared/dist/search/discovery.js";
 import { localSearchProvider } from "../search/provider.js";
 import { toPackMemberUri, type PrivatePackAccess } from "./private-packs.js";
-import { packSearchEntries } from "./pack-wire.js";
+import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs, packSearchEntries, withPackReadPlan } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
