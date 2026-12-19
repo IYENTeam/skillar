@@ -1,4 +1,5 @@
 import { createReadObserver } from './provider-observation.mjs';
+import { observeResponsesFetch } from './responses-transport.mjs';
 
 function oneText(content) {
   return content?.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
@@ -20,12 +21,20 @@ function searchTrace(content) {
 // Register last in a controlled, non-persisted pi profile. Pi's payload hook
 // chains modifiers; earlier observers cannot attest to what later modifiers send.
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
-  searchTool = 'mcp_skillar_search_skills' }) {
+  searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint }) {
   let observer, pending, requestSequence = 0, started = false;
   const executions = new Map();
   const action = event => {
     for (const step of actionSteps(event)) observer.action(step);
   };
+  let restoreFetch = () => {};
+  if (responsesEndpoint) {
+    const fetch = globalThis.fetch;
+    const wrapped = observeResponsesFetch(fetch, responsesEndpoint, payload =>
+      observer?.observeResponsesAttempt(++requestSequence, payload));
+    globalThis.fetch = wrapped;
+    restoreFetch = () => { if (globalThis.fetch === wrapped) globalThis.fetch = fetch; };
+  }
   pi.on('before_agent_start', () => {
     if (started) {
       observer?.gap();
@@ -40,7 +49,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     if (event.toolName === searchTool) {
       if (executions.has(event.toolCallId)) observer.gap();
       executions.set(event.toolCallId, 'search');
-    } else if (event.toolName === 'mcp_read_resource' && event.input?.server === 'skillar') {
+    } else if (event.toolName === 'mcp_read_resource' && event.input?.server === readServer) {
       observer.read({ toolCallId: event.toolCallId, uri: event.input.uri });
       executions.set(event.toolCallId, 'read');
     }
@@ -52,7 +61,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     if (execution === 'read') observer.readResult(event.toolCallId, { failed: event.isError, body: oneText(event.content) });
   });
   pi.on('before_provider_request', event => {
-    if (!observer) return;
+    if (!observer || responsesEndpoint) return;
     if (pending) observer.gap();
     pending = { id: ++requestSequence, accepted: false };
     observer.providerRequest(pending.id, event.payload);
@@ -74,6 +83,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     if (observer && event.message.role === 'assistant') action(event);
   });
   pi.on('agent_end', event => {
+    restoreFetch();
     if (!observer) return;
     if (pending || executions.size) observer.gap();
     const last = event.messages?.at(-1);
@@ -82,6 +92,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     executions.clear();
   });
   pi.on('session_shutdown', () => {
+    restoreFetch();
     observer?.end(false);
     observer = pending = undefined;
     executions.clear();

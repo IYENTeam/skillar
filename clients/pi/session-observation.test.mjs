@@ -9,20 +9,22 @@ const digest = createHash('sha256').update(body).digest('hex');
 const searchTool = 'mcp_skillar_search_skills';
 const readTool = 'mcp_read_resource';
 
-function session() {
+function session(options = {}) {
   const handlers = new Map(), logs = [];
   attachReadObservation({ on: (name, fn) => handlers.set(name, fn) }, {
     runId: 'fixture', expected: [{ uri, digest, stepId: 'write' }], write: item => logs.push(item),
     actionSteps: event => event.toolName === 'write' ? ['write'] : [],
+    ...options,
   });
   const emit = (type, detail = {}) => handlers.get(type)({ type, ...detail });
   emit('before_agent_start');
   emit('tool_call', { toolName: searchTool, toolCallId: 'search-call' });
   emit('tool_result', { toolCallId: 'search-call', content: [{ type: 'text', text: '{"trace_id":"trace"}' }] });
   return {
-    read(failed = false) {
-      emit('tool_call', { toolName: readTool, toolCallId: 'skill-call', input: { server: 'skillar', uri } });
-      emit('tool_result', { toolCallId: 'skill-call', isError: failed, content: [{ type: 'text', text: body }] });
+    logs,
+    read(failed = false, toolCallId = 'skill-call') {
+      emit('tool_call', { toolName: readTool, toolCallId, input: { server: options.readServer ?? 'skillar', uri } });
+      emit('tool_result', { toolCallId, isError: failed, content: [{ type: 'text', text: body }] });
     },
     request(content = body, id = 'skill-call') {
       emit('before_provider_request', { payload: { messages: [{ role: 'tool', content, tool_call_id: id }] } });
@@ -61,4 +63,80 @@ test('aborted run cannot establish successful delivery', () => {
   const s = session();
   s.read(); s.request(); s.response(); s.action();
   assert.equal(s.result('aborted'), 'unknown');
+});
+
+const endpoint = 'https://chatgpt.com/backend-api/codex/responses';
+const created = 'event: response.created\r\ndata: {"type":"response.created","response":{"id":"resp_fixture"}}\r\n\r\n';
+const output = (text = body, call_id = 'skill-call') => ({ type: 'function_call_output', call_id, output: text });
+const post = (...input) => fetch(endpoint, { method: 'POST', body: JSON.stringify({ stream: true, input }) });
+
+function sse(text = created, status = 200, url = endpoint) {
+  const chunks = [text.slice(0, 27), text.slice(27)];
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    },
+  }), { status, headers: { 'content-type': 'text/event-stream' } });
+  return Object.defineProperty(response, 'url', { value: url });
+}
+
+function responsesTest(name, scenario) {
+  test(`Responses: ${name}`, async () => {
+    const original = globalThis.fetch;
+    try { await scenario(); } finally { globalThis.fetch = original; }
+  });
+}
+
+for (const [name, input, reply, status] of [
+  ['split SSE start and composite tool ID', [output()], () => sse(), 'on_time'],
+  ['wrong call ID', [output(body, 'different')], () => sse(), 'unknown'],
+  ['truncated body', [output(body.slice(0, -1))], () => sse(), 'unknown'],
+  ['repeated output for the same call', [output(), output('different')], () => sse(), 'unknown'],
+  ['missing start', [output()], () => sse(': ping\n\n'), 'unknown'],
+  ['error before start', [output()], () => sse('data: {"type":"error"}\n\n' + created), 'unknown'],
+  ['failed attempt', [output()], () => sse(created, 429), 'unknown'],
+  ['different response endpoint', [output()], () => sse(created, 200, 'https://other.example/responses'), 'unknown'],
+]) responsesTest(name, async () => {
+  globalThis.fetch = async () => reply();
+  const original = globalThis.fetch;
+  const s = session({ responsesEndpoint: endpoint, readServer: 'skillar-dev' });
+  s.read(false, 'skill-call|fc_item');
+  s.request(); s.response(); // Legacy assistant lifecycle is not proof in Responses mode.
+  const res = await post(...input);
+  assert.equal(await res.text(), await reply().text());
+  s.action();
+  assert.equal(s.result(), status);
+  assert.equal(globalThis.fetch, original);
+  if (status === 'on_time') {
+    assert.equal(s.logs.find(event => event.type === 'delivered').requestId, 1);
+  }
+});
+
+responsesTest('a concurrent response cannot verify the failed matching attempt', async () => {
+  let reject;
+  globalThis.fetch = async (_url, { body: wire }) => {
+    if (JSON.parse(wire).input.length) return new Promise((_, fail) => { reject = fail; });
+    return sse();
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  const first = assert.rejects(post(output()), /failed attempt/);
+  await (await post()).text();
+  reject(new Error('failed attempt'));
+  await first;
+  s.action();
+  assert.equal(s.result(), 'unknown');
+});
+
+responsesTest('matching retry counts at its own start, after the action', async () => {
+  let attempt = 0;
+  globalThis.fetch = async () => ++attempt === 1 ? sse(created, 429) : sse();
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  await (await post(output())).text();
+  s.action();
+  await (await post(output())).text();
+  assert.equal(s.result(), 'late');
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId), [2]);
 });

@@ -8,6 +8,7 @@ const digestOf = text => createHash('sha256').update(text, 'utf8').digest('hex')
 export function createReadObserver({ runId, expected, write }) {
   const events = [];
   const attempts = new Map();
+  const responseCalls = new Map();
   let traceId;
   let request;
   let closed = false;
@@ -26,8 +27,11 @@ export function createReadObserver({ runId, expected, write }) {
     read({ toolCallId, uri }) {
       const ref = expected.find(item => item.uri === uri);
       if (!ref) return;
-      if (!traceId || !toolCallId || attempts.has(toolCallId)) return emit('gap');
+      if (!traceId || typeof toolCallId !== 'string' || !toolCallId || attempts.has(toolCallId)) return emit('gap');
       attempts.set(toolCallId, { digest: ref.digest, state: 'pending' });
+      // Pi can carry both the Responses call ID and the output item ID.
+      const callId = toolCallId.split('|', 1)[0];
+      responseCalls.set(callId, responseCalls.has(callId) ? null : toolCallId);
       emit('read', { uri, digest: ref.digest, toolCallId });
     },
     readResult(toolCallId, result) {
@@ -58,6 +62,29 @@ export function createReadObserver({ runId, expected, write }) {
       for (const toolCallId of request.verified) emit('delivered', { toolCallId });
       request = undefined;
     },
+    observeResponsesAttempt(requestId, payload) {
+      const matched = new Set();
+      const seen = new Set();
+      for (const item of Array.isArray(payload?.input) ? payload.input : []) {
+        if (item?.type !== 'function_call_output' || typeof item.call_id !== 'string') continue;
+        const id = responseCalls.get(item.call_id);
+        const attempt = attempts.get(id);
+        if (seen.has(item.call_id)) matched.delete(id);
+        else if (attempt?.state === 'verified' && typeof item.output === 'string' &&
+          digestOf(item.output) === attempt.digest) matched.add(id);
+        seen.add(item.call_id);
+      }
+      if (!matched.size) return;
+      let started = false;
+      return () => {
+        if (started || closed) return;
+        started = true;
+        for (const toolCallId of matched) {
+          const callId = toolCallId.split('|', 1)[0];
+          if (responseCalls.get(callId) === toolCallId) emit('delivered', { toolCallId, requestId });
+        }
+      };
+    },
     action(stepId) { emit('action', { stepId }); },
     gap() { emit('gap'); },
     end(normal) {
@@ -69,6 +96,7 @@ export function createReadObserver({ runId, expected, write }) {
         write({ runId, traceId, uri, digest, stepId, status: classifyRead(events, { uri, digest, stepId }) });
       }
       attempts.clear();
+      responseCalls.clear();
       request = undefined;
     },
   };

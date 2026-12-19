@@ -34,3 +34,18 @@ Completions profile with no subsequent payload modifiers. The observer uses an
 accepted request and assistant response start, not HTTP success or tool output
 alone. Unsupported or incomplete evidence is inconclusive. Keep the output
 restricted to internal metadata and do not capture raw pi JSON events.
+
+For a Responses API preflight, pass `responsesEndpoint` to the same adapter
+(for the Codex route, `https://chatgpt.com/backend-api/codex/responses`). Use
+an isolated, single-run profile with `transport: sse`, model fallback and
+auxiliary model calls disabled, and the same settings on both sides. If the
+MCP registration is named `skillar-dev`, set `readServer: 'skillar-dev'` and
+pass the actual registered search tool name as `searchTool`. The
+adapter wraps the runtime's global `fetch` until run end or shutdown. It
+hashes the pinned `function_call_output` in the actual POST and requires a
+`response.created` event from that same HTTP attempt before emitting
+`delivered`. Neither an assistant lifecycle event alone nor HTTP 200 is
+sufficient. WebSocket or a provider that bypasses global `fetch` cannot
+confirm delivery. Before counting any official run, check a live preflight
+for `search`, `read`, `delivered` (with `requestId`), `action` and a normal
+`end` under one `runId`, in the expected order. Do not use raw trace mode.
