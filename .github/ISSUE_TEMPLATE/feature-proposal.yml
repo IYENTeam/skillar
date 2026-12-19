@@ -1,0 +1,58 @@
+name: Feature proposal
+description: Suggest a change to Skillar and show how it would help.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. If you find the same request, add your example there.
+        Write in plain English. You can leave implementation details to the maintainers.
+        This issue is public. Remove secrets, private links, and identifying details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and who it affects
+      description: What are you trying to do? Describe what happens today and who runs into the problem.
+      placeholder: When I …, I have to …, which means …
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+      description: How do you handle this today? What makes that difficult?
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: What should Skillar do? Mention any decisions the user should control.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: Give one input or event and the result you expect. Include relevant tool versions if known.
+      placeholder: |
+        Starting point — A skill relies on a command that a tool has changed.
+        Event — The tool updates to a version that removes the command.
+        Expected result — Skillar flags the affected skill and lets me review a suggested change.
+    validations:
+      required: true
+  - type: textarea
+    id: exclusions
+    attributes:
+      label: Out of scope
+      description: What should stay the same or wait for a separate proposal?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What other approaches did you consider? Where do they fall short?
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to contribute?
+      options:
+        - "Yes"
+        - "No"
