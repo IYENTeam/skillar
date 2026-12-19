@@ -44,7 +44,10 @@ pass the actual registered search tool name as `searchTool`. The
 adapter wraps the runtime's global `fetch` until run end or shutdown. It
 hashes the pinned `function_call_output` in the actual POST and requires a
 `response.created` event from that same HTTP attempt before emitting
-`delivered`. Neither an assistant lifecycle event alone nor HTTP 200 is
+`delivered`. For `Content-Encoding: zstd`, the observer decompresses in
+memory with a 16 MiB input and output limit; the original POST is unchanged.
+If the runtime cannot decode the payload or the limit is exceeded, delivery
+is inconclusive. Neither an assistant lifecycle event alone nor HTTP 200 is
 sufficient. WebSocket or a provider that bypasses global `fetch` cannot
 confirm delivery. Before counting any official run, check a live preflight
 for `search`, `read`, `delivered` (with `requestId`), `action` and a normal

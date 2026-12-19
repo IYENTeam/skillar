@@ -1,3 +1,7 @@
+import * as zlib from 'node:zlib';
+
+const maxZstdBodyBytes = 16 * 1024 * 1024;
+
 // Observe only the initial SSE event, with a bounded buffer. Do not log wire data.
 function watchStart(body, started, requireSsePrefix) {
   const decoder = new TextDecoder();
@@ -37,9 +41,19 @@ function watchStart(body, started, requireSsePrefix) {
   }));
 }
 
-function parsePostBody(body) {
+function parsePostBody(body, headers) {
   try {
-    if (body instanceof ArrayBuffer || body instanceof Uint8Array) {
+    const encoding = new Headers(headers).get('content-encoding')?.trim().toLowerCase();
+    const binary = body instanceof ArrayBuffer || body instanceof Uint8Array;
+    if (encoding && encoding !== 'identity') {
+      if (encoding !== 'zstd' || !binary || body.byteLength > maxZstdBodyBytes) return;
+      // Inspect decoded bytes without changing the request forwarded to fetch.
+      body = zlib.zstdDecompressSync(body instanceof ArrayBuffer ? new Uint8Array(body) : body, {
+        maxOutputLength: maxZstdBodyBytes,
+        params: { [zlib.constants.ZSTD_d_windowLogMax]: 24 },
+      });
+    }
+    if (binary) {
       body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
     }
     if (typeof body === 'string') return JSON.parse(body);
@@ -57,7 +71,7 @@ export function observeResponsesFetch(fetch, endpoint, observeAttempt) {
     const destination = input instanceof URL ? input.href : input;
     let started;
     if (destination === url.href && init?.method === 'POST') {
-      const payload = parsePostBody(init.body);
+      const payload = parsePostBody(init.body, init.headers);
       if (payload?.stream === true) started = observeAttempt(payload);
     }
     const response = await fetch.call(this, input, init);

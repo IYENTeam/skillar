@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import * as zlib from 'node:zlib';
 import { attachReadObservation } from './session-observation.mjs';
 
 const body = '# Full skill body\n';
@@ -137,6 +138,39 @@ for (const [name, makeWire, text, contentType, expected] of [
   const response = await fetch(endpoint, { method: 'POST', body: wire });
   assert.equal(response.headers.get('content-type'), contentType);
   assert.equal(await response.text(), text);
+  s.action();
+  assert.equal(s.result(), expected);
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId),
+    expected === 'on_time' ? [1] : []);
+});
+
+const compressedPayload = text => zlib.zstdCompressSync(JSON.stringify({ stream: true, input: [output(text)] }));
+
+for (const [name, headers, makeWire, expected] of [
+  ['zstd ArrayBuffer', { 'Content-Encoding': 'zstd' }, () => Uint8Array.from(compressedPayload()).buffer, 'on_time'],
+  ['zstd offset Uint8Array', new Headers({ 'Content-Encoding': 'ZSTD' }), () => {
+    const frame = compressedPayload();
+    const padded = new Uint8Array(frame.length + 2).fill(0xff);
+    padded.set(frame, 1);
+    return padded.subarray(1, -1);
+  }, 'on_time'],
+  ['zstd truncated frame', [['Content-Encoding', 'zstd']], () => compressedPayload().subarray(0, -1), 'unknown'],
+  ['zstd incomplete skill body', { 'Content-Encoding': 'zstd' }, () => compressedPayload(body.slice(0, -1)), 'unknown'],
+  ['zstd output exceeds limit', { 'Content-Encoding': 'zstd' }, () =>
+    zlib.zstdCompressSync(JSON.stringify({ stream: true, input: [output()], padding: 'x'.repeat(16 * 1024 * 1024) })), 'unknown'],
+  ['unannounced zstd frame', {}, () => compressedPayload(), 'unknown'],
+  ['unsupported encoding', { 'Content-Encoding': 'gzip' }, () => new TextEncoder().encode(
+    JSON.stringify({ stream: true, input: [output()] })), 'unknown'],
+]) responsesTest(name, async () => {
+  const wire = makeWire();
+  const init = { method: 'POST', headers, body: wire };
+  globalThis.fetch = async (_url, forwarded) => {
+    assert.equal(forwarded, init);
+    return sse(created, 200, endpoint, null);
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  assert.equal(await (await fetch(endpoint, init)).text(), created);
   s.action();
   assert.equal(s.result(), expected);
   assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId),
