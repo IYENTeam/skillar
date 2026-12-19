@@ -1,5 +1,5 @@
 // Observe only the initial SSE event, with a bounded buffer. Do not log wire data.
-function watchStart(body, started) {
+function watchStart(body, started, requireSsePrefix) {
   const decoder = new TextDecoder();
   let prefix = '';
   let data = [];
@@ -25,6 +25,8 @@ function watchStart(body, started) {
             try { event = JSON.parse(data.join('\n')); } catch { /* Not a Responses event. */ }
             if ((!eventType || eventType === 'response.created') && event?.type === 'response.created' &&
               typeof event.response?.id === 'string' && event.response.id) started();
+          } else if (requireSsePrefix && !/^(?::|(?:id|retry):)/.test(line)) {
+            watching = false;
           }
         }
         if (!remaining) watching = false;
@@ -33,6 +35,15 @@ function watchStart(body, started) {
       controller.enqueue(chunk);
     },
   }));
+}
+
+function parsePostBody(body) {
+  try {
+    if (body instanceof ArrayBuffer || body instanceof Uint8Array) {
+      body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
+    }
+    if (typeof body === 'string') return JSON.parse(body);
+  } catch { /* Unrecognized wire payload. */ }
 }
 
 // Opt in only in a dedicated, single-run profile. Each invocation owns its own
@@ -45,15 +56,16 @@ export function observeResponsesFetch(fetch, endpoint, observeAttempt) {
   return async function (input, init) {
     const destination = input instanceof URL ? input.href : input;
     let started;
-    if (destination === url.href && init?.method === 'POST' && typeof init.body === 'string') {
-      let payload;
-      try { payload = JSON.parse(init.body); } catch { /* Unrecognized wire payload. */ }
+    if (destination === url.href && init?.method === 'POST') {
+      const payload = parsePostBody(init.body);
       if (payload?.stream === true) started = observeAttempt(payload);
     }
     const response = await fetch.call(this, input, init);
-    if (!started || !response.ok || response.redirected || response.url !== url.href || !response.body ||
-      !/^text\/event-stream\s*(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return response;
-    const observed = new Response(watchStart(response.body, started), response);
+    if (!started || !response.ok || response.redirected || response.url !== url.href || !response.body) return response;
+    const contentType = response.headers.get('content-type');
+    // Some transports omit the header. The first complete SSE event must still prove start.
+    if (contentType !== null && !/^text\/event-stream\s*(?:;|$)/i.test(contentType)) return response;
+    const observed = new Response(watchStart(response.body, started, contentType === null), response);
     // The Response constructor does not preserve network metadata.
     return Object.defineProperties(observed, {
       url: { value: response.url }, redirected: { value: response.redirected }, type: { value: response.type },

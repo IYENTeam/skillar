@@ -70,14 +70,14 @@ const created = 'event: response.created\r\ndata: {"type":"response.created","re
 const output = (text = body, call_id = 'skill-call') => ({ type: 'function_call_output', call_id, output: text });
 const post = (...input) => fetch(endpoint, { method: 'POST', body: JSON.stringify({ stream: true, input }) });
 
-function sse(text = created, status = 200, url = endpoint) {
+function sse(text = created, status = 200, url = endpoint, contentType = 'text/event-stream') {
   const chunks = [text.slice(0, 27), text.slice(27)];
   const response = new Response(new ReadableStream({
     start(controller) {
       for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
       controller.close();
     },
-  }), { status, headers: { 'content-type': 'text/event-stream' } });
+  }), { status, headers: contentType === null ? {} : { 'content-type': contentType } });
   return Object.defineProperty(response, 'url', { value: url });
 }
 
@@ -111,6 +111,36 @@ for (const [name, input, reply, status] of [
   if (status === 'on_time') {
     assert.equal(s.logs.find(event => event.type === 'delivered').requestId, 1);
   }
+});
+
+for (const [name, makeWire, text, contentType, expected] of [
+  ['ArrayBuffer and headerless SSE', bytes => bytes.buffer, ': ping\r\n\r\n' + created, null, 'on_time'],
+  ['offset Uint8Array and headerless SSE', bytes => {
+    const padded = new Uint8Array(bytes.length + 2).fill(0xff);
+    padded.set(bytes, 1);
+    return padded.subarray(1, -1);
+  }, created, null, 'on_time'],
+  ['headerless JSON', bytes => bytes.buffer, '{"type":"response.created","response":{"id":"resp_fixture"}}', null, 'unknown'],
+  ['headerless non-SSE prefix', bytes => bytes.buffer, 'not an event\n' + created, null, 'unknown'],
+  ['headerless incomplete frame', bytes => bytes.buffer, created.slice(0, -2), null, 'unknown'],
+  ['headerless error before start', bytes => bytes.buffer, 'data: {"type":"error"}\n\n' + created, null, 'unknown'],
+  ['explicit non-SSE content type', bytes => bytes.buffer, created, 'application/json', 'unknown'],
+  ['invalid UTF-8', bytes => { bytes[0] = 0xff; return bytes; }, created, null, 'unknown'],
+]) responsesTest(name, async () => {
+  const wire = makeWire(new TextEncoder().encode(JSON.stringify({ stream: true, input: [output()] })));
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init.body, wire);
+    return sse(text, 200, endpoint, contentType);
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  const response = await fetch(endpoint, { method: 'POST', body: wire });
+  assert.equal(response.headers.get('content-type'), contentType);
+  assert.equal(await response.text(), text);
+  s.action();
+  assert.equal(s.result(), expected);
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId),
+    expected === 'on_time' ? [1] : []);
 });
 
 responsesTest('a concurrent response cannot verify the failed matching attempt', async () => {
