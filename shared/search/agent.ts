@@ -1,4 +1,4 @@
-import { assembleDiscovery, discoveryPrompt, parseDiscoverySelection } from "./discovery.js";
+import { assembleDiscovery, discoveryPrompt, parseDiscoverySelection } from "./discovery.ts";
 
 export type ProviderSettings = {
   SKILLAR_SEARCH_BASE_URL?: string | undefined;
