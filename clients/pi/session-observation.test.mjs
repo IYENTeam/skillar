@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { test } from 'node:test';
+import * as zlib from 'node:zlib';
+import { attachReadObservation } from './session-observation.mjs';
+
+const body = '# Full skill body\n';
+const uri = 'skill://private/fixture/version/SKILL.md';
+const digest = createHash('sha256').update(body).digest('hex');
+const searchTool = 'mcp_skillar_search_skills';
+const readTool = 'mcp_read_resource';
+
+function session(options = {}) {
+  const handlers = new Map(), logs = [];
+  attachReadObservation({ on: (name, fn) => handlers.set(name, fn) }, {
+    runId: 'fixture', expected: [{ uri, digest, stepId: 'write' }], write: item => logs.push(item),
+    actionSteps: event => event.toolName === 'write' ? ['write'] : [],
+    ...options,
+  });
+  const emit = (type, detail = {}) => handlers.get(type)({ type, ...detail });
+  emit('before_agent_start');
+  emit('tool_call', { toolName: searchTool, toolCallId: 'search-call' });
+  emit('tool_result', { toolCallId: 'search-call', content: [{ type: 'text', text: '{"trace_id":"trace"}' }] });
+  return {
+    logs,
+    read(failed = false, toolCallId = 'skill-call') {
+      emit('tool_call', { toolName: readTool, toolCallId, input: { server: options.readServer ?? 'skillar', uri } });
+      emit('tool_result', { toolCallId, isError: failed, content: [{ type: 'text', text: body }] });
+    },
+    request(content = body, id = 'skill-call') {
+      emit('before_provider_request', { payload: { messages: [{ role: 'tool', content, tool_call_id: id }] } });
+    },
+    response(status = 200, start = true) {
+      emit('after_provider_response', { status });
+      if (start) emit('message_start', { message: { role: 'assistant' } });
+    },
+    action() {
+      emit('tool_call', { toolName: 'write', toolCallId: 'write-call', input: { content: 'private artifact' } });
+    },
+    result(stopReason = 'stop') {
+      emit('agent_end', { messages: [{ role: 'assistant', stopReason }] });
+      assert.doesNotMatch(JSON.stringify(logs), /Full skill body|private artifact/);
+      assert.equal(logs.at(-1).traceId, 'trace');
+      return logs.at(-1).status;
+    },
+  };
+}
+
+for (const [name, simulate, expected] of [
+  ['full tool result on the matching accepted request before action', s => { s.read(); s.request(); s.response(); s.action(); }, 'on_time'],
+  ['full tool result after action', s => { s.action(); s.read(); s.request(); s.response(); }, 'late'],
+  ['explicit read failure', s => { s.read(true); s.action(); }, 'failed'],
+  ['normal end without read', s => { s.action(); }, 'unread'],
+  ['no observed action', s => { s.read(); s.request(); s.response(); }, 'unknown'],
+  ['truncated provider payload', s => { s.read(); s.request(body.slice(0, -1)); s.response(); s.action(); }, 'unknown'],
+  ['provider tool call ID differs', s => { s.read(); s.request(body, 'different'); s.response(); s.action(); }, 'unknown'],
+  ['HTTP success without a response start', s => { s.read(); s.request(); s.response(200, false); s.action(); }, 'unknown'],
+  ['provider request rejected', s => { s.read(); s.request(); s.response(429, false); s.action(); }, 'unknown'],
+]) {
+  test(name, () => { const s = session(); simulate(s); assert.equal(s.result(), expected); });
+}
+
+test('aborted run cannot establish successful delivery', () => {
+  const s = session();
+  s.read(); s.request(); s.response(); s.action();
+  assert.equal(s.result('aborted'), 'unknown');
+});
+
+const endpoint = 'https://chatgpt.com/backend-api/codex/responses';
+const created = 'event: response.created\r\ndata: {"type":"response.created","response":{"id":"resp_fixture"}}\r\n\r\n';
+const output = (text = body, call_id = 'skill-call') => ({ type: 'function_call_output', call_id, output: text });
+const post = (...input) => fetch(endpoint, { method: 'POST', body: JSON.stringify({ stream: true, input }) });
+
+function sse(text = created, status = 200, url = endpoint, contentType = 'text/event-stream') {
+  const chunks = [text.slice(0, 27), text.slice(27)];
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    },
+  }), { status, headers: contentType === null ? {} : { 'content-type': contentType } });
+  return Object.defineProperty(response, 'url', { value: url });
+}
+
+function responsesTest(name, scenario) {
+  test(`Responses: ${name}`, async () => {
+    const original = globalThis.fetch;
+    try { await scenario(); } finally { globalThis.fetch = original; }
+  });
+}
+
+for (const [name, input, reply, status] of [
+  ['split SSE start and composite tool ID', [output()], () => sse(), 'on_time'],
+  ['wrong call ID', [output(body, 'different')], () => sse(), 'unknown'],
+  ['truncated body', [output(body.slice(0, -1))], () => sse(), 'unknown'],
+  ['repeated output for the same call', [output(), output('different')], () => sse(), 'unknown'],
+  ['missing start', [output()], () => sse(': ping\n\n'), 'unknown'],
+  ['error before start', [output()], () => sse('data: {"type":"error"}\n\n' + created), 'unknown'],
+  ['failed attempt', [output()], () => sse(created, 429), 'unknown'],
+  ['different response endpoint', [output()], () => sse(created, 200, 'https://other.example/responses'), 'unknown'],
+]) responsesTest(name, async () => {
+  globalThis.fetch = async () => reply();
+  const original = globalThis.fetch;
+  const s = session({ responsesEndpoint: endpoint, readServer: 'skillar-dev' });
+  s.read(false, 'skill-call|fc_item');
+  s.request(); s.response(); // Legacy assistant lifecycle is not proof in Responses mode.
+  const res = await post(...input);
+  assert.equal(await res.text(), await reply().text());
+  s.action();
+  assert.equal(s.result(), status);
+  assert.equal(globalThis.fetch, original);
+  if (status === 'on_time') {
+    assert.equal(s.logs.find(event => event.type === 'delivered').requestId, 1);
+  }
+});
+
+for (const [name, makeWire, text, contentType, expected] of [
+  ['ArrayBuffer and headerless SSE', bytes => bytes.buffer, ': ping\r\n\r\n' + created, null, 'on_time'],
+  ['offset Uint8Array and headerless SSE', bytes => {
+    const padded = new Uint8Array(bytes.length + 2).fill(0xff);
+    padded.set(bytes, 1);
+    return padded.subarray(1, -1);
+  }, created, null, 'on_time'],
+  ['headerless JSON', bytes => bytes.buffer, '{"type":"response.created","response":{"id":"resp_fixture"}}', null, 'unknown'],
+  ['headerless non-SSE prefix', bytes => bytes.buffer, 'not an event\n' + created, null, 'unknown'],
+  ['headerless incomplete frame', bytes => bytes.buffer, created.slice(0, -2), null, 'unknown'],
+  ['headerless error before start', bytes => bytes.buffer, 'data: {"type":"error"}\n\n' + created, null, 'unknown'],
+  ['explicit non-SSE content type', bytes => bytes.buffer, created, 'application/json', 'unknown'],
+  ['invalid UTF-8', bytes => { bytes[0] = 0xff; return bytes; }, created, null, 'unknown'],
+]) responsesTest(name, async () => {
+  const wire = makeWire(new TextEncoder().encode(JSON.stringify({ stream: true, input: [output()] })));
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init.body, wire);
+    return sse(text, 200, endpoint, contentType);
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  const response = await fetch(endpoint, { method: 'POST', body: wire });
+  assert.equal(response.headers.get('content-type'), contentType);
+  assert.equal(await response.text(), text);
+  s.action();
+  assert.equal(s.result(), expected);
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId),
+    expected === 'on_time' ? [1] : []);
+});
+
+const compressedPayload = text => zlib.zstdCompressSync(JSON.stringify({ stream: true, input: [output(text)] }));
+
+for (const [name, headers, makeWire, expected] of [
+  ['zstd ArrayBuffer', { 'Content-Encoding': 'zstd' }, () => Uint8Array.from(compressedPayload()).buffer, 'on_time'],
+  ['zstd offset Uint8Array', new Headers({ 'Content-Encoding': 'ZSTD' }), () => {
+    const frame = compressedPayload();
+    const padded = new Uint8Array(frame.length + 2).fill(0xff);
+    padded.set(frame, 1);
+    return padded.subarray(1, -1);
+  }, 'on_time'],
+  ['zstd truncated frame', [['Content-Encoding', 'zstd']], () => compressedPayload().subarray(0, -1), 'unknown'],
+  ['zstd incomplete skill body', { 'Content-Encoding': 'zstd' }, () => compressedPayload(body.slice(0, -1)), 'unknown'],
+  ['zstd output exceeds limit', { 'Content-Encoding': 'zstd' }, () =>
+    zlib.zstdCompressSync(JSON.stringify({ stream: true, input: [output()], padding: 'x'.repeat(16 * 1024 * 1024) })), 'unknown'],
+  ['unannounced zstd frame', {}, () => compressedPayload(), 'unknown'],
+  ['unsupported encoding', { 'Content-Encoding': 'gzip' }, () => new TextEncoder().encode(
+    JSON.stringify({ stream: true, input: [output()] })), 'unknown'],
+]) responsesTest(name, async () => {
+  const wire = makeWire();
+  const init = { method: 'POST', headers, body: wire };
+  globalThis.fetch = async (_url, forwarded) => {
+    assert.equal(forwarded, init);
+    return sse(created, 200, endpoint, null);
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  assert.equal(await (await fetch(endpoint, init)).text(), created);
+  s.action();
+  assert.equal(s.result(), expected);
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId),
+    expected === 'on_time' ? [1] : []);
+});
+
+responsesTest('a concurrent response cannot verify the failed matching attempt', async () => {
+  let reject;
+  globalThis.fetch = async (_url, { body: wire }) => {
+    if (JSON.parse(wire).input.length) return new Promise((_, fail) => { reject = fail; });
+    return sse();
+  };
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  const first = assert.rejects(post(output()), /failed attempt/);
+  await (await post()).text();
+  reject(new Error('failed attempt'));
+  await first;
+  s.action();
+  assert.equal(s.result(), 'unknown');
+});
+
+responsesTest('matching retry counts at its own start, after the action', async () => {
+  let attempt = 0;
+  globalThis.fetch = async () => ++attempt === 1 ? sse(created, 429) : sse();
+  const s = session({ responsesEndpoint: endpoint });
+  s.read();
+  await (await post(output())).text();
+  s.action();
+  await (await post(output())).text();
+  assert.equal(s.result(), 'late');
+  assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId), [2]);
+});

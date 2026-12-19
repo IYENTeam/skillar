@@ -16,12 +16,13 @@ export const remotePackage = "mcp-remote@0.14.3";
 export const oauthMetadata = JSON.stringify({ client_name: "Skillar for Gajae Code", scope: "skills:read" });
 export const omoOauthMetadata = JSON.stringify({ client_name: "Skillar for OmO", scope: "skills:read" });
 
-export function parseArgs(args, { hosted = false } = {}) {
+export function parseArgs(args, { hosted = false, piDiscovery = false } = {}) {
   const options = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--help") options.help = true;
+    else if (piDiscovery && arg === "--discovery-v1") options.discovery = true;
     else if (hosted && arg === "--store" && ["file", "keychain"].includes(args[i + 1])) options.store = args[++i];
     else if (arg === "--agent-dir" && args[i + 1] && !args[i + 1].startsWith("--")) options.agentDir = resolve(args[++i]);
     else throw new Error(`Unknown or incomplete argument: ${arg}. Use --help.`);
@@ -65,8 +66,10 @@ export function hostedTransport(runtime, store = "file", env = process.env) {
   return { command: "bun", args: ["--no-env-file", fileURLToPath(new URL("./hosted/bridge.mjs", import.meta.url)), runtime, url, store] };
 }
 
-export function piTransport(store, env = process.env) {
-  return { type: "stdio", ...hostedTransport("pi", store, env), exposure: "direct" };
+export function piTransport(store, env = process.env, { discovery = false } = {}) {
+  const transport = hostedTransport("pi", store, env);
+  if (discovery) transport.args.push("--discovery-v1");
+  return { type: "stdio", ...transport, exposure: "direct" };
 }
 
 function oauthBridgeTransport(agentDir, metadata, env) {

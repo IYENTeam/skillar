@@ -9,10 +9,13 @@ import { fixtureSearchEnv } from "../../scripts/test-search-provider.mjs";
 
 async function fixture(t, options) {
   const f = await createPrivateMcpNativeFixture(t, options), members = [];
-  for (const phase of ["scope", "investigate", "verify"]) {
+  const specs = [["scope", "scope", "required"], ["investigate", "investigate", "required"], ["verify", "verify", "required"]];
+  if (options?.includeConditional) specs.splice(2, 0,
+    ["optional-browser", "investigate", "when_applicable"], ["optional-handoff", "investigate", "when_requested"]);
+  for (const [name, phase, selection] of specs) {
     const id = randomUUID(), packet = await createPrivateSkillPackage([{
       path: "SKILL.md", mediaType: "text/markdown",
-      bytes: new TextEncoder().encode(`---\nname: ${phase}\ndescription: Synthetic pack ${phase}\n---\nSynthetic body.\n`),
+      bytes: new TextEncoder().encode(`---\nname: ${name}\ndescription: Synthetic pack ${name}\n---\nSynthetic body.\n`),
     }]);
     const published = await f.publish(packet, null, browser(), id);
     assert.equal(published.status, 200);
@@ -22,7 +25,7 @@ async function fixture(t, options) {
     assert.equal(pinned.status, 200);
     members.push({
       uri: `skillar://private/${id}/${packet.manifestDigest}/SKILL.md`,
-      phase, selection: "required", when: `Synthetic ${phase} condition`,
+      phase, selection, when: `Synthetic ${name} condition`,
     });
   }
   const definition = {
@@ -109,7 +112,9 @@ test("native MCP recommends only one authorized pinned pack and reads its member
     const { query, candidates } = JSON.parse(messages[1].content);
     calls.push({ query, candidates });
     const selection = candidates.find(candidate => candidate.name === "Native pack");
-    const content = JSON.stringify(selection ? [{ id: selection.id, reason: "Scope and verify the synthetic review." }] : []);
+    const ranked = selection ? [{ id: selection.id, reason: "Scope and verify the synthetic review." }] : [];
+    const content = JSON.stringify(messages[0].content.includes('"before_action"') ?
+      { ranked, axes: [{ id: "review", candidates: [] }], read_plan: [] } : ranked);
     return Response.json({ choices: [{ message: { content } }] });
   } });
   const created = await f.create();
@@ -137,6 +142,16 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   const loaded = (await tool("load_pack", { packs: result.recommendation.packs })).body.result.structuredContent;
   assert.deepEqual(loaded.packs.map(({ uri, digest }) => ({ uri, digest })), pinned);
   assert.deepEqual(loaded.members.map(member => member.phase), ["scope", "investigate", "verify"]);
+  const extended = (await rpc("tools/call", { name: "search_skills", arguments: args,
+    _meta: { "sh.skillar/discovery-version": 1 } })).body.result;
+  assert.equal(extended.isError, undefined, JSON.stringify(extended));
+  assert.deepEqual(JSON.parse(extended.content[0].text), extended.structuredContent);
+  assert.deepEqual(extended.structuredContent.recommendation, result.recommendation);
+  assert.deepEqual(extended.structuredContent.discovery.read_plan, loaded.members.map(member => ({
+    step_id: `pack-${member.phase}`, before_action: `Apply pack ${member.phase} phase`,
+    pack: pinned[0], phase: member.phase, required: [{ uri: member.uri, digest: member.digest }],
+    pack_rules: [{ uri: member.uri, digest: member.digest, selection: member.requirements[0].selection, when: member.requirements[0].when }],
+  })));
   for (const [i, member] of loaded.members.entries()) {
     assert.equal(member.requirements[0].when, f.definition.members[i].when);
     const read = await rpc("resources/read", { uri: member.uri });
@@ -144,10 +159,10 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   }
   const timings = logs.filter(message => message.includes("event: 'mcp_search_activity_timing'"));
   const providers = logs.filter(message => message.includes("event: 'mcp_search_provider_success'"));
-  assert.equal(timings.length, 2, "only the two contextual searches emit timings");
-  assert.equal(providers.length, 2);
+  assert.equal(timings.length, 3, "only contextual searches emit timings");
+  assert.equal(providers.length, 3);
   const id = message => /requestId: '([a-f0-9-]{36})'/.exec(message)?.[1];
-  assert.equal(new Set(timings.map(id)).size, 2);
+  assert.equal(new Set(timings.map(id)).size, 3);
   assert.deepEqual(timings.map(id).sort(), providers.map(id).sort());
   const milestones = ["activityReceivedAtMs", "doDispatchedAtMs", "doFetchAtMs", "doEnteredAtMs",
     "authorityCheckedAtMs", "providerSettingsReadAtMs", "assignmentsReadAtMs", "privateCandidatesReadAtMs",
@@ -158,6 +173,53 @@ test("native MCP recommends only one authorized pinned pack and reads its member
       ["event", "requestId", ...milestones].sort(), "only allowlisted metadata is logged");
     for (const milestone of milestones) assert.match(message, new RegExp(`${milestone}: \\d{13}`));
   }
+});
+
+test("native MCP preserves earlier task deadlines without promoting conditional pack members", async t => {
+  const before = "Analyze the project";
+  const f = await fixture(t, { includeConditional: true, packRecommendationPreview: true, outboundService: async request => {
+    const { messages } = await request.json();
+    const { candidates } = JSON.parse(messages[1].content);
+    const pack = candidates.find(candidate => candidate.name === "Native pack");
+    const required = ["verify", "optional-browser", "optional-handoff"].map(name =>
+      candidates.find(candidate => candidate.name === name).id);
+    const content = JSON.stringify({ ranked: [{ id: pack.id, reason: "Review the project." }],
+      axes: [{ id: "project", candidates: required }], read_plan: [{ before_action: before, required }] });
+    return Response.json({ choices: [{ message: { content } }] });
+  } });
+  const created = await f.create();
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const issued = await f.pat();
+  for (const member of f.definition.members) {
+    const [, , , id, digest] = member.uri.split("/");
+    await f.assign(issued.connection.connectionId, digest, id);
+  }
+  const tool = (name, args, _meta) => f.mcp(issued.token, "tools/call", { name, arguments: args, _meta });
+  const extended = (await tool("search_skills", { current_task: "Analyze the project and review it",
+    next_action: "Run the Native pack for the synthetic review" }, { "sh.skillar/discovery-version": 1 })).body.result;
+  assert.equal(extended.isError, undefined, JSON.stringify(extended));
+  assert.deepEqual(JSON.parse(extended.content[0].text), extended.structuredContent);
+  const { discovery, recommendation } = extended.structuredContent;
+  assert.equal(recommendation.kind, "pack");
+  const [pack] = recommendation.packs;
+  const loaded = (await tool("load_pack", { packs: [pack] })).body.result.structuredContent;
+  const [scope, investigate, browser, handoff, verify] = loaded.members;
+  const ref = ({ uri, digest }) => ({ uri, digest });
+  const rule = (member, deadline) => {
+    const [{ selection, when }] = member.requirements;
+    return { ...ref(member), selection, when, ...(deadline ? { before_task_action: deadline } : {}) };
+  };
+  assert.deepEqual(discovery.axes, [{ id: "project", candidates: [verify, browser, handoff].map(ref) }]);
+  assert.deepEqual(discovery.read_plan, [
+    { step_id: "pack-scope", before_action: "Apply pack scope phase", pack, phase: "scope",
+      required: [ref(scope)], pack_rules: [rule(scope)] },
+    { step_id: "pack-investigate", before_action: "Apply pack investigate phase", pack, phase: "investigate",
+      required: [ref(investigate)], pack_rules: [rule(investigate), rule(browser, before), rule(handoff, before)] },
+    { step_id: "pack-verify", before_action: "Apply pack verify phase", pack, phase: "verify",
+      required: [], pack_rules: [rule(verify, before)] },
+    { step_id: "step-1", before_action: before, required: [ref(verify)] },
+  ]);
 });
 
 for (const change of ["assignment revoked", "pack updated"]) {

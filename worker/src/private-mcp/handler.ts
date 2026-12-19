@@ -1,3 +1,4 @@
+import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs } from "../../../shared/search/discovery.ts";
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   McpServer, ProtocolError, ProtocolErrorCode, ResourceTemplate,
@@ -114,14 +115,18 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     inputSchema: mcpSearchSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
-    const response = await backend.search(input, ctx.mcpReq.signal).catch((error: unknown) => {
+    const extended = input.current_task !== undefined && ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1;
+    const response = await backend.search(input, ctx.mcpReq.signal, extended).catch((error: unknown) => {
       if (error instanceof SearchToolError) return error;
       throw error;
     });
     if (response instanceof SearchToolError) {
       return { isError: true, content: [{ type: "text", text: response.message }] };
     }
-    const { packRecommendation, ...result } = response;
+    const { packRecommendation, discovery, ...result } = response;
+    const extension = extended && discovery ? { discovery: mapDiscoveryRefs(discovery, ref => ({
+      ...ref, uri: ref.uri.startsWith(publicSkillPrefix) ? ref.uri : mcpUri(ref.uri),
+    })) } : {};
     const candidates = result.candidates.map(candidate => ({
       ...candidate, uri: candidate.uri.startsWith(publicSkillPrefix) ? candidate.uri : mcpUri(candidate.uri),
       matched: [...candidate.matched],
@@ -135,11 +140,12 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
       kind: "skill", uri: best.uri, digest: best.digest, invocation: best.invocation, reason: best.reason,
     } : undefined);
     if (preview && input.current_task !== undefined && recommendation !== undefined) {
-      const body = { trace_id: result.traceId, recommendation };
+      const body = { trace_id: result.traceId, recommendation, ...extension };
       return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
     }
     const body = {
       trace_id: result.traceId,
+      ...extension,
       candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
         ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
       ...(result.abstained === undefined ? {} : { abstained: result.abstained }),

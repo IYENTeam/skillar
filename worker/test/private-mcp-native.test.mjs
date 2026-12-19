@@ -478,6 +478,16 @@ test("hosted task search filters semantic matches before returning ranks, reason
     const { messages } = await req.json();
     const data = JSON.parse(messages[1].content);
     requests.push({ url: req.url, ...data });
+    if (messages[0].content.includes("short-lowercase-slug")) {
+      const project = data.candidates.filter(c => c.name === "private-a").map(c => c.id);
+      const publicIds = data.candidates.filter(c => c.name === "published-original").map(c => c.id);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        ranked: [...project, ...publicIds].map(id => ({ id, reason: "Pinned match" })),
+        axes: [{ id: "project", candidates: project }, { id: "deliverable", candidates: publicIds }],
+        read_plan: [{ before_action: "Analyze rollout", required: project },
+          { before_action: "Write report", required: publicIds }],
+      }) } }] });
+    }
     const selected = data.candidates.filter(c => c.description === "Current rollout guide" ||
       (data.query.endsWith(fallback.next_action) && c.name === "published-original"));
     return Response.json({ choices: [{ message: { content: JSON.stringify(selected.map(({ id }) => ({ id, reason }))) } }] });
@@ -509,8 +519,9 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
   const foreign = await f.manage("POST", { name: "foreign connection", expiresInDays: 1, recordActivity: false }, browser("b"));
   assert.equal(foreign.status, 201);
-  const search = async (token, args) => {
-    const reply = completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args }));
+  const search = async (token, args, version) => {
+    const reply = completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args,
+      ...(version === undefined ? {} : { _meta: { "sh.skillar/discovery-version": version } }) }));
     assert.equal(reply.isError, undefined, JSON.stringify(reply));
     assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
     return reply.structuredContent;
@@ -554,6 +565,25 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
   const read = completed(await f.mcp(unassigned.token, "resources/read", { uri: publicUri }));
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
+  const args = { ...fallback, limit: 1 };
+  const extended = await search(assigned.token, args, 1);
+  assert.equal(extended.candidates.length, 1);
+  assert.deepEqual(extended.discovery, {
+    version: 1,
+    axes: [{ id: "project", candidates: [{ uri: wire(first), digest: approved.candidates[0].digest }] },
+      { id: "deliverable", candidates: [{ uri: publicUri, digest: file.digest }] }],
+    read_plan: [{ step_id: "step-1", before_action: "Analyze rollout", required: [{ uri: wire(first), digest: approved.candidates[0].digest }] },
+      { step_id: "step-2", before_action: "Write report", required: [{ uri: publicUri, digest: file.digest }] }],
+  });
+  assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["private-a", "published-original"]);
+  const noAssignment = await search(unassigned.token, args, 1);
+  assert.deepEqual(noAssignment.discovery.axes[0], { id: "project", candidates: [] });
+  assert.deepEqual(noAssignment.discovery.read_plan, extended.discovery.read_plan.slice(1));
+  assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["published-original"]);
+  const unsupportedVersion = await search(unassigned.token, args, 2);
+  assert.equal(unsupportedVersion.discovery, undefined);
+  assert.deepEqual(unsupportedVersion.candidates, alternative.candidates);
+
 });
 
 test("task context and a legacy query share hosted MCP selection; abstention differs from provider failures", { timeout: 35000 }, async t => {

@@ -66,6 +66,7 @@ jobs:
           shared: "true"
       - run: bun run test
         working-directory: shared
+      - run: bun test clients/pi/*.test.mjs
       - run: bun install --frozen-lockfile && bun run build && bun run test
         working-directory: server
       - run: bun install --frozen-lockfile && node --test test/*.test.mjs

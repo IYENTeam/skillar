@@ -4,7 +4,8 @@ import { endpoint } from '../runtime-install.mjs';
 import { credentialStore, injected, tokenEnv } from './credentials.mjs';
 import { refreshSession, sameOriginFetch } from './oauth.mjs';
 
-const [runtime, url, backend] = process.argv.slice(2);
+const [runtime, url, backend, contract] = process.argv.slice(2);
+const discovery = runtime === 'pi' && contract === '--discovery-v1';
 const recovery = `Run bun clients/hosted/login.mjs ${runtime} --store ${backend} or replace ${tokenEnv}.`;
 
 async function bridge() {
@@ -56,7 +57,10 @@ async function bridge() {
   let initializeId;
   local.onmessage = message => {
     if (message.method === 'initialize') initializeId = message.id;
-    void remote.send(message).catch(error => {
+    const outgoing = discovery && message.method === 'tools/call' && message.params?.name === 'search_skills'
+      ? { ...message, params: { ...message.params, _meta: { ...message.params._meta, 'sh.skillar/discovery-version': 1 } } }
+      : message;
+    void remote.send(outgoing).catch(error => {
       const description = diagnostic(error);
       if (message.id !== undefined && message.method) {
         void local.send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: description } });
