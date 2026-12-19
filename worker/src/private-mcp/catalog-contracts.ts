@@ -18,11 +18,18 @@ export const mcpSearchSchema = z.strictObject({
   (current_task === undefined && next_action === undefined) ||
   (query === undefined && current_task !== undefined && next_action !== undefined),
   "Send either query or both current_task and next_action.").readonly();
+const discoveryRef = z.strictObject({ uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH), digest: z.string().min(1) });
+const discoverySchema = z.strictObject({
+  version: z.literal(1),
+  axes: z.array(z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), candidates: z.array(discoveryRef).max(8) })).max(12),
+  read_plan: z.array(z.strictObject({ step_id: z.string(), before_action: z.string().min(1).max(160), required: z.array(discoveryRef).min(1).max(8) })).max(24),
+});
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
   candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({
     reason: z.string().min(1).max(240).optional(),
   }).readonly()).max(50).readonly(),
   total: z.number().int().nonnegative().safe(),
+  discovery: discoverySchema.optional(),
   packRecommendation: privatePackLoadSchema.unwrap().extend({
     kind: z.literal("pack"), reason: z.string().trim().min(1).max(240),
   }).optional(),

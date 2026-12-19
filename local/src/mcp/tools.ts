@@ -4,6 +4,7 @@ import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
+import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs } from "../../../shared/dist/search/discovery.js";
 import { localSearchProvider } from "../search/provider.js";
 import type { PrivatePackAccess } from "./private-packs.js";
 import { packSearchEntries } from "./pack-wire.js";
@@ -65,12 +66,13 @@ export function createSearchTool(deps: ToolDeps) {
       if (!parsed.success) throw parsed.error;
       const { current_task, next_action, ...legacyInput } = parsed.data;
       const contextual = current_task !== undefined;
+      const extended = contextual && ctx.meta?.[DISCOVERY_VERSION_KEY] === 1;
       const input = contextual ? { ...legacyInput, query: `Current task: ${current_task}\nNext action: ${next_action}` } : legacyInput;
       const packAccess = contextual && legacyInput.mode !== "automatic" ? deps.packs : undefined;
       const connection = packAccess?.connection();
       const queryPacks = () => packAccess!.search({ query: next_action!, mode: "discovery", offset: 0, limit: 8 }, ctx.signal);
       let offeredPacks: ReturnType<typeof packSearchEntries> = [];
-      const all = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, requireQuery: true,
+      const { discovery, ...all } = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, discovery: extended, requireQuery: true,
         candidates: async () => {
           if (connection) offeredPacks = packSearchEntries(await queryPacks());
           return [...deps.catalog.list(), ...offeredPacks];
@@ -80,6 +82,9 @@ export function createSearchTool(deps: ToolDeps) {
           JSON.stringify(connection) !== JSON.stringify(packAccess?.connection()))) {
         throw new Error("Pack authorization or publication changed; retry the search.");
       }
+      const live = discovery && new Map(deps.catalog.list().map(entry => [entry.uri as string, entry.digest]));
+      const extension = discovery === undefined ? {} : { discovery: mapDiscoveryRefs(discovery, ref =>
+        live?.get(ref.uri) === ref.digest ? ref : null) };
       const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
       const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
@@ -90,11 +95,12 @@ export function createSearchTool(deps: ToolDeps) {
         const { uri, digest, invocation, reason } = best;
         const recommendation = uri.startsWith("pack://private/") ? { kind: "pack", packs: [{ uri, digest }], reason }
           : { kind: "skill", uri, digest, invocation, reason };
-        const body = { trace_id: all.traceId, recommendation };
+        const body = { trace_id: all.traceId, recommendation, ...extension };
         return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
       }
       const body = {
         trace_id: all.traceId,
+        ...extension,
         candidates: page.map(({ uri, name, description, score, rank, invocation, digest, reason }) => ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
         ...(all.abstained ? { abstained: all.abstained } : {}),
         total: all.total,
