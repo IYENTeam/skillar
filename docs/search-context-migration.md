@@ -18,6 +18,23 @@ In `next_action`, describe the concrete action you will take next. Omit secrets 
 from the payload entirely, including if it was sent together with the new fields.
 Only `search_skills` is changing; keep using the advertised inputs for `search_packs`.
 
+## Discover skills for a task
+
+Before the first search, identify the parts of the request that may need different
+skills. Include the goal and any relevant project or domain, deliverable format,
+and tool or verification intent together in `current_task`. For example, to explain
+how a project works with UML diagrams, include both the project and UML diagrams.
+Use `next_action` for the concrete step you will take immediately next.
+
+When the agent uses a once-per-task discovery policy, send all this context in that
+one call. Do not run a separate search per part or retry when there is no relevant
+recommendation. Continue the task without a skill in that case.
+
+When multiple recommendations apply, read each relevant skill's full body using
+its returned reference before starting the step it governs. Search results and
+pack metadata do not count as reading the body. For a pack, follow the returned
+member order, phases, and conditions.
+
 ## Update your client and configure search
 
 - **Hosted:** Sign in to the [search provider settings](https://skillar.sh/dashboard/#search-provider)
