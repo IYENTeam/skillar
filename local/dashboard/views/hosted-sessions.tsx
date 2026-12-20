@@ -231,15 +231,15 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const anchored = anchor !== null;
   const detailOpen = Boolean(route.peek);
   return <><section hidden={detailOpen} className="sessions-console pe-console hs-list" data-pe-screen="sessions-table" aria-busy={busy}>
-    <h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1>
+    <div className="dashboard-body-hero"><img src="/dashboard-art/sessions.png" alt="" /><h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1></div>
     <div className="session-toolbar"><TableToolbar>
       <TimePeriodSelect label="기간(최근 활동 기준)" icon="calendar" value={period}
         options={[{ value: "all", label: "전체 기간" }, { value: "custom", label: "지정 기간", disabled: true },
           { value: "7", label: "최근 7일" }, { value: "30", label: "최근 30일" },
           { value: "60", label: "최근 60일" }, { value: "90", label: "최근 90일" }]}
         onChange={days => { if (days === "7" || days === "30" || days === "60" || days === "90" || days === "all") setPeriod(days); }} />
-      <label className="hs-source">출처 <select value={sourceKey ?? ""} aria-label="출처" onChange={event => setSourceKey(event.currentTarget.value || null)}>
-        <option value="">출처 전체 ({hosted.sources.length})</option>
+      <label className="hs-source"><span className="sr-only">출처</span><select value={sourceKey ?? ""} aria-label="출처" onChange={event => setSourceKey(event.currentTarget.value || null)}>
+        <option value="">출처 전체</option>
         {hosted.sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
       </select></label>
       <label className="hs-runtime"><span className="sr-only">실행 환경</span><select value={runtimes[0] ?? ""} onChange={event => {
@@ -336,8 +336,8 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   const eventName = (event: EventRow) => event.kind === "search" ? "스킬 검색" : kindLabel(event.kind);
   return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
     <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
-    <h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
-    <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p>
+    <div className="dashboard-body-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
+    <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p></div></div>
     {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}
     <div className="hs-detail-grid">
       <section aria-labelledby="hs-timeline-title">

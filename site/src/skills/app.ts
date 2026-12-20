@@ -171,14 +171,14 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   const listView = { ...view, tab: "document" };
   const packsView = { ...view, tab: "packs" };
   const libraryLink = (name: string, next: SkillsView, current: boolean) => h("a", {
-    href: skillsViewUrl(next), className: `button ${current ? "primary" : "secondary"}`,
+    href: skillsViewUrl(next), className: "library-tab",
     "aria-current": current ? "page" : undefined,
   }, name);
   return h("div", null,
     h(AccountLine, { user: phase.user }),
-    h(SkillsHeading, { name: !view.full ? "스킬" : resolved !== null && resolved.skillId === selected ? resolved.name
+    h(SkillsHeading, { name: !view.full ? "스킬 보관함" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
-    selected === null && h("nav", { className: "cluster", "aria-label": "스킬 보관함" },
+    selected === null && h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
       libraryLink("내 스킬", listView, !showPacks), libraryLink("비공개 팩", packsView, showPacks)),
     showPacks && h(PrivatePacks, { signal, onUnauthorized: expire }),
     !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
