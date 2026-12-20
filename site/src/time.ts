@@ -9,3 +9,11 @@ export function shortKstDate(milliseconds: number): string {
   const day = kstDay(milliseconds);
   return `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 }
+
+const relativeTime = new Intl.RelativeTimeFormat("ko-KR", { numeric: "auto" });
+export function formatRelative(ms: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (minutes < 60) return relativeTime.format(-minutes, "minute");
+  if (minutes < 1440) return relativeTime.format(-Math.floor(minutes / 60), "hour");
+  return relativeTime.format(-Math.floor(minutes / 1440), "day");
+}

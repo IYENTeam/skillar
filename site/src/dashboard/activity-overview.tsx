@@ -8,6 +8,7 @@ import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
 import { formatWhen, shortId } from "./status";
 import { isUnauthorized, readProfiles } from "./api";
+import { formatRelative } from "../time";
 import "./activity-overview.css";
 
 const metrics = [
@@ -26,14 +27,6 @@ const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
 const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
-const relativeTime = new Intl.RelativeTimeFormat("ko-KR", { numeric: "auto" });
-function formatRelative(ms: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - ms) / 60_000));
-  if (minutes < 60) return relativeTime.format(-minutes, "minute");
-  if (minutes < 1440) return relativeTime.format(-Math.floor(minutes / 60), "hour");
-  return relativeTime.format(-Math.floor(minutes / 1440), "day");
-}
-
 type Period = "7" | "30" | "90";
 
 async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, expire: () => void): Promise<SkillRanking> {
