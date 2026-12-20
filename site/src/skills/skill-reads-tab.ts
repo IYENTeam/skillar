@@ -11,9 +11,10 @@ const PERIODS = [7, 30, 90] as const;
  * 두 지표는 기준이 달라(일별 집계 vs 처음 읽은 시각) 제목에 기준을 적고 같은 기간 값으로 보이지 않게 따로 둔다.
  * 본문은 열지 않는다. 집계 전이거나 읽을 수 없으면 0이 아니라 "—"다.
  */
-export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, onDays }: {
+export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, onDays, onVersion }: {
   /** 목록 상단의 기간(주소의 period)을 그대로 따른다. onDays는 목록이 없는 전체 화면에서만 주어진다. */
   readonly days: 7 | 30 | 90; readonly onDays?: (days: 7 | 30 | 90) => void;
+  readonly onVersion?: ((digest: string) => void) | undefined;
   readonly detail: PrivateSkillDetail; readonly signal: AbortSignal; readonly onUnauthorized: () => void; readonly active: boolean;
 }) {
   const activity = useLibraryActivity([detail.skill], active, signal, onUnauthorized, days);
@@ -43,7 +44,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
       known && agents.length > 0 && h("details", { className: "skill-read-agents" }, h("summary", null, "읽은 에이전트 보기"), h("p", { className: "note" }, agents.join(", "))),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
         activity.reason === "empty" ? "수집된 기록이 아직 없습니다." : "집계를 읽을 수 없거나 아직 준비 중입니다.")),
-    h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days }));
+    h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days, onVersion }));
 }
 
 export function SkillReadsHelp({ days }: { readonly days: number }) {

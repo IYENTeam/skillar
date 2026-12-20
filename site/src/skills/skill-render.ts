@@ -1,6 +1,6 @@
 import { DEFAULT_SKILL_PERIOD } from "./view-state.ts";
 import {createElement as h} from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PrivateSkillDetail, PrivateSkillDigest } from "../../../shared/dist/private-skills.js";
 import { deleteVersion, setHead, setPinned } from "./api.ts";
@@ -33,8 +33,8 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     openConfirmation, confirmation, onBack, skillId, signal, onUnauthorized, summary, workspace, digest, versionPreview } = controller;
   const [localTab, setLocalTab] = useState("document");
   const tab = workspace.view?.tab ?? localTab;
-  const changeTab = (next: string) => {
-    if (workspace.view) workspace.onViewChange?.({ ...workspace.view, tab: next });
+  const changeTab = (next: string, version = workspace.view?.digest ?? "") => {
+    if (workspace.view) workspace.onViewChange?.({ ...workspace.view, tab: next, digest: version });
     else setLocalTab(next);
   };
   const advancedTab = tab === "compare" || tab === "files";
@@ -45,7 +45,15 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     if (workspace.view) workspace.onViewChange?.({ ...workspace.view, digest: next });
   };
   const backSlot = workspace.view?.full ? document.getElementById("skill-detail-back-slot") : null;
-  const toolsSlot = workspace.view?.full ? document.getElementById("skill-view-options") : null;
+  const actionsSlot = workspace.view?.full ? document.getElementById("skill-heading-actions") : null;
+  const editorRef = useRef<HTMLDetailsElement>(null);
+  const [openEditor, setOpenEditor] = useState(false);
+  useEffect(() => {
+    if (!openEditor || tab !== "document" || !editorRef.current) return;
+    editorRef.current.open = true;
+    editorRef.current.querySelector("summary")?.focus();
+    setOpenEditor(false);
+  }, [openEditor, tab]);
   const backButton = h("button", { className: "skill-detail-back", type: "button", disabled: busy,
     onClick: () => {
       if (workspace.view || !dirty || confirm("저장하지 않은 수정 내용이 사라집니다. 보관함으로 돌아갈까요?")) onBack();
@@ -93,7 +101,7 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
       render: version => h("div", null, h("code", null, version.digest.slice(0, 8)), h(DigestField, { digest: version.digest })) },
     { id: "actions", label: "작업", sortable: false, value: () => "", render: versionRow },
   ];
-  const editor = draftState.status === "ready" && detail !== null && h("details", { className: "skill-editor-disclosure" },
+  const editor = draftState.status === "ready" && detail !== null && h("details", { className: "skill-editor-disclosure", ref: editorRef },
     h("summary", null, "현재 버전 편집·게시"),
     h("form", { className: "publish", onSubmit: publish, "aria-labelledby": "edit-title" },
       h("h3", { id: "edit-title", className: "panel__subtitle" }, "새 버전 편집·게시"),
@@ -139,7 +147,9 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
       detail !== null && h(UnmeasuredReads, { detail }), editor);
   const documentTab = h("div", { className: "skill-document-layout" }, documentContent, rail);
   const tools = detail !== null && h("details", { className: "skill-detail-tools", open: advancedTab || undefined },
-      h("summary", null, "스킬 상세 도구"),
+      h("summary", { "aria-label": actionsSlot && !advancedTab ? "스킬 상세 더보기" : undefined },
+        actionsSlot && !advancedTab ? "⋯" : "스킬 상세 도구"),
+      h("div", { className: "skill-detail-tools__content" },
       h(SkillReadsHelp, { days: workspace.view?.period ?? DEFAULT_SKILL_PERIOD }),
       h("div", { className: "skill-summary" }, h(KeyValueGrid, { entries: [
         { label: "현재 리비전", value: `r${detail.skill.head.revision}` },
@@ -158,9 +168,15 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
           ? confirmation({ kind: "skill", name }, `버전 ${detail.versions.length}개를 모두 삭제합니다. 되돌릴 수 없습니다.`, "스킬 유지", removeSkill)
           : h("button", { id: triggerId({ kind: "skill" }), className: "button secondary danger-quiet", type: "button", disabled: busy,
             onClick: () => openConfirmation({ kind: "skill" }) }, "스킬 삭제…"),
-        h(NoteLine, { note: deleteNote }))));
+        h(NoteLine, { note: deleteNote })))));
+  const headingActions = actionsSlot && detail !== null && createPortal(h("div", { className: "skill-detail-actions" },
+    h("button", { className: "skill-add", type: "button", disabled: busy || draftState.status !== "ready", onClick: () => {
+      setOpenEditor(true);
+      if (tab !== "document") changeTab("document");
+    } }, "새 버전 게시"),
+    !advancedTab && tools), actionsSlot);
   return h("section", { className: peek ? "skill skill--peek" : "skill skill--full", "aria-labelledby": "skill-title" },
-    panelHead,
+    panelHead, headingActions,
     peek && h("div", { className: "skill-title-meta" },
       h("p", { className: "note skill-description" }, detail?.skill.description ?? summary?.description),
       detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion })),
@@ -177,7 +193,8 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
       tabs: [
         { id: "document", label: "문서", content: documentTab }, { id: "versions", label: "버전", content: versions },
         { id: "reads", label: "읽힘", content: h(SkillReadsTab, { detail, signal, onUnauthorized, active: tab === "reads", days: workspace.view?.period ?? DEFAULT_SKILL_PERIOD,
+          onVersion: workspace.view?.full ? (version: string) => changeTab("document", version) : undefined,
           ...(peek || !workspace.view ? {} : { onDays: (period: 7 | 30 | 90) => workspace.onViewChange?.({ ...workspace.view!, period }) }) }) },
       ] }),
-    tools && (toolsSlot && !advancedTab ? createPortal(tools, toolsSlot) : tools));
+    (!actionsSlot || advancedTab) && tools);
 }
