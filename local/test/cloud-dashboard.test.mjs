@@ -36,7 +36,10 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), { stat
 test("overview and no-read session requests send the same event window", async () => {
   const calls = [];
   const activityWindow = { fromMs: 100, toMs: 200 };
-  const totals = { schemaVersion: 1, sessions: 3, searches: 3, reads: 3, searchWithoutRead: 1 };
+  const totals = {
+    schemaVersion: 1, sessions: 3, searches: 3, reads: 3, searchWithoutRead: 1,
+    trend: [{ day: 0, searches: 3, reads: 3 }],
+  };
   const api = createCloudApi(profile, {
     onUnauthorized: () => assert.fail("unexpected unauthorized response"),
     fetch: async (path, init) => {
