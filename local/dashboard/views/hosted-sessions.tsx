@@ -15,14 +15,13 @@ import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
-import { kstActivityWindow } from "../time";
+import { formatRelative, kstActivityWindow } from "../time";
 import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
 type EventRow = SessionIndexEvents["events"][number];
 export const PAGE_SIZE = 50;
 
-const stamp = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 export const runtimeLabel = (runtime: string | null): string =>
@@ -35,7 +34,7 @@ export const KIND_LABEL: Record<string, string> = {
 export const kindLabel = (kind: string | null): string => kind === null ? "종류 알 수 없음" : KIND_LABEL[kind] ?? kind;
 
 /** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. select는 리포트(본문) 화면이 쓰는 출처를 바꾼다. */
-export type HostedSources = { readonly sources: readonly SourceIndex[]; readonly select: (key: string) => void; readonly lastReceivedMs?: number | null };
+export type HostedSources = { readonly sources: readonly SourceIndex[]; readonly select: (key: string) => void };
 let registry: HostedSources | undefined;
 const listeners = new Set<() => void>();
 export function configureHostedSources(next: HostedSources | undefined): void {
@@ -136,6 +135,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   sessionsStyles(); tableStyles();
   const hosted = useSyncExternalStore(subscribe, () => registry);
   const skillNames = useSkillNames();
+  const now = Date.now();
   // 기간 기본값은 최근 7일(승인 제안서 31행). 기간은 최근 활동 시각 기준이고 위쪽 끝은 열어 둔다.
   const period = (route.period === "30" || route.period === "60" || route.period === "90" || route.period === "all" ? route.period : "7") as "7" | "30" | "60" | "90" | "all";
   const setPeriod = (value: "7" | "30" | "60" | "90" | "all") => navigate({ ...route, view: "sessions", period: value, cur: undefined, peek: undefined });
@@ -253,8 +253,6 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
       <span className="session-toolbar__count" role="status">{total === undefined ? "세는 중…" : `세션 ${total.toLocaleString("ko-KR")}개`}</span>
       {skillId !== undefined && <span className="hs-chip" role="status">스킬 {hostedSkillLabel(`skill://private/${skillId}/`, skillNames)} 읽은 세션만
         <button type="button" className="pe-button" aria-label="스킬 필터 해제" onClick={() => { const { skill: _s, ...rest } = route.filter; navigate({ ...route, filter: rest, cur: undefined, peek: undefined }); }}>해제</button></span>}
-      {hasFilter && <button type="button" className="pe-button" onClick={clear}>필터 해제</button>}
-      <span className="hs-summary" data-testid="source-summary">{`출처 ${hosted.sources.length}개`}{hosted.lastReceivedMs == null ? "" : ` · 마지막 수신 ${clock.format(hosted.lastReceivedMs).slice(0, 5)}`}</span>
     </TableToolbar></div>
     {failed.length > 0 && <div className="hs-partial"><Alert variant="warning" announce>
       {`출처 ${failed.length}개(${failed.map(labelOf).join(", ")})를 불러오지 못해 빠져 있습니다. 아래 목록과 개수는 전체가 아닙니다.`}
@@ -281,7 +279,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
             </tr></thead>
             <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
               <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
-                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{stamp.format(row.lastEventMs)}</time></a></td>
+                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time></a></td>
               <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">알 수 없음</span> : runtimeLabel(row.runtime)}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
@@ -309,6 +307,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   readonly label: (key: string) => string; readonly select: (key: string) => void;
 }) {
   const skillNames = useSkillNames();
+  const now = Date.now();
   const { source, sessionId } = splitPeek(peek);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [cursor, setCursor] = useState<SessionIndexEvents["nextCursor"]>(null);

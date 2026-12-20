@@ -138,7 +138,6 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     });
     configureHostedSources({
       sources: apis.map(item => ({ key: item.key, label: item.label, index: item.api.sessionIndex })),
-      lastReceivedMs: ready.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null),
       select: key => {
         const item = apis.find(entry => entry.key === key);
         if (item !== undefined) onSelect(item.profile, devices.data?.find(device => device.deviceId === item.profile.deviceId)?.label ?? null);

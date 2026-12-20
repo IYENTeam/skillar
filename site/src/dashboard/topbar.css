@@ -270,3 +270,16 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-sessions-main .hs-timeline button { font-size: 17px; }
   .dashboard-sessions-main .hs-detail-summary { margin-inline-start: 0; }
 }
+
+.dashboard-skills-main:has(.skill--full) .skill-title-row h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#skill-detail-back-slot:not(:empty) { margin-block-end: 12px; }
+.skill-detail-back { border: 0; padding: 4px 0; color: var(--dash-muted); background: none; cursor: pointer; }
+.skills-library-controls { display: flex; align-items: start; gap: 8px; max-width: 100%; }
+.dashboard-skills-main .skills-library-controls .search--compact { min-width: 0; }
+.skills-library-controls > select { flex: none; }

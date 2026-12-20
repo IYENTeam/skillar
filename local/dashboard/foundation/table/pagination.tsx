@@ -10,10 +10,17 @@ export type TablePage = {
 };
 
 /** Pagination covers the caller's supplied range, not an unrequested server total. */
-export function TablePagination({ index, size, total, onChange, busy = false }: TablePage & { readonly busy?: boolean }) {
+export function TablePagination({ index, size, total, onChange, busy = false, compact = false }: TablePage & { readonly busy?: boolean; readonly compact?: boolean }) {
   tableStyles();
   const count = Math.max(1, Math.ceil(total / size));
   const current = Math.min(Math.max(0, index), count - 1);
+  if (compact) return <nav className="lf-table-pagination" aria-label="표 페이지" aria-busy={busy}>
+    <span className="lf-table-total" role="status">{total === 0 ? 0 : current * size + 1}–{Math.min((current + 1) * size, total)} / {total}</span>
+    <span className="lf-table-page-actions">
+      <IconButton label="이전" icon="chevronLeft" variant="outline" disabled={busy || current === 0} onClick={() => onChange({ index: current - 1, size })} />
+      <IconButton label="다음" icon="chevronRight" variant="outline" disabled={busy || current === count - 1} onClick={() => onChange({ index: current + 1, size })} />
+    </span>
+  </nav>;
   const options = [...new Set([10, 20, 30, 40, 50, size])].sort((a, b) => a - b);
   return <nav className="lf-table-pagination" aria-label="표 페이지" aria-busy={busy}>
     <span className="lf-table-total" role="status">받은 범위 {total}개</span>
