@@ -123,9 +123,12 @@
 .hosted-screen .not-found :is(p,.cluster) { margin: 0; }
 .hosted-screen .not-found .cluster { justify-content: center; gap: var(--lf-space-2); }
 .hosted-screen:has(.not-found) > .header { min-height: var(--lf-space-16); padding-block: var(--lf-space-2); }
-/* 좁은 화면에서는 연결 표의 보조 열(범위·생성일)을 접어 이름·상태·최근 사용이 읽히게 한다.
-   (CSS 숨김이라 열 토글 상태와는 별개로 적용) 표 프레임은 가로 스크롤을 허용한다. */
 .hosted-screen .connections-grid .ui-table .ui-table-scroll { overflow-x: auto; }
+.hosted-screen .connections-mobile-list { display: none; }
 @media (max-width: 720px) {
-  .hosted-screen .connections-grid .ui-table :is(th, td):is([data-column=scope], [data-column=created]) { display: none; }
+  .hosted-screen .connections-desktop-list { display: none; }
+  .hosted-screen .connections-mobile-list { display: block; }
+  .hosted-screen .connections-mobile-list dl { margin-block: var(--lf-space-3); padding: var(--lf-space-3); border: var(--lf-border-width) solid var(--lf-border); border-radius: var(--lf-radius-md); }
+  .hosted-screen .connections-mobile-list dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--lf-space-2); align-items: center; }
+  .hosted-screen .connections-mobile-list dd { margin: 0; overflow-wrap: anywhere; }
 }

@@ -183,7 +183,14 @@ async function mount(): Promise<void> {
   const tokenStatus = q<HTMLElement>("#token-status"), list = q<HTMLElement>("#connection-list"), empty = q<HTMLElement>("#connections-empty");
   const listStatus = q<HTMLElement>("#list-status");
   const skeleton = q<HTMLElement>("#connections-loading"), toast = q<HTMLElement>("#connections-toast");
+  const agent = q<HTMLSelectElement>("#mcp-agent"), command = q<HTMLElement>("#mcp-command");
   let model = initialModel;
+  const renderCommand = () => {
+    command.textContent = model.resource === null ? "" : agent.value === "codex"
+      ? `codex mcp add skillar --url ${model.resource}`
+      : `claude mcp add --transport http skillar ${model.resource}`;
+  };
+  agent.addEventListener("change", renderCommand);
   let focusAfter: string | null = null;
   const notify = (message: string) => {
     renderView(h(Toast, { message, onDismiss: () => notify("") }), toast);
@@ -205,6 +212,7 @@ async function mount(): Promise<void> {
     app.hidden = model.resource === null;
     renderView(phase === "checking" || phase === "loading" ? h(Skeleton, { label: "연결을 불러오는 중", rows: 4 }) : null, skeleton);
     document.querySelectorAll<HTMLElement>("[data-resource]").forEach(element => { element.textContent = model.resource ?? ""; });
+    renderCommand();
     if (name.value !== model.draft.name) name.value = model.draft.name;
     if (days.value !== model.draft.expiresInDays) days.value = model.draft.expiresInDays;
     record.checked = model.draft.recordActivity;
