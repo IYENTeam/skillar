@@ -228,7 +228,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"))),
     !busy && h("div", { className: "connections-grid" },
       h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
-        caption: "읽기 전용 연결",
+        caption: "읽기 전용 연결", hideCaption: true,
         rows: filtered, columns, controls: false, hidden: extraColumns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
       h("div", { className: "connections-mobile-list" },
         filtered.map(row => h("article", { className: "connection-card", key: row.id },
