@@ -179,6 +179,8 @@ const observer = new IntersectionObserver(
 observer.observe(screen);
 const workflow = document.querySelector(".workflow-stage");
 if (workflow) observer.observe(workflow);
+const receiptPreview = document.querySelector(".catalog-board .receipt-card");
+if (receiptPreview) observer.observe(receiptPreview);
 
 const select = element<HTMLSelectElement>("client");
 const copyStatus = element("copyStatus");
