@@ -80,9 +80,7 @@ export function DigestReadsPanel({ detail, signal, onUnauthorized, active = true
         h("tbody", null, state.data.rows.map(row => h("tr", { key: row.digest ?? "unknown" },
           h("td", { "data-field": "버전" }, h("code", null, label(row.digest))),
           h("td", { "data-field": "세션" }, `${row.sessions}`), h("td", { "data-field": "누적 읽기" }, `${row.reads}`))))),
-      h("p", { className: "note digest-reads__summary" }, `세션 ${state.data.totalSessions}개 · 출처 ${state.data.sources}개`,
-        h("details", { className: "digest-reads__basis" }, h("summary", null, "집계 기준"),
-          h("p", { className: "note" }, `최근 ${period}일 안에 처음 읽힌 세션 기준입니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 세션 합과 다를 수 있습니다. 세션 화면은 같은 ${period}일을 "최근 활동" 기준으로 거르므로 세션 집합이 다를 수 있습니다. 날짜는 KST입니다.`)))));
+      h("p", { className: "note digest-reads__summary" }, `세션 ${state.data.totalSessions}개 · 출처 ${state.data.sources}개`)));
 }
 
 /** 호스팅 세션 화면(스킬 필터 + 기간 + 활동 기간은 최근 활동 기준). 본문은 열지 않는다. */

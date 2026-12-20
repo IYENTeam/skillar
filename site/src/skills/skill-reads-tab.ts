@@ -42,8 +42,10 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
           big("읽은 에이전트", !known || agents.length === 0 ? dash : `${agents.length}개`)),
       known && agents.length > 0 && h("p", { className: "note" }, agents.join(", ")),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
-        activity.reason === "empty" ? "수집된 기록이 아직 없습니다." : "집계를 읽을 수 없거나 아직 준비 중입니다."),
-      h("details", { className: "digest-reads__basis" }, h("summary", null, "집계 기준"),
-        h("p", { className: "note" }, `최근 ${days}일 일별 집계의 읽힘·노출 횟수입니다. 동의한 보존 기간 안의 기록만 포함하며 90일 보기는 일부만 보일 수 있습니다. 기록이 없는 것이 읽히지 않았다는 뜻은 아닙니다. 본문은 열지 않습니다.`))),
-    h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days }));
+        activity.reason === "empty" ? "수집된 기록이 아직 없습니다." : "집계를 읽을 수 없거나 아직 준비 중입니다.")),
+    h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days }),
+    h("details", { className: "skill-reads-tools" }, h("summary", null, "읽힘 도움말"),
+      h("h3", { className: "panel__subtitle" }, "집계 기준"),
+      h("p", { className: "note" }, `최근 ${days}일 일별 집계의 읽힘·노출 횟수입니다. 동의한 보존 기간 안의 기록만 포함하며 90일 보기는 일부만 보일 수 있습니다. 기록이 없는 것이 읽히지 않았다는 뜻은 아닙니다. 본문은 열지 않습니다.`),
+      h("p", { className: "note" }, "버전 표는 선택 기간에 각 버전을 처음 읽은 세션을 셉니다. 누적 읽기에는 해당 세션의 기간 밖 읽기도 포함합니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 합과 전체 세션 수는 다를 수 있습니다. 세션 목록은 최근 활동 기준으로 표시합니다. 날짜는 KST입니다.")));
 }
