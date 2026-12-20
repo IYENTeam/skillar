@@ -21,6 +21,7 @@ import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
 import { inlineRequiredEnabled, inlineRequiredReply } from "./inline-required.ts";
+import { devSearchReceipt } from "./dev-search-observation.ts";
 import { privatePackSearchSchema, privatePackLoadSchema } from "../../../shared/private-packs.ts";
 
 const publicCache = { ttlMs: 60_000, cacheScope: "private" } as const;
@@ -116,6 +117,9 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     inputSchema: mcpSearchSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
+    const receipt = devSearchReceipt(ctx.mcpReq._meta?.["sh.skillar/dev-search-call-id"],
+      env.PUBLIC_ORIGIN, context.principal.issuer, env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId);
+    if (receipt) console.info(receipt);
     const extended = input.current_task !== undefined && ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1;
     const response = await backend.search(input, ctx.mcpReq.signal, extended).catch((error: unknown) => {
       if (error instanceof SearchToolError) return error;

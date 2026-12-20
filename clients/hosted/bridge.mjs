@@ -4,6 +4,7 @@ import { endpoint } from '../runtime-install.mjs';
 import { credentialStore, injected, tokenEnv } from './credentials.mjs';
 import { refreshSession, sameOriginFetch } from './oauth.mjs';
 import { createNextRequired } from './next-required.mjs';
+import { createSearchObservation } from './search-observation.mjs';
 
 const [runtime, url, backend, contract] = process.argv.slice(2);
 const discovery = runtime === 'pi' && contract === '--discovery-v1';
@@ -15,6 +16,8 @@ async function bridge() {
   const store = credentialStore(destination, backend, runtime);
   const override = injected();
   const send = sameOriginFetch(destination);
+  const observation = discovery ? createSearchObservation({ runtime, destination,
+    file: process.env.SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE }) : undefined;
   let record, refreshing;
   const local = new StdioServerTransport();
   const remote = new StreamableHTTPClientTransport(new URL(destination), {
@@ -25,6 +28,7 @@ async function bridge() {
       const authorized = value => {
         const headers = new Headers(init.headers);
         headers.set('Authorization', `Bearer ${value}`);
+        observation?.dispatch(init.body);
         return send(input, { ...init, headers });
       };
       const response = await authorized(token);
@@ -53,7 +57,7 @@ async function bridge() {
     return /^(No Skillar credentials|Skillar (rejected|session|Keychain)|Cannot access |Invalid Skillar credential record)/.test(message)
       ? message : 'Skillar MCP request failed. Check the configured endpoint and network, then retry.';
   };
-  const closing = () => { void remote.close(); };
+  const closing = () => { observation?.close(); void remote.close(); };
   local.onclose = closing;
   let initializeId;
   const nextRequired = discovery ? createNextRequired() : undefined;
@@ -63,7 +67,8 @@ async function bridge() {
     const outgoing = discovery && message.method === 'tools/call' && message.params?.name === 'search_skills'
       ? { ...message, params: { ...message.params, _meta: { ...message.params._meta, 'sh.skillar/discovery-version': 1 } } }
       : message;
-    void remote.send(outgoing).catch(error => {
+    void remote.send(observation?.outbound(outgoing) ?? outgoing).catch(error => {
+      observation?.settle(message.id);
       nextRequired?.failed(message.id);
       const description = diagnostic(error);
       if (message.id !== undefined && message.method) {
@@ -75,7 +80,9 @@ async function bridge() {
     if (initializeId !== undefined && message.id === initializeId && typeof message.result?.protocolVersion === 'string') {
       remote.setProtocolVersion(message.result.protocolVersion);
       initializeId = undefined;
+      observation?.ready();
     }
+    observation?.settle(message.id, message.result);
     void local.send(nextRequired?.response(message) ?? message);
   };
   await remote.start();

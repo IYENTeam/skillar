@@ -1,6 +1,7 @@
 import { createReadObserver } from './provider-observation.mjs';
 import { observeResponsesFetch } from './responses-transport.mjs';
 import { umlChoiceExcerpts } from './uml-choice-excerpts.mjs';
+import { observedSearchRoute } from '../hosted/search-observation.mjs';
 
 function oneText(content) {
   return content?.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
@@ -36,7 +37,7 @@ export function searchObservation(content) {
 // chains modifiers; earlier observers cannot attest to what later modifiers send.
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint,
-  captureUmlChoiceExcerpts = false, captureSearchLink = false }) {
+  captureUmlChoiceExcerpts = false, captureSearchLink = false, captureSearchRoute = false }) {
   let observer, pending, requestSequence = 0, started = false;
   const executions = new Map();
   let sawSearchCall = false;
@@ -76,6 +77,11 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     }
   });
   pi.on('tool_result', event => {
+    if (observer && captureSearchRoute) {
+      const route = observedSearchRoute(event, searchTool);
+      if (route) write({ runId, type: 'search_route', toolCallId: event.toolCallId,
+        ...(route.route === 'indirect' ? { parentToolCallId: event.parentToolCallId } : {}), ...route });
+    }
     const execution = executions.get(event.toolCallId);
     executions.delete(event.toolCallId);
     if (execution === 'search') {
