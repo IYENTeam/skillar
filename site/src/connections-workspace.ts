@@ -73,6 +73,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const [failure, setFailure] = useState("");
   const [ingestEnabled, setIngestEnabled] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [, refreshClock] = useState(0);
+  const refreshConnectionStatus = () => refreshClock(value => value + 1);
   const signal = useRef(new AbortController());
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -111,6 +113,20 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     history.replaceState(null, "", url);
     setView(next);
   };
+  const selectedOAuth = model.connections.find(connection => connection.connectionId === selected &&
+    connection.kind === "oauth" && connection.revokedAt === null && connection.scopes.includes("skills:read"));
+  const expiresAt = selectedOAuth?.expiresAt;
+  useEffect(() => {
+    if (expiresAt === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const remaining = expiresAt * 1000 - Date.now();
+      if (remaining <= 0) refreshClock(value => value + 1);
+      else timer = setTimeout(check, Math.min(remaining, 0x7fffffff));
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
   const rows = connectionRows(model, devices, Date.now() / 1000).filter(row => row.status !== "해제됨");
   const filtered = rows.filter(row => (!view.kind.length || view.kind.includes(row.kind)) &&
     (!view.status.length || view.status.includes(row.status)) &&
@@ -206,8 +222,12 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         ] : []),
       ] }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled }),
-      current.mcp?.kind === "oauth" && current.status === "활성" && current.mcp.scopes.includes("skills:read") &&
-        h(ConnectionAssignments, { key: current.id, connection: current.mcp, onUnauthorized }),
+      selectedOAuth && (current.status === "만료"
+        ? h("div", { role: "status", className: "note" },
+          h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
+          h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
+          h("a", { href: "/#connect" }, "재연결 안내 보기"))
+        : h(ConnectionAssignments, { key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus })),
       current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },
         model.confirming === current.id ? [
           h("button", { className: "button secondary", type: "button", "data-action": "keep" }, "연결 유지"),

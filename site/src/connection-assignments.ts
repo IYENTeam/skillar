@@ -20,8 +20,8 @@ async function shelfRequest(path: string, signal: AbortSignal, method = "GET", b
   return response.json() as Promise<unknown>;
 }
 
-export function ConnectionAssignments({ connection, onUnauthorized }: {
-  connection: McpConnectionSummary; onUnauthorized: () => void;
+export function ConnectionAssignments({ connection, onUnauthorized, onExpired }: {
+  connection: McpConnectionSummary; onUnauthorized: () => void; onExpired: () => void;
 }) {
   const title = useId();
   const controller = useRef<AbortController | null>(null);
@@ -41,7 +41,7 @@ export function ConnectionAssignments({ connection, onUnauthorized }: {
     else setError(message);
   }
 
-  async function load() {
+  async function load(afterChange = false) {
     const signal = controller.current!.signal;
     setBusy(true);
     setError("");
@@ -51,7 +51,9 @@ export function ConnectionAssignments({ connection, onUnauthorized }: {
       ]);
       if (!signal.aborted) setSnapshot({ shelf, skills: catalog.skills });
     } catch (cause) {
-      handleError(cause, "배정 목록을 불러오지 못했습니다. 다시 시도하세요.", signal);
+      handleError(cause, afterChange
+        ? "저장은 완료됐지만 최신 배정 목록을 불러오지 못했습니다. 목록만 다시 불러오세요."
+        : "배정 목록을 불러오지 못했습니다. 다시 시도하세요.", signal);
     } finally { if (!signal.aborted) setBusy(false); }
   }
 
@@ -81,7 +83,8 @@ export function ConnectionAssignments({ connection, onUnauthorized }: {
   }
 
   async function change(id: PrivateSkillId, targetDigest?: string) {
-    if (!snapshot || busy || error || locked.current || connection.expiresAt <= Date.now() / 1000) return;
+    if (connection.expiresAt <= Date.now() / 1000) { onExpired(); return; }
+    if (!snapshot || busy || error || locked.current) return;
     locked.current = true;
     const signal = controller.current!.signal;
     setBusy(true); setError(""); setNotice("");
@@ -95,8 +98,9 @@ export function ConnectionAssignments({ connection, onUnauthorized }: {
         { connectionId, skillId: id, ...(targetDigest === undefined ? {} : { digest: targetDigest }) }));
       if (signal.aborted) return;
       pick("");
+      setSnapshot(null);
       setNotice(targetDigest === undefined ? "스킬 배정을 해제했습니다." : "선택한 스킬 버전을 배정했습니다.");
-      await load();
+      await load(true);
     } catch (cause) {
       handleError(cause, "배정 변경을 확인하지 못했습니다. 다시 불러와 현재 상태를 확인하세요.", signal);
     } finally {
@@ -110,7 +114,7 @@ export function ConnectionAssignments({ connection, onUnauthorized }: {
     h("p", { className: "note" }, "이 OAuth 연결에는 직접 배정한 비공개 스킬 버전만 제공됩니다. 새 버전으로 자동 변경되지 않습니다."),
     h("div", { role: "status" }, notice, busy && h("p", null, "배정 정보를 확인하는 중…")),
     error && h("div", { role: "alert" }, h("p", null, error),
-      h("button", { type: "button", className: "button secondary", onClick: () => { pick(""); void load(); } }, "다시 불러오기")),
+      h("button", { type: "button", className: "button secondary", onClick: () => { pick(""); void load(Boolean(notice)); } }, "다시 불러오기")),
     snapshot && h("div", null,
       assignments.length === 0 ? h("p", null, "배정된 스킬 없음") : h("ul", null, assignments.map(item => {
         const name = snapshot.skills.find(skill => skill.skillId === item.skillId)?.name ?? item.skillId;
