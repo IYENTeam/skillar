@@ -5,12 +5,12 @@
 .activity-overview__hero img { width: 125px; height: 99px; object-fit: contain; flex: none; }
 .dashboard-top-tabs .activity-overview h1 {
   margin: 0;
-  font-size: clamp(27px, 3vw, 46px);
+  font-size: clamp(27px, 3.4vw, 54px);
   font-weight: 750;
   line-height: 1.2;
   letter-spacing: -.05em;
 }
-.dashboard-top-tabs .activity-overview h2 { margin: 0; font-size: 25px; line-height: 1.35; letter-spacing: -.035em; }
+.dashboard-top-tabs .activity-overview h2 { margin: 0; font-size: 29px; line-height: 1.35; letter-spacing: -.035em; }
 .dashboard-top-tabs .activity-overview select {
   min-width: 156px;
   height: 47px;
@@ -23,10 +23,10 @@
 .activity-overview a { color: inherit; text-decoration: none; }
 .activity-overview a:hover { text-decoration: underline; }
 .activity-overview__metrics { display: grid; grid-template-columns: 1.08fr repeat(3, 1fr); margin: 12px 0 0; padding: 0; }
-.activity-overview__metrics > div { padding: 0 28px; min-width: 0; border-inline-start: 1px solid var(--dash-line); }
+.activity-overview__metrics > div { padding: 0 28px; min-width: 0; }
 .activity-overview__metrics > div:first-child { padding-inline-start: 0; border: 0; }
 .activity-overview__metrics dt { color: var(--dash-muted); }
-.activity-overview__metrics dd { margin: 8px 0 0; font-size: 44px; font-weight: 750; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.activity-overview__metrics dd { margin: 8px 0 0; font-size: 56px; font-weight: 750; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .activity-overview__metrics a { color: var(--dash-accent); }
 .activity-overview__status:not(:empty) { margin-block: 14px; }
 .activity-overview__lower { display: grid; grid-template-columns: 1fr 1fr; gap: 46px 76px; margin-top: 40px; }
@@ -39,9 +39,12 @@
 .activity-overview__plot { position: relative; height: 208px; color: var(--dash-muted); font-size: 13px; }
 .activity-overview__plot svg { display: block; width: 100%; height: 100%; }
 .activity-overview__plot line { stroke: var(--dash-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.activity-overview__plot polyline { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.trend-searches { stroke: var(--dash-ink); }
-.trend-reads { stroke: var(--dash-accent); }
+.activity-overview__plot .trend-line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.trend-searches { --trend-color: var(--dash-ink); }
+.trend-reads { --trend-color: var(--dash-accent); }
+.trend-line { stroke: var(--trend-color); }
+.trend-area { display: none; fill: var(--trend-color); opacity: .10; }
+.trend-point { position: absolute; width: 6px; height: 6px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--trend-color); }
 .trend-value, .trend-date { position: absolute; white-space: nowrap; }
 .trend-value { right: 97%; transform: translateY(-50%); }
 .trend-date { top: 100%; transform: translateX(-50%); }
@@ -52,8 +55,11 @@
 .activity-overview__panel li { display: flex; align-items: center; gap: 16px; min-height: 54px; padding: 6px 0; border-bottom: 1px solid var(--dash-line); }
 .activity-overview__panel li img, .activity-overview__recent-icon { width: 46px; height: 37px; object-fit: contain; flex: none; }
 .activity-overview__recent-icon { order: -1; display: grid; place-items: center; color: var(--dash-accent); }
-.activity-overview__recent li a { display: flex; align-items: baseline; gap: 28px; }
-.activity-overview__recent li code { padding: 0; background: transparent; color: var(--dash-muted); font: inherit; }
+.activity-overview__popular li > :nth-child(2), .activity-overview__recent li code { font-family: ui-monospace, monospace; }
+.activity-overview__recent li a { display: flex; align-items: baseline; flex: 1; gap: 16px; min-width: 0; }
+.activity-overview__session-meta { display: flex; gap: 12px; flex: 1; justify-content: space-between; min-width: 0; }
+.activity-overview__recent-arrow { display: none; }
+.activity-overview__recent li code { padding: 0; background: transparent; color: var(--dash-muted); overflow-wrap: anywhere; }
 .activity-overview__panel li > :last-child { margin-inline-start: auto; }
 .activity-overview__panel :is(time, small) { color: var(--dash-muted); }
 .activity-overview__recent .activity-overview__heading a { color: var(--dash-accent); }
@@ -63,6 +69,7 @@
   .activity-overview > .activity-overview__heading { flex-direction: column; align-items: stretch; gap: 14px; }
   .activity-overview > .activity-overview__heading label { align-self: end; }
   .dashboard-top-tabs .activity-overview select { min-width: 111px; height: 44px; }
+  .dashboard-top-tabs .activity-overview h1 { font-size: 27px; }
   .dashboard-top-tabs .activity-overview h2 { font-size: 19px; }
   .activity-overview__metrics { display: block; padding: 12px; background: var(--dash-panel); border: 1px solid var(--dash-line); border-radius: 10px; }
   .activity-overview__metrics > div, .activity-overview__metrics > div:first-child { display: flex; justify-content: space-between; align-items: center; min-height: 58px; gap: 10px; padding: 0; border: 0; border-bottom: 1px solid var(--dash-line); }
@@ -71,9 +78,14 @@
   .activity-overview__lower { display: grid; grid-template-columns: 1fr; gap: 25px; margin-top: 25px; }
   .activity-overview__chart { margin-top: 8px; padding: 12px 12px 25px; background: var(--dash-panel); border: 1px solid var(--dash-line); border-radius: 10px; }
   .activity-overview__legend { margin: 0 0 4px; }
-  .activity-overview__plot { height: 132px; font-size: 10px; }
+  .activity-overview__plot { height: 112px; font-size: 10px; }
   .activity-overview__plot svg { overflow: visible; }
   .activity-overview__panel ul { margin-top: 8px; }
   .activity-overview__recent-icon { display: none; }
-  .activity-overview__recent li a { display: grid; gap: 0; }
+  .trend-area { display: block; }
+  .activity-overview__recent li { min-height: 62px; }
+  .activity-overview__recent li a { position: relative; display: grid; gap: 0; padding-inline-end: 24px; }
+  .activity-overview__session-meta { display: block; }
+  .activity-overview__session-meta time::before { content: ' · '; }
+  .activity-overview__recent-arrow { display: block; position: absolute; inset: 0 4px auto auto; font-size: 21px; color: var(--dash-accent); }
 }

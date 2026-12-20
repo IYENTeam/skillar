@@ -1,3 +1,4 @@
+import { updateProfileInitials } from "../dashboard/profile-initials";
 import {createElement as h} from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PrivateSkillCatalog, PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
@@ -87,6 +88,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     phase.kind === "signed-in" && catalog.status === "ready", signal, expire, view.period,
   );
 
+  useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   useEffect(() => {
     readSession(signal).then(setPhase, (error: unknown) => {
       if (!isAbort(error)) setPhase({ kind: "unexpected" });

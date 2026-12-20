@@ -1,3 +1,4 @@
+import { updateProfileInitials } from "./dashboard/profile-initials";
 import './main';
 import { render } from "./react-mount";
 import ky, { HTTPError, TimeoutError } from 'ky';
@@ -140,6 +141,7 @@ if (sessionStatus || accountLines.length || landingActions || shellAccount) {
   };
 
   const renderUser = (user: SessionUser) => {
+    updateProfileInitials(user);
     const name = document.querySelector<HTMLElement>('#user-name');
     const email = document.querySelector<HTMLElement>('#user-email');
     const avatar = document.querySelector<HTMLElement>('#user-avatar');
