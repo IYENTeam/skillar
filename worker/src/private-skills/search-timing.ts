@@ -11,19 +11,23 @@ function parseMcpSearchTiming(value: string | null) {
 }
 
 type Stage = "doEnteredAtMs" | "authorityCheckedAtMs" | "providerSettingsReadAtMs" | "assignmentsReadAtMs"
-  | "privateCandidatesReadAtMs" | "publicCandidatesReadAtMs" | "packCandidatesReadAtMs" | "candidatesReadyAtMs";
+  | "privateCandidatesReadAtMs" | "publicCandidatesReadAtMs" | "packCandidatesReadAtMs" | "candidatesReadyAtMs"
+  | "selectionReadyAtMs" | "referencesCheckedAtMs" | "responseAssembledAtMs" | "finalAuthorityCheckedAtMs";
 
 export function mcpSearchTiming(value: string | null, doFetchAtMs: number) {
   const route = parseMcpSearchTiming(value);
   if (!route) return undefined;
   const stages: Partial<Record<Stage, number>> = {};
-  let active = false;
+  let discoveryV1: boolean | undefined;
+  let traceId: string | undefined;
   return {
     requestId: route.requestId,
     mark(stage: Stage) { stages[stage] = Date.now(); },
-    activate() { active = true; },
+    activate(extended: boolean) { discoveryV1 = extended; },
+    correlate(trace: string) { traceId = trace; },
     report() {
-      if (active) console.info({ event: "mcp_search_activity_timing", ...route, doFetchAtMs, ...stages,
+      if (discoveryV1 !== undefined) console.info({ event: "mcp_search_activity_timing", ...route, discoveryV1,
+        ...(traceId === undefined ? {} : { traceId }), doFetchAtMs, ...stages,
         doFinishedAtMs: Date.now() });
     },
   };

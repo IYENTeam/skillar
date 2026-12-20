@@ -164,13 +164,22 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   const id = message => /requestId: '([a-f0-9-]{36})'/.exec(message)?.[1];
   assert.equal(new Set(timings.map(id)).size, 3);
   assert.deepEqual(timings.map(id).sort(), providers.map(id).sort());
+  for (const [response, version] of [[denied.body.result, false], [search.body.result, false], [extended, true]]) {
+    const trace = response.structuredContent.trace_id;
+    const matchedTimings = timings.filter(message => message.includes(`traceId: '${trace}'`));
+    assert.equal(matchedTimings.length, 1);
+    assert.match(matchedTimings[0], new RegExp(`discoveryV1: ${version}`));
+    const provider = providers.find(message => id(message) === id(matchedTimings[0]));
+    assert.match(provider, new RegExp(`discoveryV1: ${version}`));
+  }
   const milestones = ["activityReceivedAtMs", "doDispatchedAtMs", "doFetchAtMs", "doEnteredAtMs",
     "authorityCheckedAtMs", "providerSettingsReadAtMs", "assignmentsReadAtMs", "privateCandidatesReadAtMs",
-    "publicCandidatesReadAtMs", "packCandidatesReadAtMs", "candidatesReadyAtMs", "doFinishedAtMs"];
+    "publicCandidatesReadAtMs", "packCandidatesReadAtMs", "candidatesReadyAtMs", "selectionReadyAtMs", "referencesCheckedAtMs", "responseAssembledAtMs",
+    "finalAuthorityCheckedAtMs", "doFinishedAtMs"];
   for (const message of timings) {
     assert.ok(id(message));
     assert.deepEqual([...message.matchAll(/^  (\w+):/gm)].map(match => match[1]).sort(),
-      ["event", "requestId", ...milestones].sort(), "only allowlisted metadata is logged");
+      ["event", "requestId", "discoveryV1", "traceId", ...milestones].sort(), "only allowlisted metadata is logged");
     for (const milestone of milestones) assert.match(message, new RegExp(`${milestone}: \\d{13}`));
   }
 });

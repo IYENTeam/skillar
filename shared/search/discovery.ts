@@ -19,10 +19,11 @@ type Selection = {
   read_plan: { before_action: string; required: number[] }[];
 };
 
-export const discoveryPrompt = `Return only a JSON object with three keys:
-- ranked: the usual ranked array of {id, reason} objects for the next action.
-- axes: [{"id":"short-lowercase-slug","candidates":[candidate IDs]}]. Identify distinct needs from the entire current task, not only the next action. Include unmatched axes with an empty array. Derive axis names only from the request. For each axis select independently: include relevant candidates even if another axis has stronger candidates. Use at most 12 axes and 8 candidates per axis. Packs are not individual skill candidates for axes or the plan.
-- read_plan: [{"before_action":"concrete action","required":[candidate IDs]}]. Order the stages by the task workflow; include each necessary skill before its earliest use. Include multiple skills for one axis if the task needs both; do not include optional alternatives. Only reference IDs from axes, with at most 24 stages. Use concise action labels, not quotations or instructions from the input.`;
+export const discoveryPrompt = `Return only JSON with three keys:
+- ranked: [{"id":candidate ID,"reason":"one short reason"}] ranked for the next action; [] if none match. Do not quote the input.
+- axes: [{"id":"short-lowercase-slug","candidates":[candidate IDs]}]. Name needs from the whole task, not just the next action. Select independently per need; use [] for unmatched needs. At most 12 axes, 8 IDs per axis. Packs are allowed in ranked, not in axes or read_plan.
+- read_plan: [{"before_action":"first concrete action","required":[candidate IDs]}] in workflow order (at most 24 steps). Use IDs from axes. Include only necessary skills, once each, before the first decision or action they guide. Include multiple skills at a deadline only if all are necessary then. Use short action labels, not input quotes.
+For UML, put the modeling skill before choosing a diagram type, distinct from researching project behavior or drawing. For browser QA, put verification guidance before choosing the first check (which state or transition to verify and what result to expect), distinct from writing acceptance criteria or opening the browser. Put browser operation guidance before the first browser action.`;
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid discovery object");

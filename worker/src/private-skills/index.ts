@@ -110,7 +110,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const mcpInput = mcpSearch ? mcpSearchSchema.parse(body) : undefined;
       const contextual = mcpInput?.current_task !== undefined;
       const timing = contextual && principal.kind === "mcp" ? pendingTiming : undefined;
-      timing?.activate();
+      const discoveryEnabled = principal.kind === "mcp" && contextual && request.headers.get("x-skillar-discovery-version") === "1";
+      timing?.activate(discoveryEnabled);
       const input = mcpInput === undefined ? { ...searchSchema.parse(body), offset: 0 } : {
         ...mcpInput, ...(contextual ? { query: `Current task: ${mcpInput.current_task}\nNext action: ${mcpInput.next_action}` } : {}),
       };
@@ -119,7 +120,6 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       if (contextual && !hasSearchProvider(settings)) {
         throw new PrivateSkillError(424, "search_provider_not_configured");
       }
-      const discoveryEnabled = principal.kind === "mcp" && contextual && request.headers.get("x-skillar-discovery-version") === "1";
       const packPreview = principal.kind === "mcp" && contextual && input.mode !== "automatic" &&
         request.headers.get("x-skillar-pack-preview") === "1";
       const packStore = packPreview ? new PrivatePackStore({ ...this.env,
@@ -143,7 +143,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch, discovery: discoveryEnabled,
           ...(contextual && principal.kind === "mcp" && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" ? {
             onProviderDiagnostic: ({ outcome, ...diagnostic }) => {
-              const correlation = timing ? { requestId: timing.requestId } : {};
+              const correlation = timing ? { requestId: timing.requestId, discoveryV1: discoveryEnabled } : {};
               if (outcome === "failure") console.warn({ event: "mcp_search_provider_failure", ...correlation, ...diagnostic });
               else console.info({ event: "mcp_search_provider_success", ...correlation, ...diagnostic });
             },
@@ -167,6 +167,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             return [...entries, ...publicEntries, ...offeredPacks];
           },
         });
+        timing?.mark("selectionReadyAtMs");
         if (!discoveryEnabled) await checkAssignments();
         const best = result.candidates[0];
         const chosenPack = best?.uri.startsWith("pack://private/") ? best : undefined;
@@ -187,6 +188,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           await store.live();
           await checkAssignments();
         }
+        timing?.mark("referencesCheckedAtMs");
         const checkedDiscovery = discovery && mapDiscoveryRefs(discovery, ref =>
           !ref.uri.startsWith(publicSkillPrefix) || currentPublic.get(ref.uri) === ref.digest ? ref : null);
         // Do not put task context into the consented search observation.
@@ -197,6 +199,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           ...(restrictedMatch ? { abstained: { reason: "permission_denied",
             hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
         } : result;
+        timing?.mark("responseAssembledAtMs");
+        timing?.correlate(result.traceId);
       } catch (error) {
         if (error instanceof SearchProviderError) {
           if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");
@@ -230,6 +234,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     if (!read) await dispatchAccountControls(this.env);
     // Revocation during R2 IO, projection work, or relay must never leak an output.
     await store.live();
+    pendingTiming?.mark("finalAuthorityCheckedAtMs");
     return Response.json(deleted ? { deleted: true } : output, { headers: privateHeaders });
   }
 }
