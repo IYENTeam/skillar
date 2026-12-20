@@ -119,7 +119,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
     }
   };
   const searchProps = { id: searchId, type: "search", autoComplete: "off", value: query, disabled: busy,
-    placeholder: "이름·설명·문서에서 검색",
+    placeholder: compact ? "스킬 검색" : "이름·설명·문서에서 검색",
     role: "combobox", "aria-label": "내 스킬 검색", "aria-autocomplete": "list",
     "aria-expanded": expanded, "aria-controls": listId,
     "aria-activedescendant": expanded && active >= 0 ? `${optionPrefix}-${active}` : undefined,

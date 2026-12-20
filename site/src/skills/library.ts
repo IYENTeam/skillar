@@ -137,6 +137,11 @@ export function LibraryPanel(props: LibraryProps) {
       h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, formatRelative(skill.updatedAt, now)),
       h("span", { className: "skill-row-arrow", "aria-hidden": true }, "›"))) },
   ];
+  const sortControl = h("select", { "aria-label": "스킬 정렬", value: `${view.sort}:${view.descending}`,
+      onChange: (event: Event) => {
+        const [sort, direction] = (event.currentTarget as HTMLSelectElement).value.split(":");
+        if (sort === "updated" || sort === "name" || sort === "revision" || sort === "digest") update({ ...view, sort, descending: direction === "true" });
+      } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label)));
   const options = h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
       h("summary", null, "필터 및 보기 설정"),
       h("div", { className: "cluster" },
@@ -144,12 +149,7 @@ export function LibraryPanel(props: LibraryProps) {
           onChange: (event: Event) => {
             const period = Number((event.currentTarget as HTMLSelectElement).value);
             if (period === 7 || period === 30 || period === 90) update({ ...view, period });
-          } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`))),
-        h("select", { "aria-label": "스킬 정렬", value: `${view.sort}:${view.descending}`,
-          onChange: (event: Event) => {
-            const [sort, direction] = (event.currentTarget as HTMLSelectElement).value.split(":");
-            if (sort === "updated" || sort === "name" || sort === "revision" || sort === "digest") update({ ...view, sort, descending: direction === "true" });
-          } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label)))),
+          } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`)))),
       h("p", {className: "note"}, "최근 성공 읽기 시각은 집계할 수 없습니다 (—)."),
       h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
       h(FacetPanel, { title: "스킬 필터", groups,
@@ -162,8 +162,9 @@ export function LibraryPanel(props: LibraryProps) {
   return h("section", { className: "library", "aria-labelledby": "library-title" },
     h("h2", { id: "library-title", className: "sr-only", tabIndex: -1 }, "스킬 보관함"),
     h("div", { className: "skills-library-toolbar" }, props.tabs,
-      h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
-        compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) })),
+      h("div", { className: "skills-library-controls" },
+        h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
+          compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }), sortControl)),
     notice !== "" && h("p", { className: "note", role: "status" }, notice),
     h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
     status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
@@ -172,8 +173,7 @@ export function LibraryPanel(props: LibraryProps) {
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
       h("div", { className: "skills-table-main" },
         h("div", { hidden: status === "failed" && skills.length === 0 },
-        h(DataTable<PrivateSkillSummary>, { caption: status === "ready" ? `스킬 ${visibleSkills(skills, view, activityMap).length}개 · 받은 보관함 범위`
-          : status === "failed" ? "마지막으로 받은 보관함 범위" : "스킬 보관함 확인 중",
+        h(DataTable<PrivateSkillSummary>, { caption: "스킬 보관함", hideCaption: true,
           busy: status === "loading",
           rows: visibleSkills(skills, view, activityMap), columns, rowId: skill => `skill-row-${skill.skillId}`,
           sort: { column: view.sort, direction: view.descending ? "descending" : "ascending" },
@@ -181,7 +181,7 @@ export function LibraryPanel(props: LibraryProps) {
             if (next.column === "name" || next.column === "updated") update({ ...view, sort: next.column, descending: next.direction === "descending" });
           },
           page: { index: pageIndex, size: 5, total: skills.length, onChange: page => setPageIndex(page.index) },
-          controls: false, density: "compact",
+          controls: false, density: "compact", compactPage: true,
           selectedId: selectedId === null ? null : `skill-row-${selectedId}`,
           onRowOpen: (skill, target) => onOpen(skill.skillId, target) })),
         skills.length > 0 && visibleSkills(skills, view, activityMap).length === 0 && h("button", { className: "button secondary",

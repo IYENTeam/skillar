@@ -188,7 +188,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
             row.lastUsedAt ? relative(row.lastUsedAt) : "미측정")
         : "-" },
     { id: "created", label: "생성일", value: row => row.created, render: row => date(row.created) },
-    { id: "actions", label: "관리", sortable: false, value: () => "", render: rowActions },
+    { id: "actions", label: "관리", hideLabel: true, sortable: false, value: () => "", render: rowActions },
   ];
   const filterTarget = document.getElementById("connections-filter-tools");
   const deviceTarget = document.getElementById("connections-device-tools");

@@ -352,7 +352,7 @@ async function mount(): Promise<void> {
     if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
     const remote = event.target.value === "remote";
     showPatForm(remote);
-    notify(remote ? "원격 환경에서 브라우저를 열 수 없다면 개인 액세스 토큰을 사용하세요." : "내 컴퓨터의 MCP 클라이언트에 명령을 추가하고 OAuth로 승인하세요.");
+    notify("");
   });
   document.querySelectorAll<HTMLButtonElement>("[data-copy-command]").forEach(button => {
     button.addEventListener("click", async () => {
