@@ -4,7 +4,6 @@ import { dashboardPaths, dashboardSkillReadsResultSchema } from "../../../shared
 import type { DashboardSource } from "../../../shared/dist/activity-dashboard.js";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
 import { describeFailure, isUnauthorized, readProfiles } from "../dashboard/api";
-import { shortKstDate } from "../time.ts";
 import { versionLabel } from "./version-label.ts";
 import { isMetricsUnauthorized, postDashboard } from "./version-metrics.ts";
 
@@ -61,7 +60,10 @@ export function DigestReadsPanel({ detail, signal, onUnauthorized, active = true
   const label = (digest: string | null) => digest === null ? "digest 알 수 없음" :
     detail.versions.some(version => version.digest === digest) ? versionLabel(detail, digest, true) : `${digest.slice(0, 8)} · 보관 밖`;
   return h("section", { className: "digest-reads", "aria-labelledby": "digest-reads-title" },
-    h("h3", { id: "digest-reads-title", className: "panel__subtitle" }, "버전별 읽힘"),
+    h("div", { className: "digest-reads__heading" },
+      h("h3", { id: "digest-reads-title", className: "panel__subtitle" }, "버전별 읽힘"),
+      h("a", { className: "button secondary", href: sessionsHref(detail.skill.skillId, period) }, "읽은 세션 보기 ↗")),
+    h("p", { className: "note" }, `최근 ${period}일간 각 버전을 처음 읽은 세션과 해당 세션의 누적 읽기 수입니다.`),
     fixedPeriod === undefined && h("div", { className: "version-metrics__period", role: "group", "aria-label": "처음 읽은 기간" },
       PERIODS.map(days => h("button", { key: days, type: "button", className: `button ${period === days ? "primary" : "secondary"}`,
         "aria-pressed": period === days, onClick: () => setPeriod(days) }, `최근 ${days}일`))),
@@ -72,16 +74,15 @@ export function DigestReadsPanel({ detail, signal, onUnauthorized, active = true
     state.data.rows.length === 0 ? h("p", { className: "note", role: "status" }, `최근 ${period}일 안에 처음 읽힌 기록이 없습니다.`) :
     h("div", null,
       h("table", { className: "version-metrics__table" },
-        h("thead", null, h("tr", null, h("th", { scope: "col" }, "버전"), h("th", { scope: "col" }, "최근 첫 읽음"),
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, "버전"),
           h("th", { scope: "col", title: "그 버전을 읽은 서로 다른 세션 수" }, "세션"),
-          h("th", { scope: "col", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, "읽기"))),
+          h("th", { scope: "col", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, "누적 읽기"))),
         h("tbody", null, state.data.rows.map(row => h("tr", { key: row.digest ?? "unknown" },
-          h("td", null, label(row.digest)), h("td", null, shortKstDate(row.lastFirstReadMs)),
-          h("td", null, `${row.sessions}`), h("td", null, `${row.reads}`))))),
+          h("td", { "data-field": "버전" }, h("code", null, label(row.digest))),
+          h("td", { "data-field": "세션" }, `${row.sessions}`), h("td", { "data-field": "누적 읽기" }, `${row.reads}`))))),
       h("p", { className: "note digest-reads__summary" }, `세션 ${state.data.totalSessions}개 · 출처 ${state.data.sources}개`,
         h("details", { className: "digest-reads__basis" }, h("summary", null, "집계 기준"),
-          h("p", { className: "note" }, `최근 ${period}일 안에 처음 읽힌 세션 기준입니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 세션 합과 다를 수 있습니다. 세션 화면은 같은 ${period}일을 "최근 활동" 기준으로 거르므로 세션 집합이 다를 수 있습니다. 날짜는 KST입니다.`))),
-      h("a", { className: "button secondary", href: sessionsHref(detail.skill.skillId, period) }, "읽은 세션 보기 (최근 활동 기준)")));
+          h("p", { className: "note" }, `최근 ${period}일 안에 처음 읽힌 세션 기준입니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 세션 합과 다를 수 있습니다. 세션 화면은 같은 ${period}일을 "최근 활동" 기준으로 거르므로 세션 집합이 다를 수 있습니다. 날짜는 KST입니다.`)))));
 }
 
 /** 호스팅 세션 화면(스킬 필터 + 기간 + 활동 기간은 최근 활동 기준). 본문은 열지 않는다. */

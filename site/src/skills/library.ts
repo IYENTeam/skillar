@@ -130,7 +130,7 @@ export function LibraryPanel(props: LibraryProps) {
   const field = (label: string, value: ComponentChildren) => h("span", { className: "skill-table-cell" },
     h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
-    { id: "name", label: "이름", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
+    { id: "name", label: "스킬", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
       h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
     { id: "version", label: "현재 버전", value: skill => skill.head.digest,
       render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },

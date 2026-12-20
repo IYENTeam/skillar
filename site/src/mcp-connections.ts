@@ -329,8 +329,9 @@ async function mount(): Promise<void> {
     }
   });
   dismiss.addEventListener("click", () => { dispatch({ type: "token-dismissed" }); patStatus.textContent = tokenStatus.textContent = ""; name.focus(); });
-  q<HTMLSelectElement>("#execution-location").addEventListener("change", event => {
-    const remote = event.currentTarget instanceof HTMLSelectElement && event.currentTarget.value === "remote";
+  q<HTMLFieldSetElement>("#execution-location").addEventListener("change", event => {
+    if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
+    const remote = event.target.value === "remote";
     q<HTMLDetailsElement>(".connections-token-form").open = remote;
     notify(remote ? "원격 환경에서 브라우저를 열 수 없다면 개인 액세스 토큰을 사용하세요." : "내 컴퓨터의 MCP 클라이언트에 명령을 추가하고 OAuth로 승인하세요.");
   });

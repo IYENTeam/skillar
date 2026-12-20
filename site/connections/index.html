@@ -77,10 +77,13 @@
       </div>
       <p id="disabled" class="note connections-unavailable" hidden>이 배포에서는 아직 MCP 연결을 이용할 수 없습니다. 발급된 것은 없으며 이 화면의 내용도 저장되지 않습니다.</p>
       <div id="connections-app" hidden>
-        <label class="connections-location">연결할 환경 <select id="execution-location"><option value="local">내 컴퓨터</option><option value="remote">원격 환경</option></select></label>
+        <fieldset id="execution-location" class="connections-location">
+          <legend class="sr-only">연결할 환경</legend>
+          <label><input type="radio" name="execution-location" value="local" checked><span>내 컴퓨터</span></label>
+          <label><input type="radio" name="execution-location" value="remote"><span>원격 환경</span></label>
+        </fieldset>
         <section class="panel" aria-labelledby="endpoint-title">
           <div class="panel__head"><h2 id="endpoint-title">MCP 연결</h2><select id="mcp-agent" aria-label="에이전트"><option value="claude">Claude Code</option><option value="codex">Codex</option></select></div>
-          <p class="note">터미널에서 명령어를 실행하고 브라우저에서 연결을 승인하세요.</p>
           <p>터미널에서 명령어를 실행하고 브라우저에서 연결을 승인하세요.</p>
           <div class="connections-command">
             <pre id="mcp-command" class="command"></pre>
@@ -109,7 +112,7 @@
         </section>
         <div id="connections-toast"></div>
         <section class="connections-list-section" aria-labelledby="connections-title">
-          <h2 id="connections-title">연결 목록</h2>
+          <h2 id="connections-title">읽기 전용 토큰</h2>
           <p id="list-status" class="note" role="status" aria-live="polite" tabindex="-1"></p>
           <p id="connections-empty" class="note" hidden></p>
           <div id="connection-list"></div>
