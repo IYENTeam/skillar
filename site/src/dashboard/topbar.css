@@ -319,7 +319,7 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-sessions-main .hs-list .session-toolbar { padding-block-end: 20px; }
   .dashboard-sessions-main .hs-list .hs-table :is(th,td) { font-size: 18px; padding-block: 8px; }
   .dashboard-sessions-main .hs-list .hs-table td { height: 60px; }
-  .dashboard-sessions-main .hs-pager { margin-block: 20px 28px; font-size: 16px; }
+  .dashboard-sessions-main .hs-pager { margin-block: 30px 28px; font-size: 16px; }
   .dashboard-sessions-main .hs-detail-footer { grid-column: 2; }
   .dashboard-skills-main .skills-library-toolbar { margin-block: 56px 30px; }
   .dashboard-skills-main .skills-table-main .ui-table tbody tr[tabindex] td { height: 82px; }
@@ -358,4 +358,25 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-skills-main .skill--full .ui-segments { position: relative; }
   .dashboard-skills-main .skill--full .ui-segments:has(.skill-reads-period) [role="tablist"] { padding-inline-end: 160px; }
   .dashboard-skills-main .skill--full .skill-reads-period { position: absolute; inset: 0 0 auto auto; margin: 0; }
+}
+
+.dashboard-skills-main .skill-detail-actions { display: flex; align-items: center; gap: 10px; }
+.dashboard-skills-main .skill-detail-actions > details { position: relative; margin: 0; padding: 0; border: 0; }
+.dashboard-skills-main .skill-detail-actions > details > summary {
+  display: grid; place-items: center; min-width: 40px; min-height: 40px; padding: 0; cursor: pointer;
+}
+.dashboard-skills-main .skill-detail-actions > details > summary::-webkit-details-marker { display: none; }
+.dashboard-skills-main .skill-detail-actions .skill-detail-tools__content {
+  position: absolute; z-index: 10; inset: calc(100% + 6px) 0 auto auto; width: min(360px, 85vw);
+  padding: 12px; border: 1px solid var(--dash-line); background: var(--dash-panel); border-radius: 8px;
+}
+.dashboard-skills-main .digest-reads__count { display: inline-flex; align-items: center; gap: 12px; }
+.dashboard-skills-main .digest-reads__track {
+  display: inline-block; width: clamp(45px, 12vw, 180px); height: 6px; background: var(--dash-line); border-radius: 8px;
+}
+.dashboard-skills-main .digest-reads__track > span { display: block; height: 100%; background: var(--dash-accent); border-radius: inherit; }
+.dashboard-skills-main .digest-reads__open { padding-inline: 5px; color: inherit; cursor: pointer; }
+@media (min-width: 761px) {
+  .dashboard-skills-main .digest-reads__count { display: flex; padding-inline-start: 12px; }
+  .dashboard-skills-main .digest-reads__open { margin-inline-start: auto; }
 }
