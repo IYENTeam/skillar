@@ -18,8 +18,8 @@ function run(command, args) {
   assert.equal(result.status, 0, `${command} ${args.join(" ")} failed:\n${result.stderr}`);
 }
 
-// The prunable stylesheet follows the entry that embeds the local dashboard
-// views (원문82: /skills/?tab=evidence), so pick the largest CSS asset.
+// The dashboard's prunable bundle contains Astryx's base layer; other site
+// bundles may be larger than the pruned output.
 async function dashboardCss() {
   const names = (await readdir(assets)).filter(name => name.endsWith(".css"));
   assert.ok(names.length > 0, "at least one CSS asset");
@@ -27,8 +27,9 @@ async function dashboardCss() {
   for (const name of names) {
     const path = fileURLToPath(new URL(name, assets));
     const info = { name, size: (await stat(path)).size, text: await readFile(path, "utf8") };
-    if (best === null || info.size > best.size) best = info;
+    if (info.text.includes("@layer astryx-base") && (best === null || info.size > best.size)) best = info;
   }
+  assert.ok(best, "dashboard Astryx CSS asset");
   return best;
 }
 

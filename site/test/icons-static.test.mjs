@@ -40,12 +40,7 @@ test("icon-only controls keep an accessible name and matching tooltip", () => {
   assert.match(jump, /title="이동…"/);
 });
 
-test("landing, login and 404 static icons come from the shared icon map", () => {
-  const landing = page("index.html");
-  expectIcon(landing, "user", "예시 카드 세션 요청");
-  expectIcon(landing, "book-open", "예시 카드 검색/읽기");
-  expectIcon(landing, "file-text", "예시 카드 기록");
-  expectIcon(landing, "arrow-up-right", "소스/문서 링크");
+test("login and 404 static icons come from the shared icon map", () => {
   const login = page("login/index.html");
   expectIcon(login, "arrow-left", "skillar로 돌아가기");
   expectIcon(login, "arrow-up-right", "문서 링크");

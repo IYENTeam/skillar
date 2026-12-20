@@ -1,80 +1,393 @@
 <!doctype html>
 <html lang="ko">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="에이전트 세션이 어떤 스킬 버전을 읽었고 그 뒤 무슨 일이 있었는지 기록합니다. 예시 세션으로 트레이스를 살펴보고 기기를 연결하세요.">
-    <meta name="theme-color" content="#171916">
-    <meta property="og:title" content="skillar — 세션에서 스킬의 근거까지">
-    <meta property="og:description" content="세션, 읽은 스킬 버전, 이후 기록을 하나의 흐름으로 살펴보세요.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://skillar.sh/">
-    <meta property="og:image" content="https://skillar.sh/og.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="skillar — 세션에서 스킬의 근거까지">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="https://skillar.sh/og.png">
-    <link rel="canonical" href="https://skillar.sh/">
-    <title>skillar — 세션에서 스킬의 근거까지</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
+    />
+    <meta name="theme-color" content="#171916" />
+    <meta property="og:title" content="skillar — 당신을 위한 에이전트 팩토리" />
+    <meta
+      property="og:description"
+      content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://skillar.sh/" />
+    <meta property="og:image" content="https://skillar.sh/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="skillar — 당신을 위한 에이전트 팩토리"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://skillar.sh/og.png" />
+    <link rel="canonical" href="https://skillar.sh/" />
+    <title>skillar — 당신을 위한 에이전트 팩토리</title>
     <script>
       try {
-        document.documentElement.dataset.theme = localStorage.getItem('skillar-theme') || 'system';
+        document.documentElement.dataset.theme =
+          localStorage.getItem("skillar-theme") || "system";
       } catch (error) {
         if (!(error instanceof DOMException)) throw error;
       }
     </script>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
-    <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="/src/style.css">
-    <link rel="stylesheet" href="/src/landing.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="stylesheet" href="/src/landing.css" />
   </head>
-  <body class="landing-route">
-    <a class="skip" href="#main">본문으로 건너뛰기</a>
-    <header class="shell header">
-      <a class="wordmark" href="/" aria-label="skillar 홈"><img class="wordmark-light" src="/wordmark-light.svg" width="120" height="24" alt=""><img class="wordmark-dark" src="/wordmark-dark.svg" width="120" height="24" alt=""></a>
-      <nav aria-label="주요 메뉴">
-        <a class="lf-link" href="#local-setup"><span>설치</span></a>
+  <body>
+    <a class="skip" href="#content">본문으로 건너뛰기</a>
+    <header id="homeBar" class="home-bar">
+      <nav class="landing-nav" aria-label="주 메뉴">
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
+        <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
-    <main id="main">
-      <section class="shell trace-hero" aria-labelledby="hero-title">
-        <div class="trace-hero__copy">
-          <h1 id="hero-title">에이전트 세션이 어떤 스킬 버전을 읽었고 그 뒤 무슨 일이 있었는지 기록합니다</h1>
-          <p class="intro">스킬을 읽었다는 사실과 작업의 성공은 다릅니다. 세션에서 읽은 지침과 이후 기록을 함께 살펴보세요.</p>
-        </div>
-        <div class="trace-hero__actions">
-          <p id="landing-session-status" class="note" role="status">계정 확인 중…</p>
-          <div id="landing-actions" class="cluster" hidden>
-            <a id="landing-primary" class="lf-button lf-button--primary lf-button--default" href="/auth/google"><span class="lf-button__content">Google로 시작하기</span></a>
-            <a id="landing-secondary" class="lf-button lf-button--outline lf-button--default" href="#example"><span class="lf-button__content">예시 세션 보기</span></a>
-            <a id="landing-retry" class="lf-link" href="/login/" hidden><span>로그인 화면에서 다시 확인</span></a>
+    <main id="content" tabindex="-1">
+      <section id="home" aria-labelledby="homeTitle">
+        <div class="factory-hero">
+          <div class="hero-copy">
+            <svg class="hero-tiles" aria-hidden="true" width="210" height="154" viewBox="0 0 210 154">
+              <g fill="#fcf8f5" stroke="#70574d" stroke-width="1.25" stroke-linejoin="round">
+                <path data-hero-tile="lower" vector-effect="non-scaling-stroke" d="m36 121 74-34 65 16-74 35Z"/>
+                <path data-hero-tile="accent" vector-effect="non-scaling-stroke" d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
+                <path data-hero-tile="upper" vector-effect="non-scaling-stroke" d="m36 51 74-34 65 16-74 35Z"/>
+              </g>
+              <path vector-effect="non-scaling-stroke" d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
+            </svg>
+            <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
+            <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
+              <a class="factory-button" id="heroConnect" href="#connect">
+              에이전트에 연결
+              <svg class="hero-cta-arrow" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true">
+                <path d="M2 10h17m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </a>
           </div>
-          <noscript><div class="cluster"><a class="lf-button lf-button--primary lf-button--default" href="/auth/google"><span class="lf-button__content">Google로 시작하기</span></a><a class="lf-button lf-button--outline lf-button--default" href="#example"><span class="lf-button__content">예시 세션 보기</span></a></div></noscript>
+          <a class="home-jump" href="#processTitle">사용 흐름 <span aria-hidden="true">↓</span></a>
         </div>
-        <section id="example" class="trace-example" aria-labelledby="example-title">
-          <div class="trace-example__head">
-            <div><p class="trace-category" data-example-label>예시 데이터</p><h2 id="example-title">배포 전 변경 사항 검토</h2></div>
-          </div>
-          <ol class="trace-events">
-            <li><p class="trace-step"><svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 세션 요청</p><p>“배포 전에 변경 사항과 확인할 항목을 정리해 줘.”</p></li>
-            <li><p class="trace-step"><svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></svg> 검색 → 버전 읽기</p><p><code>deploy-checklist / SKILL.md · v3</code></p><p class="note">배포 점검 지침을 읽은 이벤트</p></li>
-            <li><p class="trace-step"><svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg> 읽은 뒤의 기록</p><p>변경 사항을 요약하고 확인할 항목을 작성했습니다.</p><p class="note">작업 성공 여부: 평가 안 됨</p></li>
+
+        <section class="factory-flow factory-wrap" aria-labelledby="processTitle">
+          <h2 id="processTitle" tabindex="-1">스킬은 이렇게 쓰여요</h2>
+          <ol class="factory-steps">
+            <li>
+              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
+                <rect class="step-link-neutral" x="12" y="43" width="49" height="25" rx="12.5" transform="rotate(-33 36.5 55.5)"/>
+                <rect class="step-link-accent" x="38" y="24" width="49" height="25" rx="12.5" transform="rotate(-33 62.5 36.5)"/>
+                <path d="m94 12 9-3m-7 10 10-1M12 74l-8 4m11 1-7 6"/>
+              </svg>
+              <h3>도구 연결</h3>
+              <p>내 에이전트에 Skillar를 연결해요.</p>
+            </li>
+            <li>
+              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
+                <path d="M72 36c16 0 27 9 27 21 0 5-2 9-5 12l2 9-11-5c-4 1-8 2-12 2-15 0-27-8-27-19"/>
+                <path class="step-face" d="M44 13c20 0 36 12 36 27S64 65 44 65c-6 0-11-1-16-3l-11 6 3-12c-7-5-11-11-11-17 0-15 16-26 35-26Z"/>
+                <g class="step-chat-dots">
+                  <circle cx="32" cy="39" r="2.5"/>
+                  <circle cx="44" cy="39" r="2.5"/>
+                  <circle cx="56" cy="39" r="2.5"/>
+                </g>
+              </svg>
+              <h3>작업 요청</h3>
+              <p>평소처럼 할 일을 말해요.</p>
+            </li>
+            <li>
+              <img class="step-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
+              <h3>스킬 적용</h3>
+              <p>에이전트가 맞는 스킬을 찾아요.</p>
+            </li>
           </ol>
         </section>
+
+        <section class="factory-example factory-wrap" aria-labelledby="exampleTitle">
+          <div class="example-copy">
+            <p class="example-label">사용 예시</p>
+            <h2 id="exampleTitle"><span class="example-quote-open" aria-hidden="true">“</span>PR 변경 내용을<br class="example-break" /> 정리해 줘.<span class="example-quote-close" aria-hidden="true">”</span></h2>
+            <p>에이전트가 PR 요약 스킬을 찾아<br class="example-break" /> 변경 사항을 정리해요.</p>
+            <details class="factory-demo" id="landingDemo">
+              <summary><span aria-hidden="true">▷</span><span class="demo-open-label">시연 보기</span><span class="demo-close-label">시연 닫기</span></summary>
+              <div class="demo-result">
+                <p><strong>화면 예시예요.</strong> 실제 PR이나 연결 상태를 조회하지 않아요.</p>
+                <p>예시 응답: 로그인 실패 메시지를 정리했고, 재시도 흐름을 확인하는 테스트를 추가했어요.</p>
+              </div>
+            </details>
+          </div>
+          <svg class="example-art" aria-hidden="true" width="350" height="230" viewBox="0 0 350 230">
+            <g stroke="#79594d" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
+              <path class="example-shadow" d="m34 163 201-112 101 54-201 112Z" stroke="none"/>
+              <g class="example-sheet">
+                <path d="m11 119 204-110 124 69-204 114Z" fill="#fffaf6"/>
+                <g transform="matrix(1 -.55 1 .55 104 102)" fill="none" stroke="#c6745e" stroke-width="2.4">
+                  <path d="M5 8v12m14-12a8 8 0 0 1-8 8H5"/>
+                  <circle cx="5" cy="5" r="3"/>
+                  <circle cx="19" cy="5" r="3"/>
+                  <circle cx="5" cy="23" r="3"/>
+                </g>
+                <path d="m147 124 66-36m-53 46 93-51m-80 61 71-39" fill="none" stroke-width="1.8"/>
+              </g>
+              <path d="m297 24 7-10m-2 17 8-5M21 199l-8 9m15-3-5 9" fill="none"/>
+            </g>
+          </svg>
+        </section>
+
+        <section class="factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">
+          <img class="connect-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
+          <h2 id="factoryConnectTitle">내 에이전트에 연결하기</h2>
+          <p>한 번만 연결하면 다음 작업부터 바로 쓸 수 있어요.</p>
+          <a class="factory-button" href="#connect">연결 안내 보기 <span aria-hidden="true">↗</span></a>
+        </section>
       </section>
-      <section id="local-setup" class="landing-docs" aria-label="설치">
-        <div class="shell">
-          <p>로컬에서 시작하려면 <code>npm install -g skillar</code> 후 <code>skillar init --dry-run</code>으로 변경 내용을 먼저 확인하세요. 설정과 기록 범위는 <a class="lf-link" href="https://github.com/changeroa/skillar#documentation"><span>문서 <svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span></a>를 참고하세요.</p>
-          <p id="desktop-download">macOS(Apple Silicon)용 데스크톱 앱은 <a class="lf-link" href="https://github.com/changeroa/skillar/releases/download/desktop-v0.4.1/skillar-macos-arm64.dmg"><span>skillar-macos-arm64.dmg 내려받기</span></a>로 받을 수 있습니다. 서명하지 않은 빌드라서 처음 열 때는 skillar.app을 Control+클릭한 뒤 <strong>열기</strong>를 고르고, 확인 창에서 한 번 더 <strong>열기</strong>를 누르세요. macOS 15 이상에서 열기 버튼이 보이지 않으면 시스템 설정 &gt; 개인정보 보호 및 보안에서 <strong>그래도 열기</strong>를 누르세요.</p>
+      <section id="connect" class="wrap page" aria-labelledby="connectTitle">
+        <p class="eyebrow">연결 가이드</p>
+        <h1 id="connectTitle" tabindex="-1">에이전트에 연결</h1>
+        <p class="intro">
+          평소 쓰는 도구를 연결하고, 예시 작업으로 에이전트가 스킬을 읽는지
+          확인해 보세요.
+        </p>
+        <div class="split">
+          <div class="stack">
+            <section class="block" aria-labelledby="setupTitle">
+              <div class="setup-head illustrated">
+                <div class="stamp" aria-hidden="true">
+                  <img
+                    class="robot"
+                    src="/home/box.png"
+                    alt=""
+                    width="348"
+                    height="340"
+                  /><span class="pictogram"
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8zm5 8v5"
+                      /></svg
+                  ></span>
+                </div>
+                <div>
+                  <span class="mono num">01</span>
+                  <h2 id="setupTitle">사용하는 도구 설정하기</h2>
+                </div>
+              </div>
+              <p id="fallbackSetup">
+                사용하는 도구에 <code>https://skillar.sh/mcp</code>를 등록하고
+                Google 계정으로 승인하세요.
+                <a
+                  href="https://github.com/IYENTeam/skillar/tree/main/clients/hosted"
+                  >호스팅 MCP 문서</a
+                >에서도 설정을 확인할 수 있어요.
+              </p>
+              <div id="clientSetup" hidden>
+                <label class="field" for="client"
+                  >어떤 도구를 쓰세요?<select id="client"></select
+                ></label>
+                <p id="prereq" class="guide-note"></p>
+                <p class="quiet guide-note">
+                  등록 방법을 안내합니다. 실제 OAuth 연결과 스킬 읽기는 도구에서
+                  확인해 주세요.
+                </p>
+                <pre
+                  id="config"
+                  class="cmd"
+                ><code id="configValue"></code></pre>
+                <button class="button" type="button" id="copy">
+                  설정 복사
+                </button>
+                <p id="copyStatus" class="quiet" role="status"></p>
+              </div>
+            </section>
+            <section class="block" aria-labelledby="verifyTitle">
+              <div class="setup-head illustrated">
+                <div class="stamp" aria-hidden="true">
+                  <img
+                    class="robot"
+                    src="/home/round.png"
+                    alt=""
+                    width="348"
+                    height="340"
+                  /><span class="pictogram"
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M10 13a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-6-5.5l-1 1m2 5.1a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 6 5.5l1-1"
+                      /></svg
+                  ></span>
+                </div>
+                <div>
+                  <span class="mono num">02</span>
+                  <h2 id="verifyTitle">연결 확인</h2>
+                </div>
+              </div>
+              <p>
+                도구에서 Google 계정으로 승인한 뒤 <code>skillar</code>가
+                연결되었는지 확인하세요. <code>search_skills</code>가 보이더라도
+                아직 스킬을 읽은 것은 아니에요.
+              </p>
+              <div class="actions" id="verifyActions" hidden>
+                <button class="button primary" type="button" id="connected">
+                  내 도구에서 연결 확인했어요</button
+                ><button
+                  class="button"
+                  type="button"
+                  id="connectHelp"
+                  aria-expanded="false"
+                  aria-controls="connectStatus"
+                >
+                  연결이 안 돼요
+                </button>
+              </div>
+              <div class="notice bad" id="connectStatus" hidden>
+                <h3>연결 설정을 확인해 주세요</h3>
+                <p>
+                  선택한 도구에 호스팅 주소가 등록돼 있는지 확인하세요. 로그인을
+                  취소했거나 만료됐다면 도구에서 Google 승인부터 다시
+                  시도하세요.
+                </p>
+                <a href="#setupTitle" id="resetSetup" class="textlink"
+                  >선택한 도구 설정 다시 확인</a
+                >
+              </div>
+              <p id="connectedStatus" role="status" class="quiet"></p>
+            </section>
+            <section id="firstRead" class="block" aria-labelledby="readTitle">
+              <div class="setup-head illustrated">
+                <div class="stamp" aria-hidden="true">
+                  <img
+                    class="robot"
+                    src="/home/hub.png"
+                    alt=""
+                    width="348"
+                    height="340"
+                  /><span class="pictogram"
+                    ><svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path d="M4 5h7v14H4zm7 0h9v14h-9m3-7 2 2 2-3" /></svg
+                  ></span>
+                </div>
+                <div>
+                  <span class="mono num">03</span>
+                  <h2 id="readTitle" tabindex="-1">첫 스킬 받아 보기</h2>
+                </div>
+              </div>
+              <p>PR을 열어 둔 에이전트에 아래 작업을 요청해 보세요.</p>
+              <p class="cmd">
+                이 PR의 변경 내용을 정리해 줘. Skillar에서 이 작업에 맞는 스킬을
+                검색하고, 찾은 스킬의 SKILL.md를 읽은 뒤 적용해 줘.
+              </p>
+              <p>
+                도구에서 <code>search_skills</code> 결과와 동일한 URI의
+                <code>SKILL.md</code>에 대한 성공한
+                <code>resources/read</code> 응답을 확인하세요. 공개 스킬은 웹
+                세션 기록으로 판정하지 않아요.
+              </p>
+              <details class="guide-example">
+                <summary>연결했는데 스킬을 읽지 못했어요</summary>
+                <p>
+                  다시 연결하기 전에 도구가 리소스 읽기를 지원하는지, 로그인한
+                  계정으로 해당 스킬을 읽을 수 있는지 확인하고 같은 작업을 다시
+                  요청하세요.
+                </p>
+              </details>
+              <details class="guide-example" id="readExample">
+                <summary>첫 스킬 수령 예시 보기</summary>
+                <div class="notice good receipt-outcome">
+                  <h3>
+                    <span class="receipt-example">예시 결과</span> 에이전트가 이
+                    스킬을 읽었어요
+                  </h3>
+                  <p class="receipt-proof">
+                    이 예시에서는 <code>search_skills</code>가 찾은 스킬의
+                    <code>SKILL.md</code>를 <code>resources/read</code>로
+                    읽었어요.
+                  </p>
+                  <p>
+                    실제 읽기는 위 안내에 따라 사용하는 도구에서 확인해 주세요.
+                  </p>
+                </div>
+              </details>
+            </section>
+          </div>
+          <aside class="panel" id="connectionNotes">
+            <h3>로그인과 활동 기록</h3>
+            <dl class="source">
+              <dt><strong>호스팅 MCP</strong></dt>
+              <dd>
+                <code>https://skillar.sh/mcp</code>는 Google OAuth를 사용해요.
+                활동 기록은 기본으로 꺼져 있고, 연결마다 따로 동의해요.
+              </dd>
+              <dt><strong>웹에서 읽기 확인</strong></dt>
+              <dd>
+                활동 기록에 동의한 호스팅 연결에 버전이 할당된 비공개 검증
+                스킬은 <a href="/sessions/">웹 세션</a>에서 해당 연결을 골라
+                검색과 읽기 기록을 확인할 수 있어요.
+              </dd>
+              <dt><strong>로컬 설치를 쓰세요?</strong></dt>
+              <dd><a href="#local">로컬 연결과 읽기 확인 안내</a></dd>
+            </dl>
+          </aside>
         </div>
       </section>
+      <section id="local" class="wrap page" aria-labelledby="localTitle">
+        <p class="eyebrow">로컬 데몬</p>
+        <h1 id="localTitle" tabindex="-1">내 컴퓨터에서 스킬 읽기 확인하기</h1>
+        <p class="intro">
+          로컬 데몬은 <code>127.0.0.1</code>에서만 연결을 받고 로컬 bearer
+          토큰을 사용해요.
+        </p>
+        <div class="notice">
+          <h2><code>skillar open</code>으로 확인하세요</h2>
+          <p>
+            에이전트에서 예시 작업을 요청한 뒤 로컬 대시보드에서 같은 스킬의
+            검색과 읽기 기록을 확인하세요.
+          </p>
+          <p>
+            로컬 기기의 세션 업로드에 따로 동의했다면, 업로드가 끝난 뒤
+            <a href="/sessions/">웹 세션</a>에서 해당 기기 출처의 기록을 볼 수
+            있어요. 이 동의는 기본으로 꺼져 있고 호스팅 연결의 활동 기록 동의와
+            별개예요.
+          </p>
+        </div>
+        <p>
+          로컬 설치: <code>npm install -g skillar</code> 후
+          <code>skillar init --dry-run</code>으로 설정을 미리 확인하세요.
+          <a href="https://github.com/IYENTeam/skillar/tree/main/local"
+            >설치 문서</a
+          >
+          ·
+          <a
+            href="https://github.com/changeroa/skillar/releases/download/desktop-v0.4.1/skillar-macos-arm64.dmg"
+            >macOS 앱</a
+          >
+        </p>
+      </section>
     </main>
-    <footer class="shell footer">
-      <div class="footer-top"><p>skillar</p><div class="cluster"><a class="lf-link" href="https://github.com/changeroa/skillar"><span>소스 <svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span></a><a class="lf-link" href="https://github.com/changeroa/skillar#documentation"><span>문서 <svg class="icon icon--inline" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span></a><a class="lf-link" href="/login/"><span>계정</span></a><a class="lf-link" href="/NOTICE"><span>오픈소스 고지</span></a></div></div>
+    <footer class="home-footer">
+      <div class="factory-wrap">
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
+        <a class="home-jump" id="backToTop" href="#homeBar">맨 위로 <span aria-hidden="true">↑</span></a>
+        <nav class="guide-footer-links" id="guideFooterLinks" aria-label="관련 링크" hidden>
+          <a href="/login/">로그인</a> · <a href="/skills/">스킬</a> ·
+          <a href="https://github.com/IYENTeam/skillar">GitHub</a>
+        </nav>
+      </div>
     </footer>
-    <script type="module" src="/src/account.ts"></script>
+    <script type="module" src="/src/public-home.ts"></script>
   </body>
 </html>
