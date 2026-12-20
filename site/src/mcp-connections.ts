@@ -191,7 +191,9 @@ async function mount(): Promise<void> {
   const render = () => {
     const phase = model.phase;
     if (phase === "signed-out") {
-      location.replace(`/login/?next=${encodeURIComponent(location.pathname)}`);
+      const assignmentEntry = new URLSearchParams(location.search).get("assign") === "1";
+      const next = assignmentEntry ? "/connections/?assign=1" : "/connections/";
+      location.replace(`/login/?next=${encodeURIComponent(next)}`);
       return;
     }
     status.hidden = phase === "ready";

@@ -95,3 +95,10 @@ details > summary .icon { vertical-align:-3px; margin-right:4px; }
   .status-badge__text, .kind-badge__text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .status-badge, .kind-badge { gap:0; }
 }
+
+.connection-assignments { margin-block: var(--s3); overflow-wrap: anywhere; }
+.connection-assignments form, .connection-assignments li { display: grid; gap: var(--s2); justify-items: start; }
+.connection-assignments label { display: grid; gap: var(--s1); width: 100%; }
+.connection-assignments select { min-width: 0; width: 100%; }
+.connection-assignments li { margin-block-end: var(--s2); }
+.connection-assignments > .button { margin-inline-end: var(--s2); }
