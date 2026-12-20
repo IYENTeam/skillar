@@ -124,6 +124,7 @@ function render(moveFocus: boolean) {
   const next = hash === "#connect" ? connect : hash === "#local" ? local : home;
   const changed = currentSection !== next;
   currentSection = next;
+  if (next !== home) home.classList.remove("play-hero-motion");
   for (const section of [home, connect, local]) section.hidden = section !== next;
   element("backToTop").hidden = next !== home;
   element("guideFooterLinks").hidden = next === home;
@@ -140,3 +141,56 @@ function render(moveFocus: boolean) {
 }
 render(false);
 addEventListener("hashchange", () => render(true));
+
+function startHomeMotion() {
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  if (preference.matches) return;
+
+  if (!home.hidden) {
+    home.classList.add("play-hero-motion");
+    home.querySelector('[data-hero-tile="accent"]')?.addEventListener("animationend", () => {
+      home.classList.remove("play-hero-motion");
+    }, { once: true });
+  }
+  if (!("IntersectionObserver" in window) || !Element.prototype.animate) return;
+
+  const icons = Array.from(home.querySelectorAll(".step-icon, .step-tiles"));
+  const active = new Set<Animation>();
+  const revealThreshold = 0.25;
+  const observer = new IntersectionObserver((entries) => {
+    if (preference.matches) return;
+    for (const { target, intersectionRatio } of entries) {
+      if (intersectionRatio < revealThreshold) continue;
+      observer.unobserve(target);
+      target.classList.remove("pending-step-motion");
+
+      const step = icons.indexOf(target);
+      const art = step >= 0 ? target : target.querySelector(".example-sheet");
+      if (!art) continue;
+      const animation = art.animate(
+        step >= 0
+          ? [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }]
+          : [{ transform: "translateY(-7px)" }, { transform: "none" }],
+        { duration: 390, delay: step >= 0 ? step * 120 : 0, easing: "ease-out", fill: "backwards" },
+      );
+      active.add(animation);
+      void animation.finished.then(() => active.delete(animation), () => active.delete(animation));
+    }
+  }, { threshold: revealThreshold });
+
+  for (const icon of icons) {
+    icon.classList.add("pending-step-motion");
+    observer.observe(icon);
+  }
+  const exampleArt = home.querySelector(".example-art");
+  if (exampleArt) observer.observe(exampleArt);
+
+  preference.addEventListener("change", ({ matches }) => {
+    if (!matches) return;
+    observer.disconnect();
+    for (const animation of active) animation.cancel();
+    for (const icon of icons) icon.classList.remove("pending-step-motion");
+    home.classList.remove("play-hero-motion");
+  });
+}
+startHomeMotion();

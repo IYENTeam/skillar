@@ -20,7 +20,7 @@ try {
       const capture = name => out && page.screenshot({ path: `${out}/${device}-${colorScheme}-${name}.png` });
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
-      await page.locator('.example-art').evaluate(img => img.decode());
+      await page.locator('.example-art').waitFor();
       if (out) {
         await capture('first-screen');
         await page.screenshot({ path: `${out}/${device}-${colorScheme}-full-page.png`, fullPage: true });

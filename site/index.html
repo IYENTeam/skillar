@@ -52,7 +52,14 @@
       <section id="home" aria-labelledby="homeTitle">
         <div class="factory-hero">
           <div class="hero-copy">
-            <img class="hero-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
+            <svg class="hero-tiles" aria-hidden="true" width="210" height="154" viewBox="0 0 210 154">
+              <g fill="#fcf8f5" stroke="#70574d" stroke-width="1.25" stroke-linejoin="round">
+                <path data-hero-tile="lower" vector-effect="non-scaling-stroke" d="m36 121 74-34 65 16-74 35Z"/>
+                <path data-hero-tile="accent" vector-effect="non-scaling-stroke" d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
+                <path data-hero-tile="upper" vector-effect="non-scaling-stroke" d="m36 51 74-34 65 16-74 35Z"/>
+              </g>
+              <path vector-effect="non-scaling-stroke" d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
+            </svg>
             <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
             <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
             <a class="factory-button" id="heroConnect" href="#connect">에이전트에 연결 <span aria-hidden="true">→</span></a>
@@ -106,7 +113,24 @@
               </div>
             </details>
           </div>
-          <img class="example-art" src="/home/factory-document.svg" alt="" width="350" height="230" loading="lazy" />
+          <svg class="example-art" aria-hidden="true" width="350" height="230" viewBox="0 0 350 230">
+            <g stroke="#79594d" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
+              <path d="m38 175 206-114 61 34v20L101 218 38 182Z" fill="#cd654b"/>
+              <g class="example-sheet">
+                <path d="m11 119 204-110 124 69-204 114Z" fill="#fffaf6"/>
+                <path d="m11 119 124 73L339 78v7L135 199 11 126Z" fill="#fcf1eb"/>
+                <path d="M135 192v7" fill="none"/>
+                <g transform="matrix(1 -.55 1 .55 104 102)" fill="none" stroke="#c6745e" stroke-width="2.4">
+                  <path d="M5 8v12m14-12a8 8 0 0 1-8 8H5"/>
+                  <circle cx="5" cy="5" r="3"/>
+                  <circle cx="19" cy="5" r="3"/>
+                  <circle cx="5" cy="23" r="3"/>
+                </g>
+                <path d="m147 124 66-36m-53 46 93-51m-80 61 71-39" fill="none" stroke-width="1.8"/>
+              </g>
+              <path d="m297 24 7-10m-2 17 8-5M21 199l-8 9m15-3-5 9" fill="none"/>
+            </g>
+          </svg>
         </section>
 
         <section class="factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">

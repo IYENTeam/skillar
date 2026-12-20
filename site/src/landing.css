@@ -443,6 +443,17 @@ code,
   padding-bottom: clamp(12px, 3svh, 32px);
 }
 .hero-tiles { width: clamp(135px, 13vw, 195px); height: auto; margin-bottom: clamp(36px, 6svh, 58px); }
+@media (prefers-reduced-motion: no-preference) {
+  .pending-step-motion { opacity: 0; }
+  .play-hero-motion [data-hero-tile] { animation: hero-assemble 620ms ease-out backwards; }
+  .play-hero-motion [data-hero-tile="lower"] { --tile-offset: 8px; }
+  .play-hero-motion [data-hero-tile="upper"] { --tile-offset: -8px; }
+  .play-hero-motion [data-hero-tile="accent"] { --tile-offset: 5px; animation-delay: 100ms; }
+}
+@keyframes hero-assemble {
+  from { transform: translateY(var(--tile-offset)); }
+  to { transform: none; }
+}
 .factory-hero h1 { font-size: clamp(35px, 4.25vw, 67px); font-weight: 800; }
 .factory-hero p { margin-top: 18px; font-size: clamp(16px, 1.5vw, 23px); color: var(--factory-muted); }
 .factory-button {
