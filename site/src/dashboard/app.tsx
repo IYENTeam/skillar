@@ -85,9 +85,10 @@ type SignedInProps = {
   // 보여 줄 출처가 하나도 없을 때의 빈 상태: /dashboard/는 빈 스킬 뷰(기존 오너 결정),
   // 독립 /sessions/는 세션 화면의 "업로드 꺼짐 · 켜기" 한 줄(코어-미니멈 A).
   readonly emptyView?: "skills" | "sessions";
+  readonly overviewOnly?: boolean;
 };
 
-function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills" }: SignedInProps) {
+function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills", overviewOnly }: SignedInProps) {
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
@@ -170,7 +171,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     stale={hasViewableSources} />;
   return (
     <>
-      {emptyView === "skills" && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
+      {emptyView === "skills" && overviewOnly !== false && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
       {!allSources && <div className="dash-account">
         <div className="account-user">
           <div>
@@ -181,7 +182,8 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
-      {!allSources && <SearchProviderSettings key={user.email} signal={signal} />}
+      {!overviewOnly && !allSources && <SearchProviderSettings key={user.email} signal={signal} />}
+      {!overviewOnly && <>
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
         {hasViewableSources && !allSources && <aside className="dash-sources" aria-label="활동 출처">
@@ -234,6 +236,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
         <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
       </section>
+      </>}
       {emptyView === "sessions" && <nav className="dashboard-quick-nav glass-surface" aria-label="대시보드 빠른 이동">
         <button className="button secondary" type="button" onClick={() => {
           const main = document.querySelector<HTMLElement>("#main");
@@ -251,7 +254,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   );
 }
 
-export function Dashboard({ signal, emptyView = "skills" }: { readonly signal: AbortSignal; readonly emptyView?: "skills" | "sessions" }) {
+export function Dashboard({ signal, emptyView = "skills", overviewOnly }: { readonly overviewOnly?: boolean; readonly signal: AbortSignal; readonly emptyView?: "skills" | "sessions" }) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [selected, setSelected] = useState<DashboardProfile | null>(null);
   const [reports, setReports] = useState<ReadonlyMap<string, DashboardReportStatus>>(new Map());
@@ -343,7 +346,7 @@ export function Dashboard({ signal, emptyView = "skills" }: { readonly signal: A
   if (phase.kind !== "signed-in") return <SignedOut phase={phase} />;
   return (
     <SignedIn user={phase.user} signal={signal} selected={selected} report={mergeReports(reports.values())} failure={failures.values().next().value ?? null} onSelect={select}
-      onClose={close} onUnauthorized={expire} emptyView={emptyView}
+      onClose={close} onUnauthorized={expire} emptyView={emptyView} overviewOnly={overviewOnly}
       onRebuild={() => {
         failureEpoch.current += 1;
         setReports(new Map());

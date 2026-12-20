@@ -1,0 +1,114 @@
+/* Hosted dashboard only; the public landing and local renderer keep their shells. */
+body.dashboard-top-tabs {
+  --dash-paper: #fbf7f4;
+  --dash-panel: #fffaf6;
+  --dash-ink: #30231e;
+  --dash-muted: #705c50;
+  --dash-line: #e5d5cb;
+  --dash-accent: #a44933;
+  --dash-width: 1260px;
+  height: auto;
+  min-height: 100dvh;
+  display: block;
+  overflow: visible;
+  color: var(--dash-ink);
+  background: var(--dash-paper);
+  font: 16px/1.5 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
+}
+:root[data-theme="dark"] body.dashboard-top-tabs {
+  --dash-paper: #211917;
+  --dash-panel: #2b211d;
+  --dash-ink: #f4e5da;
+  --dash-muted: #cfb7a9;
+  --dash-line: #584239;
+  --dash-accent: #f5a68d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body.dashboard-top-tabs {
+    --dash-paper: #211917;
+    --dash-panel: #2b211d;
+    --dash-ink: #f4e5da;
+    --dash-muted: #cfb7a9;
+    --dash-line: #584239;
+    --dash-accent: #f5a68d;
+  }
+}
+body.dashboard-top-tabs > header.app-topbar.shell {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(44px, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 0 max(16px, calc((100% - var(--dash-width)) / 2));
+  min-height: 70px;
+  background: var(--dash-paper);
+  border-bottom: 1px solid var(--dash-line);
+  color: var(--dash-ink);
+  font: inherit;
+  position: relative;
+  z-index: 4;
+}
+body.dashboard-top-tabs > header.app-topbar.shell::before { display: none; }
+.dashboard-brand { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; }
+.dashboard-brand img { width: 92px; height: auto; }
+:root[data-theme="dark"] .dashboard-brand img { filter: invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dashboard-brand img { filter: invert(1) hue-rotate(180deg); }
+}
+.dashboard-tabs { display: flex; justify-content: center; gap: 34px; align-self: stretch; }
+.dashboard-tabs a {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  padding: 0 4px;
+  border-bottom: 2px solid transparent;
+  color: var(--dash-ink);
+  font-size: 16px;
+  text-decoration: none;
+}
+.dashboard-tabs a[aria-current="page"] { border-color: var(--dash-accent); color: var(--dash-accent); font-weight: 700; }
+.dashboard-top-tabs #app-jump { justify-self: end; color: inherit; min-width: 44px; min-height: 44px; justify-content: center; }
+.dashboard-top-tabs #app-jump svg { width: 24px; height: 24px; }
+.dashboard-profile { position: relative; margin: 0; }
+.dashboard-top-tabs .dashboard-profile > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: inherit;
+  min-width: 54px;
+  min-height: 44px;
+  padding: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.dashboard-top-tabs .dashboard-profile > summary::marker { content: ''; }
+.dashboard-top-tabs .dashboard-profile > summary::-webkit-details-marker { display: none; }
+.dashboard-profile__panel {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  width: min(250px, calc(100vw - 32px));
+  padding: 12px;
+  background: var(--dash-panel);
+  border: 1px solid var(--dash-line);
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgb(50 25 15 / .12);
+}
+.dashboard-profile__panel .app-account { border: 0; margin: 0; padding: 0; }
+.dashboard-profile__panel .app-account nav { display: grid; }
+.dashboard-profile__panel a { color: var(--dash-ink); }
+body.dashboard-top-tabs > main.shell { max-width: calc(var(--dash-width) + 32px); margin: 0 auto; padding: 32px 16px 54px; }
+body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
+.dashboard-top-tabs .app-breadcrumb { margin-bottom: 12px; }
+@media (max-width: 650px) {
+  body.dashboard-top-tabs { font-size: 14px; }
+  body.dashboard-top-tabs > header.app-topbar.shell {
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: 56px 44px;
+    column-gap: 4px;
+    row-gap: 0;
+  }
+  .dashboard-brand img { width: 102px; }
+  .dashboard-tabs { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; gap: 0; }
+  .dashboard-tabs a { min-width: 44px; font-size: 14px; padding-inline: 0; }
+  body.dashboard-top-tabs > main.shell, body.dashboard-top-tabs > main.dashboard-page { padding-top: 22px; }
+}

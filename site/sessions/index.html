@@ -34,13 +34,18 @@
     <link rel="stylesheet" href="/src/dashboard/dashboard.css">
     <link rel="stylesheet" href="/src/hosted.css">
     <link rel="stylesheet" href="/src/dashboard/glass.css">
+    <link rel="stylesheet" href="/src/dashboard/topbar.css">
   </head>
-  <body class="app-shell hosted-screen app-glass sessions-glass">
+  <body class="app-shell hosted-screen dashboard-top-tabs app-glass sessions-glass">
     <a class="skip" href="#main">본문으로 이동</a>
-    <header class="shell header app-topbar glass-surface">
-      <a class="wordmark" href="/" aria-label="skillar 홈"><img class="wordmark-light" src="/wordmark-light.svg" width="120" height="24" alt=""><img class="wordmark-dark" src="/wordmark-dark.svg" width="120" height="24" alt=""></a>
-      <nav class="app-breadcrumb" aria-label="현재 위치"><span aria-current="page">세션</span></nav>
-      <button id="app-jump" class="button secondary app-jump" type="button" aria-haspopup="dialog" aria-controls="app-command" aria-label="이동…" title="이동…"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg> <kbd>⌘K</kbd></button>
+    <header class="shell header app-topbar">
+      <a class="dashboard-brand" href="/dashboard/" aria-label="skillar 개요"><img src="/dashboard-art/brand.png" width="92" height="27" alt="skillar."></a>
+      <nav class="dashboard-tabs" aria-label="대시보드"><a href="/dashboard/">개요</a><a href="/sessions/" aria-current="page">세션</a><a href="/skills/">스킬</a><a href="/connections/">연결</a></nav>
+      <button id="app-jump" class="button secondary app-jump" type="button" aria-haspopup="dialog" aria-controls="app-command" aria-label="검색" title="검색"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button>
+      <details id="dashboard-profile" class="dashboard-profile">
+        <summary aria-label="프로필"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19a7 7 0 0 1 14 0"/></svg><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="dashboard-profile__panel">
+          <div class="app-account"><nav aria-label="계정 메뉴"><a href="/login/">계정</a><a href="/dashboard/?view=settings#search-provider">검색 프로바이더 설정</a><a href="/dashboard/?view=settings#dashboard-management">기기 관리</a></nav><div id="sidebar-account"></div></div>
       <div class="theme-label theme-picker">
         <button id="theme" class="theme-picker__button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu" aria-label="테마 선택" title="테마 선택"></button>
         <div id="theme-menu" class="theme-picker__menu" role="menu" aria-label="테마" hidden>
@@ -49,16 +54,11 @@
           <button type="button" role="menuitemradio" data-theme-value="dark"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>다크</button>
         </div>
       </div>
-      <button id="app-menu" class="app-menu" type="button" aria-label="메뉴 열기" aria-controls="app-drawer" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>메뉴</button>
-      <aside id="app-navigation" class="app-navigation">
-        <nav aria-label="주요 메뉴"><a href="/sessions/" aria-current="page"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>세션</a><a href="/skills/"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>스킬</a><a href="/connections/"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/></svg>연결</a></nav>
-        <div class="app-account"><nav aria-label="계정 메뉴"><a href="/login/">계정</a><a href="/dashboard/#search-provider">검색 프로바이더 설정</a></nav><div id="sidebar-account"></div></div>
-      </aside>
-      <dialog id="app-drawer" class="app-drawer" aria-label="주요 탐색">
-        <div class="app-navigation__title"><strong>탐색</strong><button id="app-menu-close" class="app-menu-close" type="button">닫기</button></div>
-      </dialog>
+        </div>
+      </details>
     </header>
     <main id="main" class="shell account-main" tabindex="-1">
+      <nav class="app-breadcrumb" aria-label="현재 위치"><span aria-current="page">세션</span></nav>
       <div class="dashboard-heading"><div><h1>세션</h1></div></div>
       <noscript>
         <p class="note">JavaScript가 꺼져 있습니다. 세션 목록과 추적을 보려면 JavaScript가 필요합니다. 로그인과 로그아웃은 이용할 수 있습니다.</p>
