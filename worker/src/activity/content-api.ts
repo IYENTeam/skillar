@@ -1,4 +1,4 @@
-import { readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
+import { readOverview, readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
 import { z } from "zod";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
 import {
@@ -189,6 +189,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     }
     if (path === "/v1/activity/skill-usage/backfill") {
       return Response.json(await backfillSkillUsage(env, principal, await body(request)), { headers });
+    }
+    if (path === "/v1/activity/overview") {
+      return Response.json(await readOverview(env, principal, await body(request)), { headers });
     }
     if (path === "/v1/activity/sessions") {
       return Response.json(await readSessionList(env, principal, await body(request)), { headers });

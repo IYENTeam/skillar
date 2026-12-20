@@ -3,9 +3,10 @@
 // 모든 질의는 event_facts_session 인덱스 범위 읽기이며(테스트에서 EXPLAIN QUERY PLAN으로 확인),
 // 응답의 rowsRead는 D1 meta.rows_read의 합이다(없으면 null — 값을 지어내지 않는다).
 import { z } from "zod";
+import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
-import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
+import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -29,6 +30,7 @@ export const skillReadsSchema = reportScopeSchema.extend({
 });
 export const SESSION_LIST_MAX_LIMIT = 100;
 export const sessionListSchema = reportScopeSchema.extend({
+  activityWindow: dashboardActivityWindowSchema.optional(),
   /** 기간 필터는 최근 활동 시각(last_event_ms) 범위다. 세션 시작 시각이 아니다(시작은 모르는 세션이 있다). */
   activeFromMs: z.number().int().optional(),
   activeToMs: z.number().int().optional(),
@@ -95,6 +97,17 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
       { lastEventMs: last.lastEventMs, sessionId: last.sessionId } : null,
     rowsRead: sumRows([rowsRead(result.meta), ...chipReads]),
   };
+}
+
+const overviewSchema = reportScopeSchema.extend({ activityWindow: dashboardActivityWindowSchema });
+
+export async function readOverview(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
+  const request = overviewSchema.parse(input);
+  await authorize(env, principal, request);
+  const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
+  const { fromMs, toMs } = request.activityWindow;
+  const row = await env.ACTIVITY.prepare(overviewSql).bind(...identity, fromMs, toMs, ...identity).first();
+  return dashboardOverviewResultSchema.parse({ ...row, schemaVersion: 1 });
 }
 
 /** 같은 필터의 총 개수. 요약 표(세션당 1행)만 읽는다: rows_read는 일치 세션 수에 비례한다(이벤트 수가 아니다). */
