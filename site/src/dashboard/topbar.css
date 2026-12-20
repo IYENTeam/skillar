@@ -189,7 +189,9 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-top-tabs .hs-event-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: var(--dash-paper); color: var(--ink); }
 .dashboard-top-tabs .hs-event-badge[data-event-kind=read] { color: var(--dash-accent); background: color-mix(in srgb, var(--dash-accent) 10%, transparent); }
 .dashboard-top-tabs .hs-event-badge svg, .dashboard-skills-main .skill-row-icon svg { width: 15px; height: 15px; }
-.dashboard-top-tabs .hs-event-panel > .hs-event-badge { margin-top: 14px; }
+.dashboard-top-tabs .hs-event-panel .hs-event-kind { margin: 14px 0 0; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.dashboard-top-tabs .hs-event-kind .hs-event-badge { gap: 8px; padding: 0; background: transparent; }
+.dashboard-top-tabs .hs-event-kind .hs-event-badge svg { width: 18px; height: 18px; }
 .dashboard-skills-main #skill-publish-tools { margin-block: 4px 14px; }
 .dashboard-skills-main .skill-row-icon { display: inline-flex; margin-inline-end: 8px; color: var(--dash-accent); }
 
@@ -216,6 +218,7 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-sessions-main .snapshot:has(.hs-detail) { border: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .dashboard-sessions-main .dash-embed:has(.hs-detail) { background: transparent; }
 .dashboard-sessions-main .hs-detail-grid > section { border: 0; padding: 0; border-radius: 0; background: transparent; }
+.dashboard-sessions-main .hs-detail > .hs-detail-hero { border-bottom: 1px solid var(--dash-line); padding-block-end: 16px; }
 #hs-detail-title { font-size: 28px; line-height: 1.3; }
 .hosted-screen .account-main .hs-detail-grid h2 { font-size: 18px; color: var(--dash-ink); }
 .dashboard-sessions-main .hs-event-panel dl,

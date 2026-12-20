@@ -342,7 +342,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   };
   return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
     <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
-    <div className="dashboard-body-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
+    <div className="dashboard-body-hero hs-detail-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
     <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p></div>
     {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}</div>
     <div className="hs-detail-grid">
@@ -363,7 +363,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
-        {active && <>{eventBadge(active)}<dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd></dl></>}
+        {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd></dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
     </div>
