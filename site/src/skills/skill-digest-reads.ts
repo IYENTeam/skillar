@@ -80,7 +80,7 @@ export function DigestReadsPanel({ detail, signal, onUnauthorized, active = true
         h("tbody", null, state.data.rows.map(row => h("tr", { key: row.digest ?? "unknown" },
           h("td", { "data-field": "버전" }, h("code", null, label(row.digest))),
           h("td", { "data-field": "세션" }, `${row.sessions}`), h("td", { "data-field": "누적 읽기" }, `${row.reads}`))))),
-      h("p", { className: "note digest-reads__summary" }, `세션 ${state.data.totalSessions}개 · 출처 ${state.data.sources}개`)));
+      fixedPeriod === undefined && h("p", { className: "note digest-reads__summary" }, `세션 ${state.data.totalSessions}개 · 출처 ${state.data.sources}개`)));
 }
 
 /** 호스팅 세션 화면(스킬 필터 + 기간 + 활동 기간은 최근 활동 기준). 본문은 열지 않는다. */
