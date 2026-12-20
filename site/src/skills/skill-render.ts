@@ -1,7 +1,6 @@
 import { DEFAULT_SKILL_PERIOD } from "./view-state.ts";
 import {createElement as h} from "react";
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import type { PrivateSkillDetail, PrivateSkillDigest } from "../../../shared/dist/private-skills.js";
 import { deleteVersion, setHead, setPinned } from "./api.ts";
 import { DraftEditor } from "./editor.ts";
@@ -17,19 +16,14 @@ import type { TableColumn } from "../ui/index.ts";
 import { UnmeasuredReads, VersionDocument, VersionFiles } from "./document.ts";
 import { DigestField, versionLabel } from "./version-label.ts";
 
-function VersionBreadcrumb({ detail, digest, onSelect }: {
-  readonly detail: PrivateSkillDetail; readonly digest: PrivateSkillDigest; readonly onSelect: (digest: string) => void;
+function VersionPicker({ detail, digest, onSelect }: {
+  readonly detail: PrivateSkillDetail; readonly digest: string; readonly onSelect: (digest: string) => void;
 }) {
-  const target = document.getElementById("skill-breadcrumb")?.parentElement;
-  if (!target) return null;
-  return createPortal(h("span", { className: "skills-breadcrumb-controls" },
-    h("span", { "aria-hidden": "true" }, "›"),
-    h("span", { className: "skills-breadcrumb-name", title: detail.skill.name }, detail.skill.name),
-    h("label", { className: "skills-version-label" }, "버전",
-      h("select", { "aria-label": "스킬 버전", value: digest,
-        onChange: (event: React.SyntheticEvent<HTMLSelectElement>) => onSelect(event.currentTarget.value) },
+  return h("label", { className: "skills-version-label" }, h("span", { className: "sr-only" }, "스킬 버전"),
+    h("select", { value: digest,
+      onChange: (event: React.SyntheticEvent<HTMLSelectElement>) => onSelect(event.currentTarget.value) },
       detail.versions.map(version => h("option", { value: version.digest, key: version.digest },
-        versionLabel(detail, version.digest, true)))))), target);
+        versionLabel(detail, version.digest, true)))));
 }
 
 export function SkillView(controller: ReturnType<typeof useSkillController>) {
@@ -50,10 +44,15 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     if (workspace.view) workspace.onViewChange?.({ ...workspace.view, digest: next });
   };
   const panelHead = h("div", { className: "panel__head skill-title-row" },
-    h("h2", { id: "skill-title", ref: heading, tabIndex: -1 }, name || "스킬"),
-    !peek && h("button", { className: "button secondary", type: "button", disabled: busy, onClick: () => {
-      if (workspace.view || !dirty || confirm("저장하지 않은 수정 내용이 사라집니다. 보관함으로 돌아갈까요?")) onBack();
-    } }, "보관함으로 돌아가기"));
+    !peek && h("button", { className: "button secondary skill-detail-back", type: "button", disabled: busy,
+      "aria-label": "보관함으로 돌아가기", onClick: () => {
+        if (workspace.view || !dirty || confirm("저장하지 않은 수정 내용이 사라집니다. 보관함으로 돌아갈까요?")) onBack();
+      } }, h("span", { "aria-hidden": true }, "←")),
+    h("div", { className: "skill-title-text" },
+      h("h2", { id: "skill-title", ref: heading, tabIndex: -1 }, name || "스킬"),
+      h("div", { className: "skill-title-meta" },
+        h("p", { className: "note skill-description" }, detail?.skill.description ?? summary?.description),
+        detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion }))));
   if (detailState.status === "gone") return h("section", { className: "skill", "aria-labelledby": "skill-title" },
     panelHead, h("p", { className: "note", role: "status" }, detailState.message),
     draftState.status === "ready" && h("textarea", { className: "document-field", rows: 12, readOnly: true,
@@ -136,9 +135,10 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
       detail !== null && h(UnmeasuredReads, { detail }), editor);
   const documentTab = h("div", { className: "skill-document-layout" }, documentContent, rail);
   return h("section", { className: peek ? "skill skill--peek" : "skill skill--full", "aria-labelledby": "skill-title" },
-    detail && digest && h(VersionBreadcrumb, { detail, digest, onSelect: selectVersion }),
     panelHead,
-    h("p", { className: "note skill-description" }, detail?.skill.description ?? summary?.description),
+    peek && h("div", { className: "skill-title-meta" },
+      h("p", { className: "note skill-description" }, detail?.skill.description ?? summary?.description),
+      detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion })),
     h("p", { className: "note skill__status", role: "status", "aria-live": "polite" },
       detailState.status === "loading" ? "스킬 불러오는 중…" : detailState.status === "failed" ? detailState.message : ""),
     detailState.status === "failed" && h("button", { className: "button secondary", type: "button", onClick: () => setRetry(current => current + 1) }, "다시 시도"),

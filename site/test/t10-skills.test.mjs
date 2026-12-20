@@ -81,7 +81,7 @@ test("CV-029 cancelling in-app navigation retains dirty skill content", async t 
   await waitFor(dom, () => byTag(container, "textarea")[0], "editor");
   await input(byTag(container, "textarea")[0], document + "\nunsaved");
   // When
-  await act(() => buttonNamed(container, "보관함으로 돌아가기")[0].click());
+  await act(() => container.querySelector('button[aria-label="보관함으로 돌아가기"]').click());
   // Then
   assert.equal(left, 0);
   assert.equal(confirms.length, 1);

@@ -191,6 +191,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     { id: "actions", label: "관리", sortable: false, value: () => "", render: rowActions },
   ];
   const filterTarget = document.getElementById("connections-filter-tools");
+  const deviceTarget = document.getElementById("connections-device-tools");
   const extraColumns = ["kind", "status", "lastUsed", "created"];
   const filters = h("details", { className: "connections-filters", open: view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성" || undefined },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "검색 및 필터"),
@@ -227,19 +228,18 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"))),
     !busy && h("div", { className: "connections-grid" },
       h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
-        caption: countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가",
+        caption: "읽기 전용 연결",
         rows: filtered, columns, controls: false, hidden: extraColumns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
       h("div", { className: "connections-mobile-list" },
-        h("p", null, countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가"),
         filtered.map(row => h("article", { className: "connection-card", key: row.id },
           h("h3", null, columns[0]?.render?.(row)),
           h("dl", null, columns.filter(column => ["scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
             h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
       "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
-    h("details", { className: "connections-pairing" },
+    deviceTarget && createPortal(h("details", { className: "connections-pairing" },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("plus"), "새 기기 연결"),
-      h(ConnectDevice, { ...common, origin: location.origin })),
+      h(ConnectDevice, { ...common, origin: location.origin })), deviceTarget),
     selected !== null && (opener !== null || !loading) && h(PeekPanel, {
       children: null,
       id: "connection-peek", selectedId: selected, title: current?.name ?? "연결을 찾을 수 없습니다",
