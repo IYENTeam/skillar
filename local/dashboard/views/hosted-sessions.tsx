@@ -356,11 +356,11 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         </li>)}</ol>
         {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
-      <section aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
+      <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
         {active && <dl><dt>종류</dt><dd>{eventName(active)}</dd><dt>시각</dt><dd>{full(active.timestampMs)}</dd></dl>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
-        <a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a>
       </section>
     </div>
+    <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
   </section>;
 }

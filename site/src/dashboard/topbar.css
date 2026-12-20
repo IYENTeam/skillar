@@ -168,3 +168,17 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-top-tabs .hs-source select, .dashboard-top-tabs .hs-runtime select { min-width: 122px; }
   .dashboard-top-tabs .skill-reads-stat + .skill-reads-stat { padding-top: 8px; border-top: 1px solid var(--dash-line); }
 }
+
+.dashboard-connections-main .connections-location { display: flex; gap: 0; padding: 0; border: 0; }
+.dashboard-connections-main .connections-location label { position: relative; cursor: pointer; }
+.dashboard-connections-main .connections-location input { position: absolute; opacity: 0; }
+.dashboard-connections-main .connections-location span { display: grid; place-items: center; min-height: 44px; padding-inline: 20px; border-bottom: 2px solid var(--dash-line); }
+.dashboard-connections-main .connections-location input:checked + span { color: var(--dash-accent); border-color: currentColor; }
+.dashboard-connections-main .connections-location input:focus-visible + span { outline: 2px solid var(--dash-accent); outline-offset: -2px; }
+.dashboard-connections-main .connections-list-section { margin-top: 28px; }
+.dashboard-connections-main .connections-toolbar { justify-content: flex-end; }
+.dashboard-sessions-main .hs-detail-footer { margin-top: 16px; }
+.dashboard-sessions-main .hs-list .lf-table-toolbar { column-gap: 12px; row-gap: 6px; align-items: center; }
+.dashboard-sessions-main .hs-list .session-toolbar__count { margin-inline-start: auto; }
+.dashboard-skills-main .skills-table-main .search--compact { min-width: 0; flex: 1 1 16rem; }
+.dashboard-skills-main .skill-table-name strong { font-family: ui-monospace, monospace; }

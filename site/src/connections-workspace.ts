@@ -137,7 +137,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
   const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
   const columns: readonly TableColumn<Row>[] = [
-    { id: "name", label: "이름 / 토큰", value: row => row.name, render: row =>
+    { id: "name", label: "이름", value: row => row.name, render: row =>
       h("button", { type: "button", className: "connection-row", "data-id": row.id, "data-name": "",
         onClick: (event: MouseEvent) => {
           if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
@@ -183,7 +183,6 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         assignable.map(row => h("button", { key: row.id, type: "button", className: "button secondary",
           "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
     h("div", { className: "connections-toolbar" },
-      h("h2", { id: "connections-title" }, "토큰 / 기기"),
       h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
         h("span", { className: "connections-search__box" }, iconEl("search"),
           h("input", { type: "search", placeholder: "연결 검색", value: view.q,

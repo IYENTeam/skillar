@@ -297,18 +297,14 @@ body:has(.skill--full) #skills-page-title { display: -webkit-box; -webkit-line-c
 /* 버전별 읽힘(digest 기준): 좁은 화면에서는 행을 카드로 쌓고 머리글은 한 줄로 유지한다. */
 .digest-reads { margin: var(--s3) 0; }
 .digest-reads .version-metrics__table th { white-space: nowrap; }
-.digest-reads .version-metrics__table td:nth-child(3), .digest-reads .version-metrics__table td:nth-child(4),
-.digest-reads .version-metrics__table th:nth-child(3), .digest-reads .version-metrics__table th:nth-child(4) { text-align: right; white-space: nowrap; }
+.digest-reads__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.digest-reads .version-metrics__table :is(th,td):not(:first-child) { text-align: end; }
 @media (max-width: 640px) {
-  .digest-reads .version-metrics__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .digest-reads .version-metrics__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .digest-reads .version-metrics__table, .digest-reads .version-metrics__table tbody { display: block; }
-  .digest-reads .version-metrics__table tr { display: grid; grid-template-columns: 1fr auto auto; gap: 2px var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
-  .digest-reads .version-metrics__table td { display: block; border: 0; padding: 0; text-align: left; }
-  .digest-reads .version-metrics__table td:nth-child(1) { grid-column: 1 / -1; font-weight: 600; overflow-wrap: anywhere; }
-  .digest-reads .version-metrics__table td:nth-child(2) { grid-column: 1 / -1; color: var(--muted); }
-  .digest-reads .version-metrics__table td:nth-child(2)::before { content: "최근 첫 읽음 "; }
-  .digest-reads .version-metrics__table td:nth-child(3)::after { content: "세션"; margin-left: 4px; color: var(--muted); }
-  .digest-reads .version-metrics__table td:nth-child(4)::after { content: "읽기"; margin-left: 4px; color: var(--muted); }
+  .digest-reads .version-metrics__table tr { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .digest-reads .version-metrics__table td { display: flex; justify-content: space-between; gap: 8px; border: 0; padding: 0; }
+  .digest-reads .version-metrics__table td::before { content: attr(data-field); color: var(--muted); }
 }
 
 .skill-table-agents { display: inline-flex; flex-wrap: wrap; gap: 4px; }
