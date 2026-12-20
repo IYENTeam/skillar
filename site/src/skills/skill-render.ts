@@ -1,6 +1,6 @@
 import { DEFAULT_SKILL_PERIOD } from "./view-state.ts";
 import {createElement as h} from "react";
-import type {JSX} from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { PrivateSkillDetail, PrivateSkillDigest } from "../../../shared/dist/private-skills.js";
 import { deleteVersion, setHead, setPinned } from "./api.ts";
@@ -36,6 +36,13 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
   const { detailState, draftState, detail, name, head, heading, busy, dirty, pending, notes, problems, conflict, publishNote,
     versionsNote, deleteNote, setRetry, setDraftState, setNotes, loadDraft, run, review, publish, exportVersion, removeSkill,
     openConfirmation, confirmation, onBack, skillId, signal, onUnauthorized, summary, workspace, digest, versionPreview } = controller;
+  const [localTab, setLocalTab] = useState("document");
+  const tab = workspace.view?.tab ?? localTab;
+  const changeTab = (next: string) => {
+    if (workspace.view) workspace.onViewChange?.({ ...workspace.view, tab: next });
+    else setLocalTab(next);
+  };
+  const advancedTab = tab === "compare" || tab === "files";
   const peek = workspace.view !== undefined && !workspace.view.full;
   const orderedVersions = [...(detail?.versions ?? [])].sort((a, b) =>
     Number(b.digest === head?.digest) - Number(a.digest === head?.digest) || b.createdAt - a.createdAt);
@@ -135,32 +142,36 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     h("p", { className: "note skill__status", role: "status", "aria-live": "polite" },
       detailState.status === "loading" ? "스킬 불러오는 중…" : detailState.status === "failed" ? detailState.message : ""),
     detailState.status === "failed" && h("button", { className: "button secondary", type: "button", onClick: () => setRetry(current => current + 1) }, "다시 시도"),
-    detail !== null && h("div", { className: "skill-summary" }, h(KeyValueGrid, { entries: [
-      { label: "현재 리비전", value: `r${detail.skill.head.revision}` },
-      { label: "보관 버전 수", value: detail.versions.length },
-      { label: "선택 digest", value: h("code", null, digest?.slice(0, 8)) },
-      { label: "최근 변경", value: when(detail.skill.updatedAt) }, { label: "읽기 기록", value: "읽힘 탭" },
-    ] })),
     peek && detail !== null && h(KeyValueGrid, { entries: [
       { label: "스킬 ID", value: h("code", null, skillId) },
       { label: "head digest", value: head && h(DigestField, { digest: head.digest }) },
       { label: "선택 버전과 head", value: digest === head?.digest ? "같은 버전" : "다른 버전" },
     ] }),
     detail !== null && h(SegmentedTabs, { key: peek ? "peek" : "full", id: "skill-detail", label: "스킬 상세", variant: "underline",
-      initialId: workspace.view?.tab ?? "document",
-      onChange: tab => { if (workspace.view) workspace.onViewChange?.({ ...workspace.view, tab }); },
+      value: tab === "versions" || tab === "reads" ? tab : "document", onChange: changeTab,
       tabs: [
         { id: "document", label: "문서", content: documentTab }, { id: "versions", label: "버전", content: versions },
-        { id: "reads", label: "읽힘", content: h(SkillReadsTab, { detail, signal, onUnauthorized, active: workspace.view?.tab === "reads", days: workspace.view?.period ?? DEFAULT_SKILL_PERIOD,
+        { id: "reads", label: "읽힘", content: h(SkillReadsTab, { detail, signal, onUnauthorized, active: tab === "reads", days: workspace.view?.period ?? DEFAULT_SKILL_PERIOD,
           ...(peek || !workspace.view ? {} : { onDays: (period: 7 | 30 | 90) => workspace.onViewChange?.({ ...workspace.view!, period }) }) }) },
-        { id: "compare", label: "비교", content: h(VersionDiff, { detail, signal, onUnauthorized, active: workspace.view?.tab === "compare" }) },
-        { id: "files", label: "파일", content: h(VersionFiles, versionPreview) },
       ] }),
-    detail !== null && h("details", { className: "skill__danger" }, h("summary", { id: "delete-title" }, "스킬 삭제"),
-      h("p", { className: "note" }, "내 계정에서 이 스킬의 모든 버전을 삭제합니다. 보관할 내용은 먼저 내보내세요."),
-      h("div", { className: "cluster" }, pending?.kind === "skill"
-        ? confirmation({ kind: "skill", name }, `버전 ${detail.versions.length}개를 모두 삭제합니다. 되돌릴 수 없습니다.`, "스킬 유지", removeSkill)
-        : h("button", { id: triggerId({ kind: "skill" }), className: "button secondary danger-quiet", type: "button", disabled: busy,
-          onClick: () => openConfirmation({ kind: "skill" }) }, "스킬 삭제…"),
-      h(NoteLine, { note: deleteNote }))));
+    detail !== null && h("details", { className: "skill-detail-tools", open: advancedTab || undefined },
+      h("summary", null, "스킬 상세 도구"),
+      h("div", { className: "skill-summary" }, h(KeyValueGrid, { entries: [
+        { label: "현재 리비전", value: `r${detail.skill.head.revision}` },
+        { label: "보관 버전 수", value: detail.versions.length },
+        { label: "선택 digest", value: h("code", null, digest?.slice(0, 8)) },
+        { label: "최근 변경", value: when(detail.skill.updatedAt) }, { label: "읽기 기록", value: "읽힘 탭" },
+      ] })),
+      h("div", { className: "cluster" },
+        h("button", { type: "button", className: "button secondary", "aria-pressed": tab === "compare", onClick: () => changeTab("compare") }, "비교"),
+        h("button", { type: "button", className: "button secondary", "aria-pressed": tab === "files", onClick: () => changeTab("files") }, "파일")),
+      tab === "compare" && h(VersionDiff, { detail, signal, onUnauthorized, active: true }),
+      tab === "files" && h(VersionFiles, versionPreview),
+      h("details", { className: "skill__danger" }, h("summary", { id: "delete-title" }, "스킬 삭제"),
+        h("p", { className: "note" }, "내 계정에서 이 스킬의 모든 버전을 삭제합니다. 보관할 내용은 먼저 내보내세요."),
+        h("div", { className: "cluster" }, pending?.kind === "skill"
+          ? confirmation({ kind: "skill", name }, `버전 ${detail.versions.length}개를 모두 삭제합니다. 되돌릴 수 없습니다.`, "스킬 유지", removeSkill)
+          : h("button", { id: triggerId({ kind: "skill" }), className: "button secondary danger-quiet", type: "button", disabled: busy,
+            onClick: () => openConfirmation({ kind: "skill" }) }, "스킬 삭제…"),
+        h(NoteLine, { note: deleteNote })))));
 }
