@@ -86,3 +86,10 @@ SELECT COUNT(*) AS sessions, COALESCE(SUM(w.searches),0) AS searches, COALESCE(S
   COUNT(CASE WHEN w.searches>0 AND a.reads=0 THEN 1 END) AS searchWithoutRead
 FROM window_sessions w JOIN session_activity a ON a.session_id=w.session_id
   AND a.account_id=? AND a.generation=? AND a.device_id=? AND a.source_domain=?`;
+
+export const overviewTrendSql = `SELECT CAST((timestamp_ms-?)/86400000 AS INTEGER) AS day,
+  COUNT(CASE WHEN kind='search' THEN 1 END) AS searches,
+  COUNT(CASE WHEN kind='load' THEN 1 END) AS reads
+  FROM event_facts WHERE ${WHERE_SCOPE} AND timestamp_ms BETWEEN ? AND ?
+    AND session_id IS NOT NULL AND kind IN ('search', 'load')
+  GROUP BY day ORDER BY day`;
