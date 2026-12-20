@@ -160,7 +160,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         onClick: (event: MouseEvent) => {
           if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
           select(row.id);
-        } }, row.name) },
+        } }, iconEl("key-round"), row.name) },
     { id: "kind", label: "종류", value: row => row.kind, render: row =>
       h("span", { className: "kind-badge" },
         iconEl(row.kind === "개인 토큰" ? "key-round" : row.kind === "OAuth" ? "shield-check" : "monitor"),

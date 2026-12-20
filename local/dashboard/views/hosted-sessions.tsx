@@ -231,13 +231,14 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const anchored = anchor !== null;
   const detailOpen = Boolean(route.peek);
   return <><section hidden={detailOpen} className="sessions-console pe-console hs-list" data-pe-screen="sessions-table" aria-busy={busy}>
-    <div className="dashboard-body-hero"><img src="/dashboard-art/sessions.png" alt="" /><h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1></div>
-    <div className="session-toolbar"><TableToolbar>
+    <div className="dashboard-body-hero"><img src="/dashboard-art/sessions.png" alt="" /><h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1>
       <TimePeriodSelect label="기간(최근 활동 기준)" icon="calendar" value={period}
         options={[{ value: "all", label: "전체 기간" }, { value: "custom", label: "지정 기간", disabled: true },
           { value: "7", label: "최근 7일" }, { value: "30", label: "최근 30일" },
           { value: "60", label: "최근 60일" }, { value: "90", label: "최근 90일" }]}
         onChange={days => { if (days === "7" || days === "30" || days === "60" || days === "90" || days === "all") setPeriod(days); }} />
+    </div>
+    <div className="session-toolbar"><TableToolbar>
       <label className="hs-source"><span className="sr-only">출처</span><select value={sourceKey ?? ""} aria-label="출처" onChange={event => setSourceKey(event.currentTarget.value || null)}>
         <option value="">출처 전체</option>
         {hosted.sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -279,18 +280,18 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
             </tr></thead>
             <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
               <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
-                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time></a></td>
-              <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">알 수 없음</span> : runtimeLabel(row.runtime)}</td>
+                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
+              <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">알 수 없음</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
-              <td className="cell-hscounts hs-counts" data-label="읽기">{row.reads}</td>
+              <td className="cell-hscounts hs-counts" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>
               <td className="cell-hsskills" data-label="읽은 스킬">{row.skills.length === 0 ? <span className="hs-unknown" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
                 : <span className="hs-skills">{[...new Map(row.skills.map(s => [skillKey(s.skillId), s])).values()].map(s => <Tag key={skillKey(s.skillId)} text={hostedSkillLabel(s.skillId, skillNames)} />)}</span>}</td>
             </TableRow>)}</tbody>
           </table>
         </div>}
         {rows.length > 0 && <nav className="hs-pager" aria-label="표 페이지" aria-busy={busy}>
-          <span role="status">{anchored ? `공유된 위치에서 이어서 ${rows.length}개` : total === undefined ? `${first}–${first + rows.length - 1}` : `${total.toLocaleString("ko-KR")}개 중 ${first}–${first + rows.length - 1}`}</span>
+          <span role="status">{anchored ? `공유된 위치에서 이어서 ${rows.length}개` : total === undefined ? `${first}–${first + rows.length - 1}` : `${first}–${first + rows.length - 1} / ${total.toLocaleString("ko-KR")}`}</span>
           <IconButton label="이전" icon="chevronLeft" variant="outline" disabled={busy || page === 0} onClick={() => setPage(page - 1)} />
           <IconButton label="다음" icon="chevronRight" variant="outline" disabled={busy || list?.nextCursor === null || list === undefined} onClick={() => setPage(page + 1)} />
         </nav>}
@@ -365,7 +366,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd></dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
+      <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
     </div>
-    <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
   </section>;
 }
