@@ -81,7 +81,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   useLayoutEffect(() => {
     if (selected !== null) {
       const buttons = document.querySelectorAll<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`);
-      setOpener(Array.from(buttons).find(button => button.getClientRects().length > 0) ?? null);
+      const visible = Array.from(buttons).filter(button => button.getClientRects().length > 0);
+      setOpener(previous => previous && visible.includes(previous) ? previous : visible[0] ?? null);
     }
   }, [selected, model.connections, devices]);
   useEffect(() => {
@@ -140,6 +141,14 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const current = rows.find(row => row.id === selected);
   const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
   const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
+  const assignmentAction = (row: Row) => assignable.includes(row) && h("button", {
+    className: "connection-assign-action", type: "button", "data-assignment-connection": row.id,
+    onClick: (event: MouseEvent) => {
+      if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
+      select(row.id);
+    },
+  }, "스킬 배정 관리");
+  const rowActions = (row: Row) => h("div", { className: "connection-row-actions" }, assignmentAction(row), revokeAction(row));
   const revokeAction = (row: Row) => row.mcp && h("button", {
     className: "connection-revoke", type: "button", "data-id": row.id, "data-action": "revoke",
     "aria-label": `${row.name} 연결 해제`, disabled: model.revoking !== null,
@@ -179,7 +188,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
             row.lastUsedAt ? relative(row.lastUsedAt) : "미측정")
         : "-" },
     { id: "created", label: "생성일", value: row => row.created, render: row => date(row.created) },
-    { id: "actions", label: "관리", sortable: false, value: () => "", render: revokeAction },
+    { id: "actions", label: "관리", sortable: false, value: () => "", render: rowActions },
   ];
   const filterTarget = document.getElementById("connections-filter-tools");
   const extraColumns = ["kind", "status", "lastUsed", "created"];
@@ -225,7 +234,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         filtered.map(row => h("article", { className: "connection-card", key: row.id },
           h("h3", null, columns[0]?.render?.(row)),
           h("dl", null, columns.filter(column => ["scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
-            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), revokeAction(row))))),
+            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
       "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
     h("details", { className: "connections-pairing" },
@@ -238,6 +247,9 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
       onClose: () => select(null),
     }, current ? h("div", { "data-id": current.id },
       operationMessage && h("p", { role: "status", className: "note", "data-operation-status": "" }, operationMessage),
+      selectedOAuth && current.status === "활성" && h(ConnectionAssignments, {
+        key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
+      }),
       h(KeyValueGrid, { entries: [
         { label: "식별자", value: h("code", null, current.id) },
         { label: "종류", value: current.kind }, { label: "상태", value: h(Pill, null, current.status) },
@@ -251,11 +263,9 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         ] : []),
       ] }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled }),
-      selectedOAuth && (current.status === "만료"
-        ? h("div", { role: "status", className: "note" },
-          h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
-          h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
-          h("a", { href: "/#connect" }, "재연결 안내 보기"))
-        : h(ConnectionAssignments, { key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus })))
+      selectedOAuth && current.status === "만료" && h("div", { role: "status", className: "note" },
+        h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
+        h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
+        h("a", { href: "/#connect" }, "재연결 안내 보기")))
       : h("p", null, "이 연결이 받은 목록에 없습니다. 필터를 닫거나 목록을 다시 확인하세요.")));
 }
