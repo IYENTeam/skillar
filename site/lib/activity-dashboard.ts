@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   dashboardEvalReceiptSchema, dashboardEvalRequestSchema, dashboardPaths,
-  dashboardProfilesSchema, dashboardQuerySchema, dashboardReferenceSchema,
+  dashboardOverviewRequestSchema, dashboardOverviewResultSchema, dashboardProfilesSchema, dashboardQuerySchema, dashboardReferenceSchema,
   dashboardReportStatusSchema, dashboardResultPartRequestSchema, dashboardResultPartSchema,
   dashboardServicePaths, dashboardSessionCountRequestSchema, dashboardSessionCountResultSchema,
   dashboardSessionEventsRequestSchema, dashboardSessionEventsResultSchema,
@@ -26,6 +26,8 @@ import {
 } from "../../shared/dist/activity-commands.js";
 
 const sessionRoutes = [
+  { path: dashboardPaths.overview, servicePath: "/v1/activity/overview",
+    request: dashboardOverviewRequestSchema, result: dashboardOverviewResultSchema },
   { path: dashboardPaths.sessions, servicePath: "/v1/activity/sessions",
     request: dashboardSessionListRequestSchema, result: dashboardSessionListResultSchema },
   { path: dashboardPaths.sessionsCount, servicePath: "/v1/activity/sessions/count",
@@ -187,6 +189,7 @@ export async function dashboardRequest(
       schema = dashboardSkillUsageResultSchema;
       break;
     }
+    case dashboardPaths.overview:
     case dashboardPaths.sessions:
     case dashboardPaths.sessionsCount:
     case dashboardPaths.sessionsFilterOptions:

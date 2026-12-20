@@ -11,6 +11,7 @@ export const dashboardPaths = {
   skillUsage: "/api/dashboard/skill-usage",
   skillUsageBackfill: "/api/dashboard/skill-usage/backfill",
   sessions: "/api/dashboard/sessions",
+  overview: "/api/dashboard/overview",
   sessionsCount: "/api/dashboard/sessions/count",
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
@@ -92,7 +93,19 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
   }),
 ]).readonly();
 /** 세션 화면 요청(평문 요약/인덱스만 읽는다; 브라우저는 POST만 쓴다). 기간 필터는 최근 활동 시각 범위다. */
+export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
+  .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 31 * 86_400_000);
+export const dashboardOverviewRequestSchema = z.strictObject({
+  profile: dashboardSourceSchema, requestId: z.string().uuid(),
+  activityWindow: dashboardActivityWindowSchema,
+}).readonly();
+export const dashboardOverviewResultSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  sessions: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
+  reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
+}).readonly();
 const sessionFilterFields = {
+  activityWindow: dashboardActivityWindowSchema.optional(),
   activeFromMs: timestamp.optional(), activeToMs: timestamp.optional(),
   runtimes: z.array(z.string().min(1).max(64)).max(20).optional(),
   searchWithoutRead: z.boolean().optional(),

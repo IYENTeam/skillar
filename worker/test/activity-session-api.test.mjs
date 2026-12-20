@@ -139,6 +139,37 @@ test("session list/count/filter-options over the real ingest path (D1 triggers),
   console.log("rowsRead list/count:", list.body.rowsRead, (await read(f, "/v1/activity/sessions/count", begin, {})).body.rowsRead);
 });
 
+test("overview counts events in the window and agrees with the no-read list and count", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [
+    ev("a1", "search", 10, "codex", { sessionId: "a", revision: 0 }),
+    ev("a2", "search", 20, "codex", { sessionId: "a", revision: 0 }),
+    ev("b1", "search", 10, "codex", { sessionId: "b", revision: 0 }),
+    ev("b2", "load", 11, "codex", { sessionId: "b", uri: SKILL, revision: 0 }),
+    ev("b3", "load", 12, "codex", { sessionId: "b", uri: SKILL, revision: 0 }),
+    ev("c1", "load", 13, "codex", { sessionId: "c", uri: SKILL, revision: 0 }),
+    ev("d1", "search", 9, "codex", { sessionId: "d", revision: 0 }),
+    ev("d2", "prompt", 15, "codex", { sessionId: "d", revision: 0 }),
+  ] }]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  const overview = "/v1/activity/overview", sessions = "/v1/activity/sessions";
+  const window = { activityWindow: { fromMs: 10, toMs: 20 } };
+  const facet = { ...window, searchWithoutRead: true };
+  const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1 };
+  assert.deepEqual(await read(f, overview, begin, window), { status: 200, body: expected });
+  assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions.map(s => s.sessionId), ["a"]);
+  assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 1);
+  const readLater = ev("a3", "load", 21, "codex", { sessionId: "a", uri: SKILL });
+  assert.equal((await ingest(f, begin, [readLater])).status, 200);
+  assert.deepEqual((await read(f, overview, begin, window)).body, { ...expected, searchWithoutRead: 0 });
+  assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 0);
+  assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions, []);
+  assert.deepEqual((await read(f, overview, begin, { activityWindow: { fromMs: 30, toMs: 35 } })).body,
+    { schemaVersion: 1, sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 });
+  await f.accounts.prepare("DELETE FROM device_consents").run();
+  assert.equal((await read(f, overview, begin, window)).status, 403);
+});
+
 test("a full 100-row list page returns every session's skill chips (D1 allows 100 bound variables per query)", async t => {
   const f = await fixture(t);
   const rows = [];
