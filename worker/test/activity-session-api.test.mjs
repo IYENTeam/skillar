@@ -155,7 +155,8 @@ test("overview counts events in the window and agrees with the no-read list and 
   const overview = "/v1/activity/overview", sessions = "/v1/activity/sessions";
   const window = { activityWindow: { fromMs: 10, toMs: 20 } };
   const facet = { ...window, searchWithoutRead: true };
-  const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1 };
+  const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1,
+    trend: [{ day: 0, searches: 3, reads: 3 }] };
   assert.deepEqual(await read(f, overview, begin, window), { status: 200, body: expected });
   assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions.map(s => s.sessionId), ["a"]);
   assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 1);
@@ -165,7 +166,7 @@ test("overview counts events in the window and agrees with the no-read list and 
   assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 0);
   assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions, []);
   assert.deepEqual((await read(f, overview, begin, { activityWindow: { fromMs: 30, toMs: 35 } })).body,
-    { schemaVersion: 1, sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 });
+    { schemaVersion: 1, sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] });
   await f.accounts.prepare("DELETE FROM device_consents").run();
   assert.equal((await read(f, overview, begin, window)).status, 403);
 });

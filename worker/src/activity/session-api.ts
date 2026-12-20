@@ -6,7 +6,7 @@ import { z } from "zod";
 import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
-import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
+import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -106,8 +106,11 @@ export async function readOverview(env: ContentEnv, principal: IngestPrincipal, 
   await authorize(env, principal, request);
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const { fromMs, toMs } = request.activityWindow;
-  const row = await env.ACTIVITY.prepare(overviewSql).bind(...identity, fromMs, toMs, ...identity).first();
-  return dashboardOverviewResultSchema.parse({ ...row, schemaVersion: 1 });
+  const [totals, trend] = await env.ACTIVITY.batch<Record<string, unknown>>([
+    env.ACTIVITY.prepare(overviewSql).bind(...identity, fromMs, toMs, ...identity),
+    env.ACTIVITY.prepare(overviewTrendSql).bind(fromMs, ...identity, fromMs, toMs),
+  ]);
+  return dashboardOverviewResultSchema.parse({ ...totals.results[0], trend: trend.results, schemaVersion: 1 });
 }
 
 /** 같은 필터의 총 개수. 요약 표(세션당 1행)만 읽는다: rows_read는 일치 세션 수에 비례한다(이벤트 수가 아니다). */
