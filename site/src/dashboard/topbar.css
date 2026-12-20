@@ -346,14 +346,14 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-connections-main .connections-command button { align-self: center; }
   .dashboard-connections-main #connections-app > .panel { padding: 4px 0 0; }
   .dashboard-connections-main .connections-list-section { margin-top: 37px; }
-  body.dashboard-top-tabs > main.dashboard-skills-main:has(.skill--full) { padding-top: 8px; }
-  .dashboard-skills-main:has(.skill--full) .dashboard-heading.dashboard-body-hero { gap: 8px; margin-block-end: 4px; }
+  body.dashboard-top-tabs > #main.dashboard-skills-main:has(.skill--full) { padding-top: 0; }
+  .dashboard-skills-main:has(.skill--full) .dashboard-heading.dashboard-body-hero { gap: 8px; }
   .dashboard-skills-main .skills-detail-art { width: 36px; height: 36px; }
   .dashboard-skills-main:has(.skill--full) #skill-detail-back-slot {
     min-height: 44px; margin-block-end: 0; padding-inline-end: 150px; display: flex; align-items: center;
   }
   .dashboard-skills-main:has(.skill--full) #skill-heading-actions {
-    position: absolute; inset-block-start: 8px; inset-inline-end: 16px;
+    position: absolute; inset-block-start: 0; inset-inline-end: 16px;
   }
   .dashboard-skills-main .skill--full .skill-title-meta { flex-wrap: nowrap; gap: 8px; }
   .dashboard-skills-main .skill--full .skills-version-label { flex: 0 0 auto; }
