@@ -130,9 +130,11 @@ export function LibraryPanel(props: LibraryProps) {
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
     { id: "name", label: "이름", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
       h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
-    { id: "usage", label: `읽힘 · 노출 (${view.period}일)`, value: skill => usage(skill)?.reads ?? -1,
+    { id: "version", label: "현재 버전", value: skill => skill.head.digest,
+      render: skill => h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`) },
+    { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
       render: skill => activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
-        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회 · 노출 ${usage(skill)?.exposures ?? 0}`) },
+        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`) },
     { id: "agents", label: "읽은 에이전트", value: skill => [...(usage(skill)?.agents.keys() ?? [])].join(","),
       render: skill => activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
         (usage(skill)?.agents.size ?? 0) === 0 ? h("span", { className: "pe-muted" }, "—") :
