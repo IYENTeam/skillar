@@ -12,7 +12,7 @@ export const loginReturnPathSchema = z.string().max(8192).refine(value => {
   if (url.pathname === '/dashboard/') {
     return url.search === '' && (url.hash === '' || url.hash === '#search-provider');
   }
-  if (url.pathname === '/connections/') return url.search === '' && url.hash === '';
+  if (url.pathname === '/connections/') return (url.search === '' || url.search === '?assign=1') && url.hash === '';
   if (url.pathname === '/sessions/') {
     return url.search === '' && (url.hash === '' || url.hash.startsWith('#/'));
   }

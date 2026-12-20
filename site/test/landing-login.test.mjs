@@ -140,6 +140,16 @@ test("login forwards the evidence tab and hash route in the return path", t => {
   assert.equal(link.href, `/auth/google?returnTo=${encodeURIComponent("/skills/?tab=evidence#/sessions")}`);
 });
 
+test("login preserves the skill assignment entry but rejects additional connection query parameters", t => {
+  const assignment = { href: "/auth/google" };
+  const other = { href: "/auth/google" };
+  const next = "/connections/?assign=1";
+  page(t, { login: true, search: `?next=${encodeURIComponent(next)}`, pathname: "/login/", anchors: [assignment] });
+  page(t, { login: true, search: `?next=${encodeURIComponent(next + "&q=anything")}`, pathname: "/login/", anchors: [other] });
+  assert.equal(assignment.href, `/auth/google?returnTo=${encodeURIComponent(next)}`);
+  assert.equal(other.href, "/auth/google");
+});
+
 test("login ignores a next target with a disallowed query", t => {
   // Given a login page whose next carries a query outside the allow list.
   const link = { href: "/auth/google" };

@@ -10,6 +10,7 @@ import { DataTable, FacetPanel, KeyValueGrid, PeekPanel, Pill, Skeleton, usePeek
 import type { TableColumn, TableSort } from "./ui";
 import { KST_TIME_ZONE } from "./time.ts";
 import { iconEl } from "./icon";
+import { ConnectionAssignments } from "./connection-assignments";
 
 type Row = {
   readonly id: string; readonly name: string; readonly kind: string;
@@ -75,7 +76,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const signal = useRef(new AbortController());
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (selected !== null) setOpener(document.querySelector<HTMLElement>(`.connection-row[data-id="${CSS.escape(selected)}"]`));
+    if (selected !== null) setOpener(document.querySelector<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`));
   }, [selected, model.connections, devices]);
   useEffect(() => {
     const restore = () => setView(readView());
@@ -117,6 +118,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const busy = loading || model.phase === "checking" || model.phase === "loading";
   const countKnown = !busy && !failure && model.phase === "ready";
   const current = rows.find(row => row.id === selected);
+  const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
+  const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
   const columns: readonly TableColumn<Row>[] = [
     { id: "name", label: "이름 / 토큰", value: row => row.name, render: row =>
       h("button", { type: "button", className: "connection-row", "data-id": row.id, "data-name": "",
@@ -152,6 +155,12 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     onUnauthorized,
   };
   return h("div", null,
+    assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
+      h("h2", null, "스킬을 배정할 연결"),
+      assignable.length === 0 ? h("p", null, "활성 OAuth 연결이 없습니다. ",
+        h("a", { href: "/#connect" }, "연결 안내 보기")) :
+        assignable.map(row => h("button", { key: row.id, type: "button", className: "button secondary",
+          "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
     h("div", { className: "connections-toolbar" },
       h("h2", { id: "connections-title" }, "토큰 / 기기"),
       h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
@@ -197,6 +206,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         ] : []),
       ] }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled }),
+      current.mcp?.kind === "oauth" && current.status === "활성" && current.mcp.scopes.includes("skills:read") &&
+        h(ConnectionAssignments, { key: current.id, connection: current.mcp, onUnauthorized }),
       current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },
         model.confirming === current.id ? [
           h("button", { className: "button secondary", type: "button", "data-action": "keep" }, "연결 유지"),
