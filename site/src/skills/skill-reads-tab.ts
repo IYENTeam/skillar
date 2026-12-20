@@ -40,8 +40,10 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
           big("검색 노출", known ? mine?.exposures ?? 0 : dash),
           big("읽기", known ? mine?.reads ?? 0 : dash),
           big("읽은 세션", h("span", { className: "pe-muted", title: "선택 기간에 읽은 고유 세션 수를 집계할 수 없어요." }, "—")),
-          big("읽은 에이전트", !known || agents.length === 0 ? dash : agents.length)),
-      known && agents.length > 0 && h("details", { className: "skill-read-agents" }, h("summary", null, "읽은 에이전트 보기"), h("p", { className: "note" }, agents.join(", "))),
+          big("읽은 에이전트", !known || agents.length === 0 ? dash :
+            h("details", { className: "skill-read-agents" },
+              h("summary", { "aria-label": `읽은 에이전트 ${agents.length}개 보기` }, agents.length),
+              h("p", { className: "note" }, agents.join(", "))))),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
         activity.reason === "empty" ? "수집된 기록이 아직 없습니다." : "집계를 읽을 수 없거나 아직 준비 중입니다.")),
     h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days, onVersion }));
