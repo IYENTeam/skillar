@@ -132,7 +132,7 @@ export function LibraryPanel(props: LibraryProps) {
       render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
     { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
       render: skill => field(`최근 ${view.period}일 읽기`, activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
-        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`)) },
+        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}`)) },
     { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", { className: "skill-row-updated" },
       h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, formatRelative(skill.updatedAt, now)),
       h("span", { className: "skill-row-arrow", "aria-hidden": true }, "›"))) },

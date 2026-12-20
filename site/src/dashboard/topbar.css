@@ -283,3 +283,79 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .skills-library-controls { display: flex; align-items: start; gap: 8px; max-width: 100%; }
 .dashboard-skills-main .skills-library-controls .search--compact { min-width: 0; }
 .skills-library-controls > select { flex: none; }
+
+/* Align the hosted screens to the dashboard reference; leave embedded/local shells alone. */
+.dashboard-top-tabs :focus-visible { outline-color: var(--dash-accent); }
+.dashboard-top-tabs > .skip:not(:focus) { top: 0; transform: translateY(-150%); }
+.dashboard-top-tabs .dashboard-profile,
+.dashboard-top-tabs .dashboard-profile > summary { background: transparent; border: 0; box-shadow: none; }
+.dashboard-profile__initials { background: var(--dash-accent); color: var(--dash-paper); }
+.dashboard-sessions-main :is(.snapshot,.dash-embed):has(.hs-list),
+.dashboard-sessions-main .hs-list .session-table-frame,
+.dashboard-skills-main .skill--full,
+.dashboard-skills-main .skill--full .skill-reads-stats { background: transparent; border: 0; box-shadow: none; padding: 0; }
+.dashboard-sessions-main .hs-list .dashboard-body-hero { justify-content: flex-start; }
+.dashboard-sessions-main .hs-list .lf-time-period { margin-inline-start: auto; }
+.dashboard-sessions-main .hs-list :is(.hs-runtime,.hs-source) select { border: 0; background: transparent; padding-inline-start: 0; }
+.dashboard-sessions-main .hs-list .session-toolbar { border-bottom: 1px solid var(--dash-line); }
+.dashboard-sessions-main .hs-list .hs-table tr { border-bottom: 1px solid var(--dash-line); }
+.dashboard-sessions-main .hs-list td[data-zero] { color: var(--dash-accent); }
+.hs-runtime-name { display: inline-flex; align-items: center; gap: 7px; }
+.dashboard-sessions-main .hs-table tbody tr { position: relative; }
+.dashboard-sessions-main .hs-row-arrow { position: absolute; inset-inline-end: 8px; color: var(--dash-accent); }
+.dashboard-sessions-main .hs-pager > span { margin-inline-end: auto; }
+.dashboard-sessions-main .hs-detail-footer .pe-button,
+.dashboard-sessions-main .hs-detail > .pe-button { padding-inline: 0; border: 0; background: transparent; color: var(--dash-accent); }
+.dashboard-skills-main:has(.skill--full) #skills-page-title { font-family: inherit; }
+.dashboard-skills-main .skill--full .skill-reads-stat__label { order: -1; }
+.dashboard-connections-main .dashboard-heading.dashboard-body-hero { justify-content: flex-start; }
+.dashboard-connections-main #open-pat-form { background: var(--dash-ink); color: var(--dash-paper); border-color: transparent; }
+.dashboard-connections-main :is(.connections-consent-note,.connection-row,.connections-command button) { display: inline-flex; align-items: center; gap: 8px; }
+.dashboard-connections-main .connection-row { font-family: ui-monospace, monospace; }
+.dashboard-connections-main :is(.connection-command-icon,.connection-row .icon,.connections-consent-note svg) { flex: none; color: var(--dash-accent); }
+@media (min-width: 768px) {
+  body.dashboard-top-tabs > header.app-topbar.shell { grid-template-columns: 144px auto minmax(44px, 1fr) auto; }
+  .dashboard-sessions-main .hs-list .dashboard-body-hero { margin-block-end: 34px; }
+  .dashboard-sessions-main .hs-list .session-toolbar { padding-block-end: 20px; }
+  .dashboard-sessions-main .hs-list .hs-table :is(th,td) { font-size: 18px; padding-block: 8px; }
+  .dashboard-sessions-main .hs-list .hs-table td { height: 60px; }
+  .dashboard-sessions-main .hs-pager { margin-block: 20px 28px; font-size: 16px; }
+  .dashboard-sessions-main .hs-detail-footer { grid-column: 2; }
+  .dashboard-skills-main .skills-library-toolbar { margin-block: 56px 30px; }
+  .dashboard-skills-main .skills-table-main .ui-table tbody tr[tabindex] td { height: 82px; }
+  .dashboard-skills-main:has(.skill--full) #skills-page-title,
+  .dashboard-connections-main .dashboard-body-hero h1 { font-size: 38px; line-height: 1.3; font-weight: 750; }
+  .dashboard-skills-main .skill--full .skill-reads-stats { padding-block: 18px; }
+  .dashboard-skills-main .skill--full .skill-reads-stat__label { font-size: 18px; }
+  .dashboard-skills-main .skill--full .skill-reads-stat__value { font-size: 44px; }
+  .dashboard-skills-main .skill--full :is(.version-metrics__table,.skill-title-meta,.skill-reads-period) { font-size: 18px; }
+  .dashboard-connections-main :is(#endpoint-title,#connections-title) { font-size: 26px; font-weight: 750; }
+  .dashboard-connections-main .connections-location { margin-block: 48px 30px; }
+  .dashboard-connections-main .connections-list-section { margin-top: 72px; }
+  .dashboard-connections-main :is(.connections-command,.connections-location,.connections-list-section .ui-table) { font-size: 18px; }
+}
+@media (max-width: 767px) {
+  .dashboard-sessions-main .hs-list .dashboard-body-hero { flex-wrap: wrap; }
+  .dashboard-sessions-main .hs-list .lf-time-period { width: 100%; display: flex; justify-content: flex-end; }
+  .dashboard-sessions-main .hs-detail .hs-detail-hero { display: grid; grid-template-columns: 78px minmax(0, 1fr); }
+  .dashboard-sessions-main .hs-detail-summary { grid-column: 1 / -1; }
+  .dashboard-sessions-main .hs-detail .hs-event-panel { border: 1px solid var(--dash-line); background: var(--dash-panel); border-radius: 10px; padding: 12px; }
+  .dashboard-sessions-main .hs-timeline button[aria-pressed=true] { box-shadow: inset 2px 0 var(--dash-accent); }
+  .dashboard-skills-main .skill--full .skill-reads-stat__label { order: initial; }
+  .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr); background: color-mix(in srgb, var(--dash-accent) 10%, var(--dash-panel)); }
+  .dashboard-connections-main .connections-command button { grid-column: 2; justify-self: end; }
+  .dashboard-connections-main .connections-list-section { margin-top: 20px; }
+}
+@media (max-width: 650px) {
+  .dashboard-tabs a { min-width: 0; }
+}
+@media (min-width: 768px) {
+  .dashboard-sessions-main .hs-list .session-table-frame.lf-table-surface { --lf-table-row-height: 60px; }
+  .dashboard-sessions-main .hs-list .dashboard-body-hero { margin-block-end: 48px; }
+  .dashboard-sessions-main .hs-list .session-table-frame .hs-table th { font-size: 18px; }
+  .dashboard-skills-main .skills-table-main .ui-table th:nth-child(2) { width: 19%; }
+  .dashboard-skills-main .skills-table-main .ui-table th:nth-child(3) { width: 12%; }
+  .dashboard-skills-main .skill--full .ui-segments { position: relative; }
+  .dashboard-skills-main .skill--full .ui-segments:has(.skill-reads-period) [role="tablist"] { padding-inline-end: 160px; }
+  .dashboard-skills-main .skill--full .skill-reads-period { position: absolute; inset: 0 0 auto auto; margin: 0; }
+}
