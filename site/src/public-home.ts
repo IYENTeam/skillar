@@ -51,137 +51,6 @@ const home = element("home");
 const connect = element("connect");
 const local = element("local");
 const header = element("homeBar");
-const menu = element("homeMenu");
-const panel = element("homeMenuPanel");
-const more = element("heroMore");
-const methods = element("heroMethods");
-const desktop = matchMedia("(min-width: 741px)");
-let openedByHover = false;
-
-function setMenu(open: boolean, returnFocus = false) {
-  menu.setAttribute("aria-expanded", String(open));
-  panel.hidden = !open;
-  const modal = open && !desktop.matches;
-  document.body.classList.toggle("menu-open", modal);
-  for (const item of [
-    element("content"),
-    element("homeMark"),
-    document.querySelector<HTMLElement>("footer"),
-    document.querySelector<HTMLElement>(".skip"),
-    document.querySelector<HTMLElement>(".nav-connect"),
-  ]) {
-    if (item) item.inert = modal;
-  }
-  if (returnFocus) menu.focus();
-}
-
-function setMethods(open: boolean) {
-  more.setAttribute("aria-expanded", String(open));
-  methods.hidden = !open;
-}
-
-more.addEventListener("click", () => setMethods(methods.hidden));
-menu.addEventListener("pointerenter", () => {
-  if (desktop.matches && panel.hidden) {
-    openedByHover = true;
-    setMenu(true);
-  }
-});
-menu.addEventListener("click", () => {
-  const open = panel.hidden || openedByHover;
-  openedByHover = false;
-  setMenu(open);
-});
-header.addEventListener("pointerleave", () => {
-  if (openedByHover && !panel.contains(document.activeElement)) {
-    openedByHover = false;
-    setMenu(false);
-  }
-});
-header.addEventListener("focusout", (event) => {
-  if (
-    !panel.hidden &&
-    event.relatedTarget instanceof Node &&
-    !header.contains(event.relatedTarget)
-  ) {
-    openedByHover = false;
-    setMenu(false);
-  }
-});
-document.addEventListener("pointerdown", (event) => {
-  if (event.target instanceof Node && !header.contains(event.target)) {
-    openedByHover = false;
-    setMenu(false);
-  }
-});
-panel.addEventListener("click", (event) => {
-  if (event.target instanceof Element && event.target.closest("a")) {
-    openedByHover = false;
-    setMenu(false, true);
-  }
-});
-desktop.addEventListener("change", () => {
-  const restore = panel.contains(document.activeElement);
-  openedByHover = false;
-  setMenu(false, restore);
-  setMethods(false);
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !panel.hidden) {
-    openedByHover = false;
-    setMenu(false, header.contains(document.activeElement));
-  } else if (
-    event.key === "Escape" &&
-    !methods.hidden &&
-    home.contains(document.activeElement)
-  ) {
-    setMethods(false);
-    more.focus();
-  } else if (event.key === "Tab" && !desktop.matches && !panel.hidden) {
-    const last = panel.querySelector<HTMLElement>("a:last-child");
-    if (event.shiftKey && document.activeElement === menu) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      menu.focus();
-    }
-  }
-});
-
-const pause = element("demoPause");
-const screen = element("processScreen");
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-function syncMotion() {
-  pause.hidden = reduced.matches;
-}
-reduced.addEventListener("change", syncMotion);
-syncMotion();
-pause.addEventListener("click", () => {
-  const paused = screen.classList.toggle("paused");
-  pause.textContent = paused ? "재개" : "일시정지";
-  pause.setAttribute(
-    "aria-label",
-    paused ? "애니메이션 재개" : "애니메이션 일시정지",
-  );
-});
-const observer = new IntersectionObserver(
-  (entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("in-view");
-        observer.unobserve(entry.target);
-      }
-    }
-  },
-  { threshold: 0.12 },
-);
-observer.observe(screen);
-const workflow = document.querySelector(".workflow-stage");
-if (workflow) observer.observe(workflow);
-const receiptPreview = document.querySelector(".catalog-board .receipt-card");
-if (receiptPreview) observer.observe(receiptPreview);
-
 const select = element<HTMLSelectElement>("client");
 const copyStatus = element("copyStatus");
 const connectedStatus = element("connectedStatus");
@@ -190,22 +59,8 @@ const help = element("connectHelp");
 const connectStatus = element("connectStatus");
 const firstRead = element("firstRead");
 const readExample = element<HTMLDetailsElement>("readExample");
-const heroClients = element("heroClients");
 let copyAttempt = 0;
-for (const { name } of clients) {
-  select.add(new Option(name, name));
-  const item = document.createElement("li");
-  const link = document.createElement("a");
-  link.href = "#connect";
-  link.textContent = name;
-  link.dataset["client"] = name;
-  link.addEventListener("click", () => {
-    select.value = name;
-    updateSetup();
-  });
-  item.append(link);
-  heroClients.append(item);
-}
+for (const { name } of clients) select.add(new Option(name, name));
 function toggleHelp(show: boolean) {
   help.setAttribute("aria-expanded", String(show));
   connectStatus.hidden = !show;
@@ -263,37 +118,25 @@ readExample.addEventListener("toggle", () => {
   }
 });
 
-function updateHeader() {
-  header.classList.toggle("scrolled", scrollY > 48);
-}
-addEventListener("scroll", updateHeader, { passive: true });
 let currentSection: HTMLElement | undefined;
 function render(moveFocus: boolean) {
   const hash = location.hash;
   const next = hash === "#connect" ? connect : hash === "#local" ? local : home;
   const changed = currentSection !== next;
   currentSection = next;
-  for (const section of [home, connect, local])
-    section.hidden = section !== next;
-  element("homeNote").hidden = next !== home;
-  if (changed || hash === "#home" || hash === "#processTitle") {
+  for (const section of [home, connect, local]) section.hidden = section !== next;
+  element("backToTop").hidden = next !== home;
+  element("guideFooterLinks").hidden = next === home;
+  if (changed || hash === "#home" || hash === "#homeBar" || hash === "#processTitle") {
+    const isProcess = next === home && hash === "#processTitle";
     const target = element(
-      next === connect
-        ? "connectTitle"
-        : next === local
-          ? "localTitle"
-          : hash === "#processTitle"
-            ? "processTitle"
-            : "homeTitle",
+      next === connect ? "connectTitle" : next === local ? "localTitle" :
+      isProcess ? "processTitle" : "homeTitle",
     );
-    if (hash === "#processTitle") target.scrollIntoView();
+    if (isProcess) target.scrollIntoView();
     else scrollTo(0, 0);
     if (moveFocus) target.focus({ preventScroll: true });
   }
-  updateHeader();
 }
 render(false);
 addEventListener("hashchange", () => render(true));
-const startMotion = () => document.documentElement.classList.add("home-loaded");
-if (document.readyState === "complete") startMotion();
-else addEventListener("load", startMotion, { once: true });

@@ -42,405 +42,91 @@
   </head>
   <body>
     <a class="skip" href="#content">본문으로 건너뛰기</a>
-    <div id="homeNote" class="home-note">
-      호스팅 MCP · 평소 쓰는 에이전트에 한 번 연결하세요.
-    </div>
     <header id="homeBar" class="home-bar">
-      <nav class="landing-shell landing-nav" aria-label="주 메뉴">
-        <a id="homeMark" class="brand" href="#home" aria-label="skillar 홈"
-          ><img
-            class="light-brand"
-            src="/wordmark-light.svg"
-            width="120"
-            height="24"
-            alt="" /><img
-            class="dark-brand"
-            src="/wordmark-dark.svg"
-            width="120"
-            height="24"
-            alt=""
-        /></a>
-        <div class="landing-links">
-          <a id="homeProduct" href="#connect">연결 안내</a
-          ><a href="#processTitle">스킬을 쓰는 방법</a>
-        </div>
-        <div class="landing-end">
-          <button
-            type="button"
-            id="homeMenu"
-            aria-expanded="false"
-            aria-controls="homeMenuPanel"
-          >
-            <span class="desktop-nav-label"
-              >가이드
-              <span aria-hidden="true"
-                ><svg
-                  class="ui-icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="m6 9 6 6 6-6" /></svg></span></span
-            ><span class="mobile-nav-label"
-              >메뉴
-              <span aria-hidden="true"
-                ><svg
-                  class="ui-icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M4 5h16" />
-                  <path d="M4 12h16" />
-                  <path d="M4 19h16" /></svg></span
-            ></span>
-          </button>
-          <div id="homeMenuPanel" class="landing-menu" hidden>
-            <p class="menu-title">탐색</p>
-            <a href="#connect"
-              ><strong>에이전트 연결 안내</strong
-              ><span>설정하고 예시 작업 해 보기</span></a
-            >
-            <a href="#processTitle"
-              ><strong>스킬을 쓰는 방법</strong
-              ><span>에이전트가 스킬을 찾고 읽는 과정</span></a
-            >
-            <a href="#local"
-              ><strong>내 컴퓨터에서 확인하기</strong
-              ><span>내 컴퓨터에 이미 연결했다면</span></a
-            >
-            <a class="mobile-menu-connect" href="#connect">에이전트에 연결</a>
-          </div>
-          <a class="nav-connect" href="#connect">에이전트에 연결</a>
-        </div>
+      <nav class="landing-nav" aria-label="주 메뉴">
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar.</a>
+        <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
     <main id="content" tabindex="-1">
       <section id="home" aria-labelledby="homeTitle">
-        <div class="hero">
-          <div class="landing-shell">
-            <div class="hero-copy">
-              <p class="home-mobile-note">
-                호스팅 MCP · 사용하는 도구에 한 번 연결해요.
-              </p>
-              <h1 id="homeTitle" tabindex="-1">
-                당신을 위한<br />
-                에이전트 팩토리
-              </h1>
-              <p class="intro">
-                한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.
-              </p>
-              <div class="actions">
-                <a class="button primary" id="heroConnect" href="#connect"
-                  >에이전트에 연결
-                  <span aria-hidden="true"
-                    ><svg
-                      class="ui-icon"
-                      aria-hidden="true"
-                      focusable="false"
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="m9 18 6-6-6-6" /></svg></span></a
-                ><a
-                  class="button landing-secondary"
-                  id="heroDesktopMore"
-                  href="#processTitle"
-                  >스킬이 어떻게 쓰이나요?</a
-                ><button
-                  class="button landing-secondary"
-                  type="button"
-                  id="heroMore"
-                  aria-expanded="false"
-                  aria-controls="heroMethods"
-                >
-                  연결 방법 보기
-                </button>
-              </div>
-              <div id="heroMethods" hidden>
-                <p>
-                  <strong>평소 쓰는 도구를 골라 주세요.</strong><br />호스팅
-                  MCP에 연결하려면 Google 계정이 필요해요.
-                </p>
-                <ul id="heroClients"></ul>
-              </div>
-            </div>
-            <figure class="handoff">
-              <div class="handoff-stage" aria-hidden="true">
-                <svg
-                  class="stage-wall"
-                  width="1252"
-                  height="783"
-                  viewBox="0 0 1252 783"
-                  preserveAspectRatio="xMidYMid slice"
-                  focusable="false"
-                >
-                  <defs>
-                    <linearGradient
-                      id="wall"
-                      x2="100%"
-                      y2="100%"
-                      gradientUnits="objectBoundingBox"
-                    >
-                      <stop stop-color="var(--color-background-gray)" />
-                      <stop
-                        offset=".48"
-                        stop-color="var(--color-background-surface)"
-                      />
-                      <stop offset="1" stop-color="var(--color-accent-muted)" />
-                    </linearGradient>
-                    <pattern
-                      id="grid"
-                      width="32"
-                      height="32"
-                      patternUnits="userSpaceOnUse"
-                    >
-                      <path
-                        d="M0 32V0H32"
-                        fill="none"
-                        stroke="var(--color-icon-secondary)"
-                        stroke-opacity=".12"
-                      />
-                    </pattern>
-                  </defs>
-                  <rect width="1252" height="783" fill="url(#wall)" />
-                  <circle
-                    cx="140"
-                    cy="690"
-                    r="550"
-                    fill="var(--color-accent-muted)"
-                    opacity=".53"
-                  />
-                  <circle
-                    cx="1180"
-                    cy="84"
-                    r="370"
-                    fill="var(--color-background-card)"
-                    opacity=".7"
-                  />
-                  <rect width="1252" height="783" fill="url(#grid)" />
-                </svg>
-                <div class="visual-window">
-                  <div class="visual-top">
-                    <i></i><i></i><i></i><span>작업 요청 · 화면 예시</span>
-                  </div>
-                  <div class="visual-task">이 PR의 변경 내용을 정리해 줘.</div>
-                </div>
-                <div class="demo-line">
-                  스킬 문서 전달 <b class="finish">· SKILL.md 읽기 완료</b>
-                </div>
-                <div class="handoff-robot">
-                  <img
-                    class="robot"
-                    data-character="hub"
-                    alt=""
-                    width="348"
-                    height="340"
-                    src="/home/hub.png"
-                  />
-                </div>
-                <div class="handoff-route">
-                  <svg
-                    viewBox="0 0 100 26"
-                    preserveAspectRatio="none"
-                    fill="none"
-                  >
-                    <path
-                      d="M2 17 C28 17 27 6 55 6 H96"
-                      stroke="currentColor"
-                      stroke-width="1.4"
-                      stroke-dasharray="3 4"
-                    />
-                    <path
-                      d="m90 1 6 5-6 5"
-                      stroke="currentColor"
-                      stroke-width="1.4"
-                    /></svg
-                  ><span class="pictogram skill-file"
-                    ><svg
-                      aria-hidden="true"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.65"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" /></svg
-                  ></span>
-                </div>
-                <div class="handoff-robot is-agent">
-                  <img
-                    class="robot"
-                    data-character="round"
-                    alt=""
-                    width="348"
-                    height="340"
-                    src="/home/round.png"
-                  />
-                </div>
-              </div>
-              <figcaption>
-                <strong
-                  >에이전트가 요청한 작업에 맞는 스킬을 찾아 읽어요.</strong
-                ><span class="tag">화면 예시</span>
-              </figcaption>
-            </figure>
+        <div class="factory-hero">
+          <div class="hero-copy">
+            <img class="hero-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
+            <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
+            <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
+            <a class="factory-button" id="heroConnect" href="#connect">에이전트에 연결 <span aria-hidden="true">→</span></a>
           </div>
+          <a class="home-jump" href="#processTitle">사용 흐름 <span aria-hidden="true">↓</span></a>
         </div>
-        <section
-          class="landing-shell landing-process"
-          aria-labelledby="processTitle"
-        >
-          <h2 id="processTitle" tabindex="-1">연결하고 잊기</h2>
-          <div class="workflow-stage">
-            <figure class="process-figure">
-              <div id="processScreen" class="process-screen" aria-hidden="true">
-                <img
-                  class="robot"
-                  data-character="hub"
-                  alt=""
-                  width="348"
-                  height="340"
-                  src="/home/hub.png"
-                /><span class="pictogram process-skill"
-                  ><svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.65"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path
-                      d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"
-                    /></svg></span
-                ><img
-                  class="robot"
-                  data-character="round"
-                  alt=""
-                  width="348"
-                  height="340"
-                  src="/home/round.png"
-                />
-              </div>
-              <figcaption>
-                <span>예시 · 작업에 맞는 스킬을 받아요</span
-                ><button
-                  id="demoPause"
-                  type="button"
-                  aria-label="애니메이션 일시정지"
-                >
-                  일시정지
-                </button>
-              </figcaption>
-            </figure>
-            <div class="workflow-card">
-              <div class="workflow-band" aria-hidden="true">
-                <span
-                  ><svg
-                    class="ui-icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M12 5v14" />
-                    <path d="m19 12-7 7-7-7" /></svg
-                ></span>
-              </div>
-              <div class="workflow-inner">
-                <span class="tag">화면 예시</span>
-                <h3>에이전트가 읽은 스킬</h3>
-                <dl>
-                  <div>
-                    <dt>작업</dt>
-                    <dd>PR 변경 내용 정리</dd>
-                  </div>
-                  <div>
-                    <dt>검색</dt>
-                    <dd><code>search_skills</code></dd>
-                  </div>
-                  <div>
-                    <dt>읽기</dt>
-                    <dd><code>SKILL.md</code></dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-          </div>
-          <ol class="flow-steps">
+
+        <section class="factory-flow factory-wrap" aria-labelledby="processTitle">
+          <h2 id="processTitle" tabindex="-1">스킬은 이렇게 쓰여요</h2>
+          <ol class="factory-steps">
             <li>
-              <h3>내 에이전트 연결</h3>
-              <p>
-                Claude Code나 Codex처럼 평소 쓰는 도구에 skillar를 연결하세요.
-              </p>
+              <svg class="step-icon" viewBox="0 0 112 88" fill="none" aria-hidden="true">
+                <path d="m7 61 42-25 56 25-43 25Z" fill="#f0e4dd"/>
+                <path d="M37 60v-9l26-15m-7 26 16-9v-7" stroke="#574945" stroke-width="2" stroke-linecap="round"/>
+                <path d="m52 28 14-8 17 10v19l-14 8-17-10Z" fill="#e2c8bc" stroke="#574945" stroke-width="2"/>
+                <path d="m52 28 17 10 14-8m-14 8v19" stroke="#574945" stroke-width="2"/>
+                <path d="m29 48 14-8 17 10v19l-14 8-17-10Z" fill="#fff6ef" stroke="#574945" stroke-width="2"/>
+                <path d="m29 48 17 10 14-8m-14 8v19" stroke="#574945" stroke-width="2"/>
+                <circle cx="89" cy="19" r="3" fill="#c66b53"/>
+              </svg>
+              <h3>도구 연결</h3>
+              <p>내 에이전트에 Skillar를 연결해요.</p>
             </li>
             <li>
-              <h3>평소처럼 작업 요청</h3>
-              <p>
-                하던 일을 그대로 요청하세요. 쓸 스킬을 미리 고르지 않아도 돼요.
-              </p>
+              <svg class="step-icon" viewBox="0 0 112 88" fill="none" aria-hidden="true">
+                <path d="m6 61 43-26 57 26-42 25Z" fill="#f0e4dd"/>
+                <path d="m19 33 43-25 34 20v22L65 68l-16-1-12 7v-14L19 50Z" fill="#fff8f3" stroke="#574945" stroke-width="2" stroke-linejoin="round"/>
+                <path d="m34 40 27-16m-18 23 28-16m-19 23 19-11" stroke="#c66b53" stroke-width="3" stroke-linecap="round"/>
+                <path d="m80 67 10 5 13-8" stroke="#574945" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              <h3>작업 요청</h3>
+              <p>평소처럼 할 일을 말해요.</p>
             </li>
             <li>
-              <h3>에이전트가 스킬을 찾아요</h3>
-              <p>
-                에이전트가 작업에 맞는 스킬을 찾아 읽어요. 연결한 뒤 예시
-                작업으로 확인해 보세요.
-              </p>
+              <svg class="step-icon" viewBox="0 0 112 88" fill="none" aria-hidden="true">
+                <path d="m10 62 43-26 51 25-42 25Z" fill="#f0e4dd"/>
+                <path d="m24 60 35-21 29 16v9L54 84 24 67Z" fill="#b75e4b"/>
+                <path d="m24 60 35-21 29 16-34 20Z" fill="#d88a72"/>
+                <path d="m42 29 27-16 12 7v32L53 68l-11-7Z" fill="#fff8f3" stroke="#574945" stroke-width="2" stroke-linejoin="round"/>
+                <path d="m42 29 11 7 28-16M53 36v32m7-25 5 4 10-15" stroke="#574945" stroke-width="2" stroke-linejoin="round"/>
+                <path d="m91 16 7-4m-12 0 4-7" stroke="#c66b53" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              <h3>스킬 적용</h3>
+              <p>에이전트가 맞는 스킬을 찾아요.</p>
             </li>
           </ol>
         </section>
-        <section
-          class="landing-shell landing-catalog"
-          aria-labelledby="receiptTitle"
-        >
-          <h2 id="receiptTitle">에이전트가 스킬을 읽었는지 확인해 보세요</h2>
-          <p class="intro">
-            에이전트가 찾은 스킬의 <code>SKILL.md</code>를 열었는지 확인하면
-            돼요.
-          </p>
-          <div class="catalog-board">
-            <div class="catalog-board-copy">
-              <p class="eyebrow">예시 작업</p>
-              <h3>PR 변경 내용 정리를 부탁해 보세요</h3>
-              <a href="#connect" class="textlink">연결하고 예시 작업 해 보기</a>
-            </div>
-            <div class="receipt-card">
-              <p><span class="tag">화면 예시</span></p>
-              <p><code>search_skills</code> · 스킬 검색</p>
-              <p><code>resources/read</code> · <code>SKILL.md</code> 읽기</p>
-            </div>
+
+        <section class="factory-example factory-wrap" aria-labelledby="exampleTitle">
+          <div class="example-copy">
+            <p class="example-label">사용 예시</p>
+            <h2 id="exampleTitle">“PR 변경 내용을<br class="example-break" /> 정리해 줘.”</h2>
+            <p>에이전트가 PR 요약 스킬을 찾아<br class="example-break" /> 변경 사항을 정리해요.</p>
+            <details class="factory-demo" id="landingDemo">
+              <summary><span aria-hidden="true">▷</span><span class="demo-open-label">시연 보기</span><span class="demo-close-label">시연 닫기</span></summary>
+              <div class="demo-result">
+                <p><strong>화면 예시예요.</strong> 실제 PR이나 연결 상태를 조회하지 않아요.</p>
+                <p>예시 응답: 로그인 실패 메시지를 정리했고, 재시도 흐름을 확인하는 테스트를 추가했어요.</p>
+              </div>
+            </details>
           </div>
-          <p class="local-link">
-            내 컴퓨터에서 skillar를 실행 중이라면
-            <a class="textlink" href="#local"
-              >내 컴퓨터에서 스킬 읽기 확인하기</a
-            >를 보세요.
-          </p>
+          <img class="example-art" src="/home/factory-document.svg" alt="" width="370" height="270" loading="lazy" />
+        </section>
+
+        <section class="factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">
+          <svg class="step-icon" viewBox="0 0 60 50" fill="none" aria-hidden="true">
+            <path d="m5 32 25-14 25 14v5L30 50 5 37Z" fill="#dbc6be" stroke="#574945" stroke-linejoin="round"/>
+            <path d="m5 25 25-14 25 14v5L30 44 5 30Z" fill="#d0806b" stroke="#574945" stroke-linejoin="round"/>
+            <path d="m5 18 25-14 25 14v5L30 37 5 23Z" fill="#fff8f3" stroke="#574945" stroke-linejoin="round"/>
+            <path d="m5 18 25 14 25-14" stroke="#574945" stroke-linejoin="round"/>
+          </svg>
+          <h2 id="factoryConnectTitle">내 에이전트에 연결하기</h2>
+          <p>한 번만 연결하면 다음 작업부터 바로 쓸 수 있어요.</p>
+          <a class="factory-button" href="#connect">연결 안내 보기 <span aria-hidden="true">↗</span></a>
         </section>
       </section>
       <section id="connect" class="wrap page" aria-labelledby="connectTitle">
@@ -678,10 +364,11 @@
         </p>
       </section>
     </main>
-    <footer class="bar">
-      <div class="wrap foot">
-        <a class="brand" href="#home">skillar</a>
-        <nav aria-label="하단 메뉴">
+    <footer class="home-footer">
+      <div class="factory-wrap">
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar.</a>
+        <a class="home-jump" id="backToTop" href="#homeBar">맨 위로 <span aria-hidden="true">↑</span></a>
+        <nav class="guide-footer-links" id="guideFooterLinks" aria-label="관련 링크" hidden>
           <a href="/login/">로그인</a> · <a href="/skills/">스킬</a> ·
           <a href="https://github.com/IYENTeam/skillar">GitHub</a>
         </nav>

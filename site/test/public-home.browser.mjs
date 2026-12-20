@@ -19,42 +19,39 @@ try {
       const activate = locator => mobile ? locator.tap() : locator.click();
       const capture = name => out && page.screenshot({ path: `${out}/${device}-${colorScheme}-${name}.png` });
       await page.goto(url);
-      await q('clientSetup').waitFor({ state: 'hidden' });
-      if (mobile) {
-        await activate(q('heroMore'));
-        assert.equal(new URL(page.url()).hash, '');
-        await activate(q('heroClients').getByText('Codex'));
-        await q('connectTitle').waitFor();
-        assert.equal(await q('client').inputValue(), 'Codex');
-        await page.goto(url);
-        assert.equal(await q('heroMethods').isHidden(), true);
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator('.example-art').evaluate(img => img.decode());
+      if (out) {
+        await capture('first-screen');
+        await page.screenshot({ path: `${out}/${device}-${colorScheme}-full-page.png`, fullPage: true });
       }
-      await q('homeMenu').focus();
+      assert.equal(await q('heroConnect').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      await page.keyboard.press('Tab'); // Skip link
+      await page.keyboard.press('Tab'); // Home wordmark
+      await page.keyboard.press('Tab'); // Header connection link
+      const headerLink = page.getByRole('link', { name: '연결 안내', exact: true });
+      assert.equal(await headerLink.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle === 'solid'), true);
       await page.keyboard.press('Enter');
-      await page.keyboard.press('Tab');
-      assert.equal(await q('homeMenuPanel').locator('a').first().evaluate(el => el === document.activeElement), true);
-      await page.keyboard.press('Escape');
-      assert.equal(await q('homeMenu').evaluate(el => el === document.activeElement), true);
-      const skill = page.locator('.process-skill');
-      await q('demoPause').scrollIntoViewIfNeeded();
-      await page.waitForFunction(() => document.querySelector('.process-skill').getAnimations().length > 0);
-      await activate(q('demoPause'));
-      const frozen = await skill.evaluate(async el => {
-        const animation = el.getAnimations()[0];
-        await animation.ready;
-        assertAnimationPaused(animation);
-        return animation.currentTime;
-        function assertAnimationPaused(a) { if (a.playState !== 'paused') throw new Error(a.playState); }
-      });
-      await capture('paused');
-      await skill.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-      assert.equal(await skill.evaluate(el => el.getAnimations()[0].currentTime), frozen);
-      await activate(q('demoPause'));
-      await page.waitForFunction(t => document.querySelector('.process-skill').getAnimations()[0].currentTime > t, frozen);
-      await capture('resumed');
+      await q('connectTitle').waitFor();
+      assert.equal(new URL(page.url()).hash, '#connect');
+      await page.goto(url);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await q('demoPause').waitFor({ state: 'hidden' });
-      assert.equal(await skill.evaluate(el => el.getAnimations().length), 0);
+      await activate(page.getByRole('link', { name: '사용 흐름' }));
+      await page.waitForFunction(() => document.activeElement?.id === 'processTitle');
+      const demo = q('landingDemo');
+      const summary = demo.locator('summary');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await demo.getByText('화면 예시예요.').waitFor();
+      await activate(summary);
+      await demo.getByText('화면 예시예요.').waitFor({ state: 'hidden' });
+      await activate(q('backToTop'));
+      await page.waitForFunction(() => scrollY === 0 && document.activeElement?.id === 'homeTitle');
+      await activate(page.getByRole('link', { name: '연결 안내 보기' }));
+      await q('connectTitle').waitFor();
+      assert.equal(new URL(page.url()).hash, '#connect');
+      await page.goto(url);
       await activate(q('heroConnect'));
       await q('connectTitle').waitFor();
       assert.equal(new URL(page.url()).hash, '#connect');
@@ -75,7 +72,7 @@ try {
         await loc.waitFor();
         await page.waitForFunction(sel => {
           const bounds = document.querySelector(sel).getBoundingClientRect();
-          return bounds.top >= 64 && bounds.bottom <= innerHeight;
+          return bounds.top >= 0 && bounds.bottom <= innerHeight;
         }, selector);
       }
       await capture('example-receipt');
