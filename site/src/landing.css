@@ -948,13 +948,16 @@ code,
   margin-top: 18px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .home-bar {
+    transition: box-shadow 200ms ease-in;
+  }
   .landing-end > a,
   .landing-end button,
   .landing-links a,
   .landing-menu a,
   #home .button,
-  #home .home-bar {
-    transition: box-shadow 180ms ease-out;
+  #demoPause {
+    transition: background-color 200ms ease-out, color 200ms ease-out;
   }
   .visual-window {
     animation: window-in 540ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
@@ -966,7 +969,10 @@ code,
     animation: skill-in 540ms cubic-bezier(0.2, 0.7, 0.25, 1) 190ms both;
   }
   .landing-menu:not([hidden]) {
-    animation: menu-in 160ms ease-out both;
+    animation: menu-in 250ms ease-out both;
+  }
+  #heroMethods:not([hidden]) {
+    animation: menu-in 300ms ease-out both;
   }
   @keyframes window-in {
     from {
@@ -990,8 +996,8 @@ code,
   }
   @keyframes menu-in {
     from {
-      opacity: 0.65;
-      transform: translateY(-5px);
+      opacity: 0;
+      transform: translateY(-8px);
     }
     to {
       opacity: 1;
@@ -1380,7 +1386,7 @@ code,
   .home-loaded .demo-line .finish {
     animation: reveal-read 320ms ease-out 1280ms both;
   }
-  .workflow-stage.in-view {
+  .workflow-card.in-view {
     animation: window-in 540ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
   }
   .process-screen.in-view .process-skill {
@@ -1438,14 +1444,14 @@ code,
     display: none;
   }
   #home .handoff-stage {
-    height: 345px;
+    height: clamp(345px, 53svh, 440px);
   }
   .demo-line {
     font-size: 12px;
     bottom: 21%;
   }
   .landing-process {
-    margin-top: 56px;
+    margin-top: clamp(56px, 15svh, 120px);
   }
   .workflow-stage {
     display: grid;
@@ -1510,6 +1516,14 @@ code,
   }
   body.menu-open {
     overflow: hidden;
+  }
+}
+@media (max-width: 740px) and (prefers-reduced-motion: no-preference) {
+  .landing-menu:not([hidden]) {
+    animation-duration: 200ms;
+  }
+  .landing-end .nav-connect {
+    transition-timing-function: ease-in;
   }
 }
 

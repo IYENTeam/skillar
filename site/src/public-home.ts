@@ -177,7 +177,7 @@ const observer = new IntersectionObserver(
   { threshold: 0.12 },
 );
 observer.observe(screen);
-const workflow = document.querySelector(".workflow-stage");
+const workflow = document.querySelector(".workflow-card");
 if (workflow) observer.observe(workflow);
 
 const select = element<HTMLSelectElement>("client");
