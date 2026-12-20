@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { classifyRead } from './read-observation.mjs';
+import { splitNextRequired } from '../hosted/next-required.mjs';
 
 const digestOf = text => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -41,11 +42,15 @@ export function createReadObserver({ runId, expected, write }) {
       if (result.failed === true) {
         attempt.state = 'failed';
         emit('read_failed', { toolCallId });
-      } else if (typeof result.body === 'string' && digestOf(result.body) === attempt.digest) {
-        attempt.state = 'verified';
-      } else {
-        attempt.state = 'unverified';
-      }
+      } else if (typeof result.body === 'string') {
+        const wireDigest = digestOf(result.body);
+        const trailer = wireDigest === attempt.digest ? undefined : splitNextRequired(result.body);
+        if (wireDigest === attempt.digest || (trailer && digestOf(trailer.body) === attempt.digest)) {
+          attempt.state = 'verified';
+          attempt.wireDigest = wireDigest;
+          if (trailer) emit('next_required', { toolCallId, ...trailer.ref });
+        } else attempt.state = 'unverified';
+      } else attempt.state = 'unverified';
     },
     // OpenAI Chat Completions wire format. Unknown formats cannot prove delivery.
     providerRequest(requestId, payload) {
@@ -53,7 +58,7 @@ export function createReadObserver({ runId, expected, write }) {
         const id = message?.tool_call_id;
         const attempt = attempts.get(id);
         return message?.role === 'tool' && attempt?.state === 'verified' && typeof message.content === 'string' &&
-          digestOf(message.content) === attempt.digest ? [id] : [];
+          digestOf(message.content) === attempt.wireDigest ? [id] : [];
       }) : [];
       request = { id: requestId, verified: new Set(verified) };
     },
@@ -71,7 +76,7 @@ export function createReadObserver({ runId, expected, write }) {
         const attempt = attempts.get(id);
         if (seen.has(item.call_id)) matched.delete(id);
         else if (attempt?.state === 'verified' && typeof item.output === 'string' &&
-          digestOf(item.output) === attempt.digest) matched.add(id);
+          digestOf(item.output) === attempt.wireDigest) matched.add(id);
         seen.add(item.call_id);
       }
       if (!matched.size) return;

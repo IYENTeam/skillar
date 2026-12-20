@@ -13,6 +13,9 @@ import { credentialStore } from '../credentials.mjs';
 let root, server, url, cert, refreshCount = 0;
 const entrypoint = fileURLToPath(new URL('../bridge.mjs', import.meta.url));
 const authSeen = [];
+const refs = ['readable', 'second', 'third'].map(name => ({ uri: `skill://fixture/${name}`, digest: name }));
+const steps = refs.map((ref, i) => ({ step_id: `step-${i + 1}`, before_action: `Fixture action ${i + 1}`, required: [ref] }));
+const plan = { discovery: { version: 1, read_plan: steps } };
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'skillar-hosted-test-'));
   cert = join(root, 'cert.pem');
@@ -40,10 +43,14 @@ before(async () => {
     for await (const chunk of req) raw += chunk;
     const { id, method, params } = JSON.parse(raw);
     if (id === undefined) return res.writeHead(202).end();
+    if (method === 'resources/read' && params.uri === refs[2].uri) {
+      return json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Fixture read failure' } });
+    }
     const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'skillar-fixture', version: '1' } }
       : method === 'tools/list' ? { tools: [{ name: 'search_skills', inputSchema: { type: 'object' } }] }
       : method === 'tools/call' && params._meta?.fixture === true ? { content: [{ type: 'text', text: JSON.stringify(params._meta) }] }
-      : method === 'resources/read' && params.uri === 'skill://fixture/readable' ? { contents: [{ uri: params.uri, text: 'Fixture skill body' }] }
+      : method === 'tools/call' && params.arguments?.plan === true ? { content: [{ type: 'text', text: JSON.stringify(plan) }], structuredContent: plan }
+      : method === 'resources/read' && refs.some(ref => ref.uri === params.uri) ? { contents: [{ uri: params.uri, text: 'Fixture skill body' }] }
       : { content: [{ type: 'text', text: req.headers.authorization === 'Bearer fixture-injected' ? 'injected' : 'stored' }] };
     json({ jsonrpc: '2.0', id, result });
   });
@@ -143,4 +150,28 @@ test('rejects a symlink at the credential path', async () => {
   await symlink(cert, store.path);
   await assert.rejects(store.read(), /replace symlinks/);
   await assert.rejects(store.write({ tokens: { access_token: 'other' } }), /replace symlinks/);
+});
+test('only opt-in planned reads point to the next unread skill', async () => {
+  const home = await mkdtemp(join(root, 'next-required-'));
+  for (const enabled of [true, false]) {
+    const client = new Client({ name: 'fixture-client', version: '1' });
+    const transport = new StdioClientTransport({ command: 'bun', args: ['--no-env-file', entrypoint, 'pi', url, 'file', ...(enabled ? ['--discovery-v1'] : [])], env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected' } });
+    const read = async ({ uri }) => (await client.readResource({ uri })).contents[0].text;
+    try {
+      await client.connect(transport);
+      assert.equal(await read(refs[0]), 'Fixture skill body');
+      await client.callTool({ name: 'search_skills', arguments: { plan: true } });
+      const first = await read(refs[0]);
+      if (enabled) {
+        const { required: _, ...step } = steps[1];
+        assert.deepEqual(JSON.parse(first.split('[next_required] ')[1].split('\n')[0]), { ...refs[1], ...step });
+        assert.ok(first.startsWith('Fixture skill body\n'));
+        await assert.rejects(read(refs[2]), /Fixture read failure/);
+        assert.match(await read(refs[1]), /next_required.*fixture\/third/);
+        assert.match(await read(refs[0]), /next_required.*fixture\/third/);
+      } else assert.equal(first, 'Fixture skill body');
+      await client.callTool({ name: 'search_skills' });
+      assert.equal(await read(refs[0]), 'Fixture skill body');
+    } finally { await client.close(); }
+  }
 });

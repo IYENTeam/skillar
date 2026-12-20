@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { endpoint } from '../runtime-install.mjs';
 import { credentialStore, injected, tokenEnv } from './credentials.mjs';
 import { refreshSession, sameOriginFetch } from './oauth.mjs';
+import { createNextRequired } from './next-required.mjs';
 
 const [runtime, url, backend, contract] = process.argv.slice(2);
 const discovery = runtime === 'pi' && contract === '--discovery-v1';
@@ -55,12 +56,15 @@ async function bridge() {
   const closing = () => { void remote.close(); };
   local.onclose = closing;
   let initializeId;
+  const nextRequired = discovery ? createNextRequired() : undefined;
   local.onmessage = message => {
+    nextRequired?.request(message);
     if (message.method === 'initialize') initializeId = message.id;
     const outgoing = discovery && message.method === 'tools/call' && message.params?.name === 'search_skills'
       ? { ...message, params: { ...message.params, _meta: { ...message.params._meta, 'sh.skillar/discovery-version': 1 } } }
       : message;
     void remote.send(outgoing).catch(error => {
+      nextRequired?.failed(message.id);
       const description = diagnostic(error);
       if (message.id !== undefined && message.method) {
         void local.send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: description } });
@@ -72,7 +76,7 @@ async function bridge() {
       remote.setProtocolVersion(message.result.protocolVersion);
       initializeId = undefined;
     }
-    void local.send(message);
+    void local.send(nextRequired?.response(message) ?? message);
   };
   await remote.start();
   await local.start();
