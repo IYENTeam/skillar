@@ -1386,7 +1386,7 @@ code,
   .home-loaded .demo-line .finish {
     animation: reveal-read 320ms ease-out 1280ms both;
   }
-  .workflow-card.in-view {
+  .workflow-stage.in-view .workflow-card {
     animation: window-in 540ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
   }
   .process-screen.in-view .process-skill {
@@ -1430,6 +1430,21 @@ code,
     76% {
       transform: translateX(28px);
     }
+  }
+}
+@media (min-width: 1100px) {
+  .workflow-stage {
+    min-height: clamp(530px, 73svh, 680px);
+    padding: clamp(26px, 4vw, 56px);
+  }
+  .flow-steps {
+    margin-top: 64px;
+  }
+  .catalog-board {
+    align-items: start;
+  }
+  .catalog-board-copy {
+    align-self: center;
   }
 }
 @media (max-width: 740px) {
@@ -1524,6 +1539,12 @@ code,
   }
   .landing-end .nav-connect {
     transition-timing-function: ease-in;
+  }
+  .workflow-stage.in-view .process-screen img {
+    animation: window-in 380ms ease-out both;
+  }
+  .workflow-stage.in-view .workflow-card {
+    animation: window-in 720ms cubic-bezier(0.2, 0.7, 0.25, 1) 230ms both;
   }
 }
 
