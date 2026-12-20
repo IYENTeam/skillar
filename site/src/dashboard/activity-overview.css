@@ -69,8 +69,8 @@
   .activity-overview > .activity-overview__heading { flex-direction: column; align-items: stretch; gap: 14px; }
   .activity-overview > .activity-overview__heading label { align-self: end; }
   .dashboard-top-tabs .activity-overview select { min-width: 111px; height: 44px; }
-  .dashboard-top-tabs .activity-overview h1 { font-size: 27px; }
-  .dashboard-top-tabs .activity-overview h2 { font-size: 19px; }
+  .dashboard-top-tabs .activity-overview h1 { font-size: 31px; }
+  .dashboard-top-tabs .activity-overview h2 { font-size: 22px; }
   .activity-overview__metrics { display: block; padding: 12px; background: var(--dash-panel); border: 1px solid var(--dash-line); border-radius: 10px; }
   .activity-overview__metrics > div, .activity-overview__metrics > div:first-child { display: flex; justify-content: space-between; align-items: center; min-height: 58px; gap: 10px; padding: 0; border: 0; border-bottom: 1px solid var(--dash-line); }
   .activity-overview__metrics > div:last-child { border: 0; }
@@ -91,8 +91,8 @@
 }
 
 @media (min-width: 768px) {
-  .dashboard-top-tabs .activity-overview h1 { font-size: clamp(38px, 4.2vw, 66px); }
-  .dashboard-top-tabs .activity-overview h2 { font-size: 34px; }
+  .dashboard-top-tabs .activity-overview h1 { font-size: clamp(42px, 4.8vw, 76px); }
+  .dashboard-top-tabs .activity-overview h2 { font-size: 40px; }
   .activity-overview__metrics { padding-bottom: 27px; border-bottom: 1px solid var(--dash-line); }
   .activity-overview__metrics dd { font-size: clamp(43px, 4.7vw, 74px); }
   .activity-overview__panel:not(:first-child) { padding-top: 22px; border-top: 1px solid var(--dash-line); }

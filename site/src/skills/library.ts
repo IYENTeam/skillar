@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {createElement as h} from "react";
 import type {ReactNode as ComponentChildren} from "react";
 import { useState } from "react";
@@ -18,6 +19,8 @@ import type { SkillActivity } from "./activity-filters-core.ts";
 import type { LibraryActivity } from "./activity-filters.ts";
 
 export type LibraryProps = {
+  readonly tabs?: ComponentChildren;
+  readonly optionsTarget?: HTMLElement | null;
   readonly skills: readonly PrivateSkillSummary[];
   readonly status: "loading" | "ready" | "failed";
   readonly message: string;
@@ -132,8 +135,8 @@ export function LibraryPanel(props: LibraryProps) {
         h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`)) },
     { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", null, when(skill.updatedAt), h("span", {className: "skill-row-arrow", "aria-hidden": true}, "›"))) },
   ];
-  return h("section", { className: "library", "aria-labelledby": "library-title" },
-    h("div", { className: "library-heading" }, h("h2", { id: "library-title", tabIndex: -1 }, "스킬 보관함"),
+  const options = h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
+      h("summary", null, "필터 및 보기 설정"),
       h("div", { className: "cluster" },
         h("select", { "aria-label": "읽힘 조회 기간", value: view.period,
           onChange: (event: Event) => {
@@ -144,7 +147,21 @@ export function LibraryPanel(props: LibraryProps) {
           onChange: (event: Event) => {
             const [sort, direction] = (event.currentTarget as HTMLSelectElement).value.split(":");
             if (sort === "updated" || sort === "name" || sort === "revision" || sort === "digest") update({ ...view, sort, descending: direction === "true" });
-          } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label))))),
+          } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label)))),
+      h("p", {className: "note"}, "최근 성공 읽기 시각은 집계할 수 없습니다 (—)."),
+      h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
+      h(FacetPanel, { title: "스킬 필터", groups,
+        selected: { read: view.readStates, agent: view.agents, day: view.days },
+        onChange: (group, values) => update({ ...view,
+          ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) }),
+      skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
+        h("summary", null, "최근 변경일 분포 · KST"),
+        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visibleSkills(skills, view, activityMap), skills), height: 112 })));
+  return h("section", { className: "library", "aria-labelledby": "library-title" },
+    h("h2", { id: "library-title", className: "sr-only", tabIndex: -1 }, "스킬 보관함"),
+    h("div", { className: "skills-library-toolbar" }, props.tabs,
+      h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
+        compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) })),
     notice !== "" && h("p", { className: "note", role: "status" }, notice),
     h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
     status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
@@ -152,8 +169,6 @@ export function LibraryPanel(props: LibraryProps) {
       "아직 게시한 비공개 스킬이 없습니다. 위의 ‘+ 스킬 추가’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
       h("div", { className: "skills-table-main" },
-        h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
-          compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }),
         h("div", { hidden: status === "failed" && skills.length === 0 },
         h(DataTable<PrivateSkillSummary>, { caption: status === "ready" ? `스킬 ${visibleSkills(skills, view, activityMap).length}개 · 받은 보관함 범위`
           : status === "failed" ? "마지막으로 받은 보관함 범위" : "스킬 보관함 확인 중",
@@ -169,16 +184,6 @@ export function LibraryPanel(props: LibraryProps) {
           onRowOpen: (skill, target) => onOpen(skill.skillId, target) })),
         skills.length > 0 && visibleSkills(skills, view, activityMap).length === 0 && h("button", { className: "button secondary",
           type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제"))),
-    h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
-      h("summary", null, "필터 및 보기 설정"),
-      h("p", {className: "note"}, "최근 성공 읽기 시각은 집계할 수 없습니다 (—)."),
-      h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
-      h(FacetPanel, { title: "스킬 필터", groups,
-        selected: { read: view.readStates, agent: view.agents, day: view.days },
-        onChange: (group, values) => update({ ...view,
-          ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) }),
-      skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
-        h("summary", null, "최근 변경일 분포 · KST"),
-        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visibleSkills(skills, view, activityMap), skills), height: 112 }))),
+    props.optionsTarget ? createPortal(options, props.optionsTarget) : options,
     props.detail);
 }
