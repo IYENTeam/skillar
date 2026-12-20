@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="210" height="154" viewBox="0 0 210 154">
   <g fill="#fcf8f5" stroke="#70574d" stroke-width="1.25" stroke-linejoin="round">
-    <path d="m36 121 74-34 65 16-74 35Z"/>
-    <path d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
-    <path d="m36 51 74-34 65 16-74 35Z"/>
+    <path vector-effect="non-scaling-stroke" d="m36 121 74-34 65 16-74 35Z"/>
+    <path vector-effect="non-scaling-stroke" d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
+    <path vector-effect="non-scaling-stroke" d="m36 51 74-34 65 16-74 35Z"/>
   </g>
-  <path d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
+  <path vector-effect="non-scaling-stroke" d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
 </svg>
