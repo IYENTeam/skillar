@@ -10,6 +10,10 @@ export function kstPeriodStart(now: number, days: number): number {
   return (kstDay(now) - days + 1) * DAY_MS - KST_OFFSET_MS;
 }
 
+export function kstActivityWindow(now: number, days: number) {
+  return { fromMs: kstPeriodStart(now, days), toMs: kstPeriodStart(now, 1) + DAY_MS - 1 };
+}
+
 export function kstWeekStart(timestamp: number): number {
   const day = kstDay(timestamp);
   const weekday = new Date(day * DAY_MS).getUTCDay();

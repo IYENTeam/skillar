@@ -32,6 +32,34 @@ function wire(payload = [], raw) {
   };
 }
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
+
+test("overview and no-read session requests send the same event window", async () => {
+  const calls = [];
+  const activityWindow = { fromMs: 100, toMs: 200 };
+  const totals = { schemaVersion: 1, sessions: 3, searches: 3, reads: 3, searchWithoutRead: 1 };
+  const api = createCloudApi(profile, {
+    onUnauthorized: () => assert.fail("unexpected unauthorized response"),
+    fetch: async (path, init) => {
+      const { requestId, ...body } = JSON.parse(init.body);
+      assert.match(requestId, /^[\da-f-]{36}$/i);
+      calls.push({ path, body });
+      if (path === "/api/dashboard/overview") return json(totals);
+      if (path === "/api/dashboard/sessions/count") return json({ schemaVersion: 1, total: 1, rowsRead: null });
+      return json({ schemaVersion: 1, sessions: [], nextCursor: null, rowsRead: null });
+    },
+  });
+  try {
+    assert.deepEqual(await api.overview(activityWindow), totals);
+    const filter = { activityWindow, searchWithoutRead: true };
+    assert.equal((await api.sessionIndex.count(filter)).total, totals.searchWithoutRead);
+    await api.sessionIndex.list(filter);
+    assert.deepEqual(calls, [
+      { path: "/api/dashboard/overview", body: { profile, activityWindow } },
+      { path: "/api/dashboard/sessions/count", body: { profile, ...filter } },
+      { path: "/api/dashboard/sessions", body: { profile, ...filter } },
+    ]);
+  } finally { api.dispose(); }
+});
 function harness(result = wire(), overrides = {}) {
   const requests = [];
   const reports = [];

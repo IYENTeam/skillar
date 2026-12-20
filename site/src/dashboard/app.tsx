@@ -15,6 +15,7 @@ import { PrivatePacks } from "./packs";
 import { DevicesSection } from "./devices";
 import { SnapshotSection, SourcesSection } from "./sources";
 import { HomeChecklist } from "./home-checklist";
+import { ActivityOverview } from "./activity-overview";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
 import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
@@ -169,6 +170,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     stale={hasViewableSources} />;
   return (
     <>
+      {emptyView === "skills" && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
       {!allSources && <div className="dash-account">
         <div className="account-user">
           <div>
