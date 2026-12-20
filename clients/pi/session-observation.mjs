@@ -5,17 +5,30 @@ function oneText(content) {
   return content?.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
 }
 
-function searchTrace(content) {
+export function searchObservation(content) {
   // Native MCP prefers content blocks; some pi builds also append structuredContent.
   const traces = new Set();
+  const plans = new Map();
   for (const part of content ?? []) {
     if (part.type !== 'text') continue;
     try {
-      const trace = JSON.parse(part.text)?.trace_id;
-      if (typeof trace === 'string' && trace.length > 0 && trace.length <= 128) traces.add(trace);
+      const result = JSON.parse(part.text);
+      const trace = result?.trace_id;
+      if (typeof trace !== 'string' || !trace || trace.length > 128) continue;
+      traces.add(trace);
+      const plan = result.discovery?.version === 1 && result.discovery.read_plan;
+      if (!Array.isArray(plan) || !plan.every(step =>
+        typeof step?.step_id === 'string' && typeof step.before_action === 'string' &&
+        Array.isArray(step.required) && step.required.every(ref =>
+          typeof ref?.uri === 'string' && typeof ref.digest === 'string'))) continue;
+      const projected = plan.map(({ step_id, before_action, required }) => ({
+        step_id, before_action, required: required.map(({ uri, digest }) => ({ uri, digest })),
+      }));
+      plans.set(JSON.stringify(projected), projected);
     } catch { /* not a JSON response block */ }
   }
-  return traces.size === 1 ? [...traces][0] : undefined;
+  if (traces.size !== 1) return {};
+  return { traceId: [...traces][0], readPlan: plans.size === 1 ? [...plans.values()][0] : undefined };
 }
 
 // Register last in a controlled, non-persisted pi profile. Pi's payload hook
@@ -57,7 +70,10 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   pi.on('tool_result', event => {
     const execution = executions.get(event.toolCallId);
     executions.delete(event.toolCallId);
-    if (execution === 'search') observer.search(event.isError ? undefined : searchTrace(event.content));
+    if (execution === 'search') {
+      const { traceId, readPlan } = event.isError ? {} : searchObservation(event.content);
+      observer.search(traceId, readPlan);
+    }
     if (execution === 'read') observer.readResult(event.toolCallId, { failed: event.isError, body: oneText(event.content) });
   });
   pi.on('before_provider_request', event => {

@@ -204,3 +204,20 @@ responsesTest('matching retry counts at its own start, after the action', async 
   assert.equal(s.result(), 'late');
   assert.deepEqual(s.logs.filter(event => event.type === 'delivered').map(event => event.requestId), [2]);
 });
+
+test('search observer retains only the pinned v1 read plan projection for a session', () => {
+  const handlers = new Map(), logs = [];
+  attachReadObservation({ on: (name, fn) => handlers.set(name, fn) }, {
+    runId: 'rc3', expected: [], write: item => logs.push(item), actionSteps: () => [],
+  });
+  const ref = { uri, digest };
+  const plan = { step_id: 'qa', before_action: 'Choose first check', required: [ref] };
+  const result = { trace_id: 'trace-rc3', discovery: { version: 1, read_plan: [{
+    ...plan, required: [{ ...ref, body }], unrelated: 'not recorded',
+  }] } };
+  handlers.get('before_agent_start')({});
+  handlers.get('tool_call')({ toolName: searchTool, toolCallId: 'c' });
+  handlers.get('tool_result')({ toolCallId: 'c', content: ['noise', JSON.stringify(result), JSON.stringify(result)]
+    .map(text => ({ type: 'text', text })) });
+  assert.deepEqual(logs, [{ runId: 'rc3', seq: 0, type: 'search', traceId: 'trace-rc3', readPlan: [plan] }]);
+});

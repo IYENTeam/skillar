@@ -19,10 +19,10 @@ export function createReadObserver({ runId, expected, write }) {
     write({ runId, ...event });
   };
   return {
-    search(id) {
+    search(id, readPlan) {
       if (traceId || typeof id !== 'string' || !id) return emit('gap');
       traceId = id;
-      emit('search', { traceId });
+      emit('search', readPlan === undefined ? { traceId } : { traceId, readPlan });
     },
     read({ toolCallId, uri }) {
       const ref = expected.find(item => item.uri === uri);
