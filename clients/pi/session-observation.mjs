@@ -1,5 +1,6 @@
 import { createReadObserver } from './provider-observation.mjs';
 import { observeResponsesFetch } from './responses-transport.mjs';
+import { umlChoiceExcerpts } from './uml-choice-excerpts.mjs';
 
 function oneText(content) {
   return content?.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
@@ -34,7 +35,8 @@ export function searchObservation(content) {
 // Register last in a controlled, non-persisted pi profile. Pi's payload hook
 // chains modifiers; earlier observers cannot attest to what later modifiers send.
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
-  searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint }) {
+  searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint,
+  captureUmlChoiceExcerpts = false }) {
   let observer, pending, requestSequence = 0, started = false;
   const executions = new Map();
   const action = event => {
@@ -96,7 +98,12 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     pending = undefined;
   });
   pi.on('message_end', event => {
-    if (observer && event.message.role === 'assistant') action(event);
+    if (!observer || event.message.role !== 'assistant') return;
+    if (captureUmlChoiceExcerpts) {
+      const excerpts = umlChoiceExcerpts(event.message);
+      write({ runId, type: 'uml_choice_message', stopReason: event.message.stopReason, excerpts });
+    }
+    action(event);
   });
   pi.on('agent_end', event => {
     restoreFetch();
