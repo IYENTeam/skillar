@@ -61,7 +61,7 @@ export function DigestReadsPanel({ detail, signal, onUnauthorized, active = true
   const label = (digest: string | null) => digest === null ? "digest 알 수 없음" :
     detail.versions.some(version => version.digest === digest) ? versionLabel(detail, digest, true) : `${digest.slice(0, 8)} · 보관 밖`;
   return h("section", { className: "digest-reads", "aria-labelledby": "digest-reads-title" },
-    h("h3", { id: "digest-reads-title", className: "panel__subtitle" }, "버전별 읽힘 (digest 기준)"),
+    h("h3", { id: "digest-reads-title", className: "panel__subtitle" }, "버전별 읽힘"),
     fixedPeriod === undefined && h("div", { className: "version-metrics__period", role: "group", "aria-label": "처음 읽은 기간" },
       PERIODS.map(days => h("button", { key: days, type: "button", className: `button ${period === days ? "primary" : "secondary"}`,
         "aria-pressed": period === days, onClick: () => setPeriod(days) }, `최근 ${days}일`))),

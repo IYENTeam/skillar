@@ -1,5 +1,5 @@
 import {createElement as h} from "react";
-import type { ReactNode } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
 import { useLibraryActivity } from "./activity-filters.ts";
 import { DigestReadsPanel } from "./skill-digest-reads.ts";
@@ -27,9 +27,11 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
   return h("div", { className: "skill-reads-tab" },
     onDays === undefined
       ? h("p", { className: "note skill-reads-period", role: "status" }, `기간 최근 ${days}일 · 목록의 기간 버튼으로 바꿉니다(좁은 화면에서는 패널을 닫은 뒤)`)
-      : h("div", { className: "version-metrics__period", role: "group", "aria-label": "기간" },
-        PERIODS.map(value => h("button", { key: value, type: "button", className: `button ${days === value ? "primary" : "secondary"}`,
-          "aria-pressed": days === value, onClick: () => onDays(value) }, `최근 ${value}일`))),
+      : h("label", { className: "skill-reads-period" }, h("span", { className: "sr-only" }, "기간"),
+        h("select", { value: days, onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+          const value = Number(event.currentTarget.value);
+          if (value === 7 || value === 30 || value === 90) onDays(value);
+        } }, PERIODS.map(value => h("option", { key: value, value }, `최근 ${value}일`)))),
     h("section", { className: "skill-reads-kpi", "aria-labelledby": "reads-kpi-title" },
       h("h3", { id: "reads-kpi-title", className: "panel__subtitle" }, "읽힘 · 노출 (일별 집계)"),
       activity.kind === "loading" ? h("p", { className: "note", role: "status" }, "읽힘을 집계하는 중…") :
