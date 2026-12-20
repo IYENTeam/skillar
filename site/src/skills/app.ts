@@ -1,5 +1,6 @@
 import { updateProfileInitials } from "../dashboard/profile-initials";
 import {createElement as h} from "react";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PrivateSkillCatalog, PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
 import type { SessionUser } from "../../lib/account.ts";
@@ -59,6 +60,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   const selected = view.selected;
   const [resolved, setResolved] = useState<PrivateSkillSummary | null>(null);
   const [notice, setNotice] = useState("");
+  const [publishOpen, setPublishOpen] = useState(false);
   const dirty = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -186,21 +188,27 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     href: skillsViewUrl(next), className: "library-tab",
     "aria-current": current ? "page" : undefined,
   }, name);
+  const tabs = selected === null ? h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
+    libraryLink(`내 스킬 ${libraryStatus === "ready" ? skills.length : "—"}`, listView, !showPacks),
+    libraryLink(`비공개 팩 ${packTotal ?? "—"}`, packsView, showPacks)) : null;
+  const headingActions = document.getElementById("skill-heading-actions");
+  const addSkill = !showPacks && selected === null ? h("button", {
+    type: "button", className: "skill-add", "aria-controls": "skill-publish-tools", "aria-expanded": publishOpen,
+    onClick: () => setPublishOpen(open => !open),
+  }, "+ 스킬 추가") : null;
   return h("div", null,
     h(AccountLine, { user: phase.user }),
     h(SkillsHeading, { name: !view.full ? "스킬 보관함" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
-    selected === null && h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
-      libraryLink(`내 스킬 ${libraryStatus === "ready" ? skills.length : "—"}`, listView, !showPacks),
-      libraryLink(`비공개 팩 ${packTotal ?? "—"}`, packsView, showPacks)),
-    !showPacks && h("details", { id: "skill-publish-tools", hidden: selected !== null },
-      h("summary", null, "+ 스킬 추가"),
+    headingActions ? createPortal(addSkill, headingActions) : addSkill,
+    !showPacks && h("div", { id: "skill-publish-tools", hidden: !publishOpen || selected !== null },
       h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })),
+    showPacks && h("div", { className: "skills-library-toolbar" }, tabs),
     showPacks && h(PrivatePacks, { signal, onUnauthorized: expire, onTotal: setPackTotal }),
     !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
         onReload: reload, onOpen: open, onUnauthorized: expire, view, onViewChange: next => navigate(next, true),
-        activity })),
+        activity, tabs, optionsTarget: document.getElementById("skill-view-options") })),
     selected !== null && h(SkillPanel, { key: selected, skillId: selected, summary, signal,
         focusHeading: 0,
         onChanged: reload, onDeleted: deleted, onBack: back, onUnauthorized: expire, onDirtyChange, onResolved,

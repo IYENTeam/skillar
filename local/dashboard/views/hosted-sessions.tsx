@@ -77,7 +77,7 @@ installStyles("hosted-sessions", `
 .hs-detail-summary{display:flex;gap:8px;margin:12px 0 24px}
 .hs-detail-summary span{border:1px solid var(--lf-border);padding:6px 10px;border-radius:6px}
 .hs-detail-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
-.hs-detail-grid>section{border:1px solid var(--lf-border);border-radius:10px;padding:16px;min-width:0}
+.hs-detail-grid>section{min-width:0}
 .hs-detail-grid h2{margin:0;font-size:18px}
 .hs-detail-grid dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px}.hs-detail-grid dd{margin:0}
 .hs-timeline-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
