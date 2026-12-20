@@ -97,3 +97,7 @@ details > summary .icon { vertical-align:-3px; margin-right:4px; }
   .connections-command { flex-direction: column; align-items: stretch; }
   .connections-command button { align-self: flex-end; }
 }
+
+.connection-revoke { color: var(--dash-accent); background: transparent; border: 1px solid var(--dash-line); border-radius: 5px; min-height: 32px; padding-inline: 10px; }
+.connection-revoke-confirm { border: 1px solid var(--dash-line); border-radius: 8px; padding: 12px; margin-block: 12px; }
+.connection-card .connection-revoke { margin-top: 8px; min-height: 44px; }

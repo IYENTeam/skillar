@@ -182,3 +182,15 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-sessions-main .hs-list .session-toolbar__count { margin-inline-start: auto; }
 .dashboard-skills-main .skills-table-main .search--compact { min-width: 0; flex: 1 1 16rem; }
 .dashboard-skills-main .skill-table-name strong { font-family: ui-monospace, monospace; }
+
+.dashboard-top-tabs .hs-timeline { margin-block: 10px 0; }
+.dashboard-top-tabs .hs-timeline button { min-height: 48px; gap: 14px; padding-inline: 10px; }
+.dashboard-top-tabs .hs-timeline button[aria-pressed=true] { background: color-mix(in srgb, var(--dash-accent) 9%, transparent); }
+.dashboard-top-tabs .hs-timeline time { font-family: ui-monospace, monospace; }
+.dashboard-top-tabs .hs-event-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: var(--dash-paper); color: var(--ink); }
+.dashboard-top-tabs .hs-event-badge[data-event-kind=read] { color: var(--dash-accent); background: color-mix(in srgb, var(--dash-accent) 10%, transparent); }
+.dashboard-top-tabs .hs-event-badge svg, .dashboard-skills-main .skill-row-icon svg { width: 15px; height: 15px; }
+.dashboard-top-tabs .hs-event-panel > .hs-event-badge { margin-top: 14px; }
+.dashboard-skills-main #skill-publish-tools { margin-block: 4px 14px; }
+.dashboard-skills-main #skill-publish-tools > summary { width: fit-content; color: var(--dash-accent); cursor: pointer; }
+.dashboard-skills-main .skill-row-icon { display: inline-flex; margin-inline-end: 8px; color: var(--dash-accent); }

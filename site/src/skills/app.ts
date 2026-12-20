@@ -180,6 +180,9 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
     selected === null && h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
       libraryLink("내 스킬", listView, !showPacks), libraryLink("비공개 팩", packsView, showPacks)),
+    !showPacks && h("details", { id: "skill-publish-tools", hidden: selected !== null },
+      h("summary", null, "+ 새 스킬 게시"),
+      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })),
     showPacks && h(PrivatePacks, { signal, onUnauthorized: expire }),
     !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
@@ -191,8 +194,5 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
         view, onViewChange: next => navigate(next, true), returnFocus: returnFocus.current,
         onFullPage: () => navigate({ ...view, full: true }), fullPageHref: skillsViewUrl({ ...view, full: true }),
         ...(index > 0 ? { onPrevious: () => adjacent(-1) } : {}),
-        ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }),
-    !showPacks && h("details", { id: "skill-publish-tools", hidden: selected !== null },
-      h("summary", null, "새 스킬 게시"),
-      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })));
+        ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }));
 }

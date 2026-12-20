@@ -139,6 +139,11 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const current = rows.find(row => row.id === selected);
   const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
   const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
+  const revokeAction = (row: Row) => row.mcp && h("button", {
+    className: "connection-revoke", type: "button", "data-id": row.id, "data-action": "revoke",
+    "aria-label": `${row.name} 연결 해제`, disabled: model.revoking !== null,
+  }, "해제");
+  const revokeTarget = rows.find(row => row.mcp && row.id === model.confirming);
   const columns: readonly TableColumn<Row>[] = [
     { id: "name", label: "이름", value: row => row.name, render: row =>
       h("button", { type: "button", className: "connection-row", "data-id": row.id, "data-name": "",
@@ -173,6 +178,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
             row.lastUsedAt ? relative(row.lastUsedAt) : "미측정")
         : "-" },
     { id: "created", label: "생성일", value: row => row.created, render: row => date(row.created) },
+    { id: "actions", label: "관리", sortable: false, value: () => "", render: revokeAction },
   ];
   const common = {
     signal: signal.current.signal, onChanged: () => setRevision(value => value + 1),
@@ -201,6 +207,11 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     failure && h("p", { role: "status", className: "note" }, failure,
       h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
     busy && h(Skeleton, { label: "연결 목록을 불러오는 중", rows: 2 }),
+    revokeTarget && h("section", { className: "connection-revoke-confirm", "data-id": revokeTarget.id, "aria-label": "연결 해제 확인" },
+      h("p", null, `‘${revokeTarget.name}’ 연결을 해제할까요? 접근이 즉시 중단되며 이미 기록된 활동은 남습니다.`),
+      h("div", { className: "cluster" },
+        h("button", { className: "button secondary", type: "button", "data-action": "keep", autoFocus: true }, "연결 유지"),
+        h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"))),
     !busy && h("div", { className: "connections-grid" },
       h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
         caption: countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가",
@@ -211,7 +222,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
           h("h3", null, columns[0]?.render?.(row)),
           h("dl", null, columns.filter(column => ["scope", "activity", "expires"].includes(column.id) ||
             (row.device && column.id === "lastUsed")).map(column => h("div", { key: column.id },
-            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))))))),
+            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), revokeAction(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
       "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
     h("details", { className: "connections-pairing" },
@@ -242,12 +253,6 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
           h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
           h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
           h("a", { href: "/#connect" }, "재연결 안내 보기"))
-        : h(ConnectionAssignments, { key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus })),
-      current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },
-        model.confirming === current.id ? [
-          h("button", { className: "button secondary", type: "button", "data-action": "keep" }, "연결 유지"),
-          h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"),
-          h("p", { className: "note" }, "이 연결을 사용하는 에이전트의 접근이 즉시 중단됩니다. 되돌릴 수 없으며 이미 기록된 활동은 대시보드에 남습니다."),
-        ] : h("button", { className: "button danger", type: "button", "data-action": "revoke", disabled: model.revoking !== null }, "연결 해제…")))
+        : h(ConnectionAssignments, { key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus })))
       : h("p", null, "이 연결이 받은 목록에 없습니다. 필터를 닫거나 목록을 다시 확인하세요.")));
 }
