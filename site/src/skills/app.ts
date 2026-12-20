@@ -10,6 +10,7 @@ import { sortByUpdated } from "./model.ts";
 import { PublishPanel } from "./publish.ts";
 import { SkillPanel } from "./skill.ts";
 import { SkillsHeading } from "./heading.ts";
+import { PrivatePacks } from "../dashboard/packs.tsx";
 import { readSkillsView, skillsViewUrl } from "./view-state.ts";
 import type { SkillsView } from "./view-state.ts";
 
@@ -164,11 +165,21 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     const skill = visible[index + offset];
     if (skill) open(skill.skillId);
   };
+  const showPacks = selected === null && view.tab === "packs";
+  const listView = { ...view, tab: "document" };
+  const packsView = { ...view, tab: "packs" };
+  const libraryLink = (name: string, next: SkillsView, current: boolean) => h("a", {
+    href: skillsViewUrl(next), className: `button ${current ? "primary" : "secondary"}`,
+    "aria-current": current ? "page" : undefined,
+  }, name);
   return h("div", null,
     h(AccountLine, { user: phase.user }),
     h(SkillsHeading, { name: !view.full ? "스킬" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
-    h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
+    selected === null && h("nav", { className: "cluster", "aria-label": "스킬 보관함" },
+      libraryLink("내 스킬", listView, !showPacks), libraryLink("비공개 팩", packsView, showPacks)),
+    showPacks && h(PrivatePacks, { signal, onUnauthorized: expire }),
+    !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
         onReload: reload, onOpen: open, onUnauthorized: expire, view, onViewChange: next => navigate(next, true),
         activity })),
@@ -179,7 +190,6 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
         onFullPage: () => navigate({ ...view, full: true }), fullPageHref: skillsViewUrl({ ...view, full: true }),
         ...(index > 0 ? { onPrevious: () => adjacent(-1) } : {}),
         ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }),
-    h("div", { hidden: selected !== null },
-      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire }),
-      h("a", { className: "button secondary", href: "/dashboard/#private-packs-title" }, "비공개 팩")));
+    !showPacks && h("div", { hidden: selected !== null },
+      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })));
 }
