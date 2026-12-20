@@ -83,7 +83,7 @@
   .activity-overview__metrics > div:last-child { border: 0; }
   .activity-overview__metrics dd { margin: 0; font-size: 25px; }
   .activity-overview__lower { display: grid; grid-template-columns: 1fr; gap: 30px; margin-top: 32px; }
-  .activity-overview__chart { margin-top: 16px; padding: 12px 12px 28px; background: var(--dash-panel); border: 1px solid var(--dash-line); border-radius: 10px; }
+  .activity-overview__chart { margin-top: 16px; padding: 12px 12px 14px; background: var(--dash-panel); border: 1px solid var(--dash-line); border-radius: 10px; }
   .activity-overview__legend { margin: 0 0 4px; }
   .activity-overview__plot { height: 136px; font-size: 10px; }
   .activity-overview__plot svg { overflow: visible; }
