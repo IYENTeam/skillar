@@ -44,7 +44,7 @@
     <a class="skip" href="#content">본문으로 건너뛰기</a>
     <header id="homeBar" class="home-bar">
       <nav class="landing-nav" aria-label="주 메뉴">
-        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar.</a>
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
         <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
@@ -62,7 +62,12 @@
             </svg>
             <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
             <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
-            <a class="factory-button" id="heroConnect" href="#connect">에이전트에 연결 <span aria-hidden="true">→</span></a>
+              <a class="factory-button" id="heroConnect" href="#connect">
+              에이전트에 연결
+              <svg class="hero-cta-arrow" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true">
+                <path d="M2 10h17m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </a>
           </div>
           <a class="home-jump" href="#processTitle">사용 흐름 <span aria-hidden="true">↓</span></a>
         </div>
@@ -72,21 +77,21 @@
           <ol class="factory-steps">
             <li>
               <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
-                <path d="m58 53-13 14a13 13 0 0 1-19-18l13-14a13 13 0 0 1 17-2"/>
-                <path class="step-link-accent" d="m51 35 13-14a13 13 0 0 1 19 18L70 53a13 13 0 0 1-17 2"/>
-                <path d="m46 53 18-19m21-19 5-6m0 13 7-4M22 72l-6 6m12-3-3 7"/>
+                <rect class="step-link-neutral" x="12" y="43" width="49" height="25" rx="12.5" transform="rotate(-33 36.5 55.5)"/>
+                <rect class="step-link-accent" x="38" y="24" width="49" height="25" rx="12.5" transform="rotate(-33 62.5 36.5)"/>
+                <path d="m94 12 9-3m-7 10 10-1M12 74l-8 4m11 1-7 6"/>
               </svg>
               <h3>도구 연결</h3>
               <p>내 에이전트에 Skillar를 연결해요.</p>
             </li>
             <li>
               <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
-                <path d="M68 37h17a12 12 0 0 1 12 12v20H77l-7 8v-8H57a10 10 0 0 1-10-10v-8"/>
-                <path class="step-face" d="M27 17h34a13 13 0 0 1 13 13v25H40L29 65V55h-2a13 13 0 0 1-13-13V30a13 13 0 0 1 13-13Z"/>
+                <path d="M72 36c16 0 27 9 27 21 0 5-2 9-5 12l2 9-11-5c-4 1-8 2-12 2-15 0-27-8-27-19"/>
+                <path class="step-face" d="M44 13c20 0 36 12 36 27S64 65 44 65c-6 0-11-1-16-3l-11 6 3-12c-7-5-11-11-11-17 0-15 16-26 35-26Z"/>
                 <g class="step-chat-dots">
-                  <circle cx="33.5" cy="37" r="2.5"/>
-                  <circle cx="44.5" cy="37" r="2.5"/>
-                  <circle cx="55.5" cy="37" r="2.5"/>
+                  <circle cx="32" cy="39" r="2.5"/>
+                  <circle cx="44" cy="39" r="2.5"/>
+                  <circle cx="56" cy="39" r="2.5"/>
                 </g>
               </svg>
               <h3>작업 요청</h3>
@@ -103,7 +108,7 @@
         <section class="factory-example factory-wrap" aria-labelledby="exampleTitle">
           <div class="example-copy">
             <p class="example-label">사용 예시</p>
-            <h2 id="exampleTitle">“PR 변경 내용을<br class="example-break" /> 정리해 줘.”</h2>
+            <h2 id="exampleTitle"><span class="example-quote-open" aria-hidden="true">“</span>PR 변경 내용을<br class="example-break" /> 정리해 줘.<span class="example-quote-close" aria-hidden="true">”</span></h2>
             <p>에이전트가 PR 요약 스킬을 찾아<br class="example-break" /> 변경 사항을 정리해요.</p>
             <details class="factory-demo" id="landingDemo">
               <summary><span aria-hidden="true">▷</span><span class="demo-open-label">시연 보기</span><span class="demo-close-label">시연 닫기</span></summary>
@@ -115,11 +120,9 @@
           </div>
           <svg class="example-art" aria-hidden="true" width="350" height="230" viewBox="0 0 350 230">
             <g stroke="#79594d" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
-              <path d="m38 175 206-114 61 34v20L101 218 38 182Z" fill="#cd654b"/>
+              <path class="example-shadow" d="m34 163 201-112 101 54-201 112Z" stroke="none"/>
               <g class="example-sheet">
                 <path d="m11 119 204-110 124 69-204 114Z" fill="#fffaf6"/>
-                <path d="m11 119 124 73L339 78v7L135 199 11 126Z" fill="#fcf1eb"/>
-                <path d="M135 192v7" fill="none"/>
                 <g transform="matrix(1 -.55 1 .55 104 102)" fill="none" stroke="#c6745e" stroke-width="2.4">
                   <path d="M5 8v12m14-12a8 8 0 0 1-8 8H5"/>
                   <circle cx="5" cy="5" r="3"/>
@@ -377,7 +380,7 @@
     </main>
     <footer class="home-footer">
       <div class="factory-wrap">
-        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar.</a>
+        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
         <a class="home-jump" id="backToTop" href="#homeBar">맨 위로 <span aria-hidden="true">↑</span></a>
         <nav class="guide-footer-links" id="guideFooterLinks" aria-label="관련 링크" hidden>
           <a href="/login/">로그인</a> · <a href="/skills/">스킬</a> ·
