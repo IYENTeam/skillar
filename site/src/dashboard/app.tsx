@@ -219,38 +219,15 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           )}
         </div>
       </div>
-      <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
+      {emptyView !== "sessions" && <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
         <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
         <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
-        {allSources && <details className="dash-source-diagnostics">
-          <summary>출처 진단 및 보고서</summary>
-          <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}
-            message={loadMessage(profiles, "출처를 읽는 중\u2026")} onSelect={profile => onSelect(profile, devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null)} onReload={reload} />
-          {selected !== null && current !== null && (
-            <SnapshotSection profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
-              commands={<CommandsDisclosure key={profileKey(selected)} profile={current} sourcesBusy={profiles.status === "loading"} sourcesLoad={sourcesLoad}
-                signal={signal} onRefreshSources={reloadProfiles} onUnauthorized={onUnauthorized} />}>{null}</SnapshotSection>
-          )}
-        </details>}
         <DevicesSection devices={devices.data ?? []} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
           settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
           signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
         <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
-      </section>
+      </section>}
       </>}
-      {emptyView === "sessions" && <nav className="dashboard-quick-nav glass-surface" aria-label="대시보드 빠른 이동">
-        <button className="button secondary" type="button" onClick={() => {
-          const main = document.querySelector<HTMLElement>("#main");
-          main?.focus();
-          main?.scrollTo({ top: 0 });
-        }}>세션</button>
-        <a className="button secondary" href="/dashboard/#search-provider">검색 설정</a>
-        <button className="button secondary" type="button" onClick={() => {
-          const heading = document.querySelector<HTMLElement>("#dash-management-title");
-          heading?.focus({ preventScroll: true });
-          heading?.scrollIntoView({ block: "start" });
-        }}>기기 관리</button>
-      </nav>}
     </>
   );
 }

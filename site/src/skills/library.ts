@@ -1,6 +1,6 @@
 import {createElement as h} from "react";
 import type {ReactNode as ComponentChildren} from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
 import { BarChart, DataTable, FacetPanel } from "../ui/index.ts";
 import type { TableColumn } from "../ui/table.ts";
@@ -71,15 +71,6 @@ export function updatedHistogram(skills: readonly PrivateSkillSummary[], catalog
 export function LibraryPanel(props: LibraryProps) {
   const { skills, status, message, notice, selectedId, onReload, onOpen } = props;
   const [localView, setView] = useState(() => readSkillsView("https://skillar.sh/skills/"));
-  const [facetsOpen, setFacetsOpen] = useState(true);
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(max-width: 1023px)");
-    const sync = () => setFacetsOpen(!media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
   const view = props.view ?? localView;
   const update = (next: SkillsView) => { setView(next); props.onViewChange?.(next); };
   const activity = props.activity;
@@ -148,11 +139,14 @@ export function LibraryPanel(props: LibraryProps) {
   return h("section", { className: "library", "aria-labelledby": "library-title" },
     h("div", { className: "library-heading" }, h("h2", { id: "library-title", tabIndex: -1 }, "스킬 보관함"),
       h("div", { className: "cluster" },
-        h("div", { className: "cluster", role: "group", "aria-label": "읽힘 조회 기간" }, ([7, 30, 90] as const).map(days =>
-          h(Button, { key: days, text: `최근 ${days}일`, variant: view.period === days ? "primary" : "outline",
-            "aria-pressed": view.period === days, onClick: () => update({ ...view, period: days }) } as never))),
-        h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
+        h("select", { "aria-label": "읽힘 조회 기간", value: view.period,
+          onChange: (event: Event) => {
+            const period = Number((event.currentTarget as HTMLSelectElement).value);
+            if (period === 7 || period === 30 || period === 90) update({ ...view, period });
+          } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`))),
         h(Button, { text: "새 스킬", onClick: () => {
+          const tools = document.querySelector<HTMLDetailsElement>("#skill-publish-tools");
+          if (tools) tools.open = true;
           const title = document.getElementById("publish-title");
           if (title) { title.tabIndex = -1; title.scrollIntoView({ block: "start" }); title.focus({ preventScroll: true }); }
         } }))),
@@ -162,15 +156,7 @@ export function LibraryPanel(props: LibraryProps) {
     status === "ready" && skills.length === 0 && h("p", { className: "library-empty" },
       "아직 게시한 비공개 스킬이 없습니다. 아래의 ‘새 스킬 게시’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
-      h("details", { className: "skills-facets", open: facetsOpen }, h("summary", null, "필터"),
-        h(FacetPanel, { title: "스킬 필터", groups,
-          selected: { read: view.readStates, agent: view.agents, day: view.days },
-          onChange: (group, values) => update({ ...view,
-            ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) })),
       h("div", { className: "skills-table-main" },
-        skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
-          h("summary", null, "최근 변경일 분포 · KST"),
-          h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visibleSkills(skills, view, activityMap), skills), height: 112 })),
         h("div", { hidden: status === "failed" && skills.length === 0 },
         h(DataTable<PrivateSkillSummary>, { caption: status === "ready" ? `스킬 ${visibleSkills(skills, view, activityMap).length}개 · 받은 보관함 범위`
           : status === "failed" ? "마지막으로 받은 보관함 범위" : "스킬 보관함 확인 중",
@@ -190,5 +176,15 @@ export function LibraryPanel(props: LibraryProps) {
             compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }) })),
         skills.length > 0 && visibleSkills(skills, view, activityMap).length === 0 && h("button", { className: "button secondary",
           type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제"))),
+    h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
+      h("summary", null, "보관함 도구"),
+      h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
+      h(FacetPanel, { title: "스킬 필터", groups,
+        selected: { read: view.readStates, agent: view.agents, day: view.days },
+        onChange: (group, values) => update({ ...view,
+          ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) }),
+      skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
+        h("summary", null, "최근 변경일 분포 · KST"),
+        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visibleSkills(skills, view, activityMap), skills), height: 112 }))),
     props.detail);
 }

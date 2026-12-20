@@ -192,6 +192,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
         onFullPage: () => navigate({ ...view, full: true }), fullPageHref: skillsViewUrl({ ...view, full: true }),
         ...(index > 0 ? { onPrevious: () => adjacent(-1) } : {}),
         ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }),
-    !showPacks && h("div", { hidden: selected !== null },
+    !showPacks && h("details", { id: "skill-publish-tools", hidden: selected !== null },
+      h("summary", null, "새 스킬 게시"),
       h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })));
 }
