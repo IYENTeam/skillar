@@ -127,19 +127,23 @@ export function LibraryPanel(props: LibraryProps) {
   // (이전 오너 피드백 ts 1795084225.603299 "이름만"은 승인된 제안 ts 1795260652.308149가 대체한다.)
   // 읽힘·노출·에이전트는 평문 일별 집계의 조회 창(period) 값이고, 집계 전이거나 읽을 수 없으면 0이 아니라 "—"다.
   const usage = (skill: PrivateSkillSummary) => activityMap?.get(skill.skillId);
+  const field = (label: string, value: ComponentChildren) => h("span", { className: "skill-table-cell" },
+    h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
     { id: "name", label: "이름", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
       h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
     { id: "version", label: "현재 버전", value: skill => skill.head.digest,
-      render: skill => h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`) },
+      render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
     { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
-      render: skill => activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
-        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`) },
+      render: skill => field(`최근 ${view.period}일 읽기`, activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
+        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`)) },
+    { id: "lastRead", label: "최근 읽기", value: () => "",
+      render: () => field("최근 읽기", h("span", { className: "pe-muted", title: "최근 성공 읽기 시각을 집계할 수 없어요." }, "—")) },
     { id: "agents", label: "읽은 에이전트", value: skill => [...(usage(skill)?.agents.keys() ?? [])].join(","),
-      render: skill => activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
+      render: skill => field("읽은 에이전트", activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
         (usage(skill)?.agents.size ?? 0) === 0 ? h("span", { className: "pe-muted" }, "—") :
-          h("span", { className: "skill-table-agents" }, [...usage(skill)!.agents.keys()].map(agent => h("span", { key: agent, className: "badge" }, agent))) },
-    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => when(skill.updatedAt) },
+          h("span", { className: "skill-table-agents" }, [...usage(skill)!.agents.keys()].map(agent => h("span", { key: agent, className: "badge" }, agent)))) },
+    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", when(skill.updatedAt)) },
   ];
   return h("section", { className: "library", "aria-labelledby": "library-title" },
     h("div", { className: "library-heading" }, h("h2", { id: "library-title", tabIndex: -1 }, "스킬 보관함"),
