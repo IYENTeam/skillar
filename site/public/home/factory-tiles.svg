@@ -1,16 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="210" height="154" viewBox="0 0 210 154">
-  <defs>
-    <linearGradient id="paper" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fffaf7"/><stop offset="1" stop-color="#efdfd7"/></linearGradient>
-    <linearGradient id="clay" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#e9a08a"/><stop offset="1" stop-color="#cb715a"/></linearGradient>
-  </defs>
-  <ellipse cx="105" cy="138" rx="79" ry="12" fill="#93624d" opacity=".09"/>
-  <g stroke="#63514c" stroke-width="2.5" stroke-linejoin="round">
-    <path d="m18 96 86-28 88 27v7l-87 42-87-41Z" fill="#cdb8b0"/>
-    <path d="m18 96 86-42 88 41-87 42Z" fill="url(#paper)"/>
-    <path d="m18 68 86-28 88 27v7l-87 42-87-41Z" fill="#ac5949"/>
-    <path d="m18 68 86-42 88 41-87 42Z" fill="url(#clay)"/>
-    <path d="m18 41 86-28 88 27v7l-87 42-87-41Z" fill="#cdb8b0"/>
-    <path d="m18 41 86-38 88 37-87 42Z" fill="url(#paper)"/>
+  <g fill="#fcf8f5" stroke="#70574d" stroke-width="1.25" stroke-linejoin="round">
+    <path d="m36 121 74-34 65 16-74 35Z"/>
+    <path d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
+    <path d="m36 51 74-34 65 16-74 35Z"/>
   </g>
-  <path d="m21 42 83 39 85-40" fill="none" stroke="#fff9f4" stroke-opacity=".75"/>
+  <path d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
 </svg>
