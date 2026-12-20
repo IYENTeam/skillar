@@ -63,6 +63,10 @@
 .activity-overview__panel li > :last-child { margin-inline-start: auto; }
 .activity-overview__panel :is(time, small) { color: var(--dash-muted); }
 .activity-overview__recent .activity-overview__heading a { color: var(--dash-accent); }
+@media (min-width: 768px) {
+  #activity-overview-title { font-size: 39px; }
+  .hosted-screen .account-main .activity-overview h2 { font-size: 25px; }
+}
 @media (max-width: 650px) {
   .activity-overview__hero { gap: 10px; }
   .activity-overview__hero img { width: 78px; height: 68px; }
