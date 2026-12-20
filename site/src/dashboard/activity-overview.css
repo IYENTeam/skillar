@@ -66,6 +66,9 @@
 @media (min-width: 768px) {
   #activity-overview-title { font-size: 39px; }
   .hosted-screen .account-main .activity-overview h2 { font-size: 25px; }
+  .activity-overview__plot { font-size: 17px; }
+  .activity-overview__panel li { font-size: 20px; }
+  .activity-overview__panel li :is(code, time, small) { font-size: 17px; }
 }
 @media (max-width: 650px) {
   .activity-overview__hero { gap: 10px; }
