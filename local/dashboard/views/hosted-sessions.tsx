@@ -343,8 +343,8 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
     <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
     <div className="dashboard-body-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
-    <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p></div></div>
-    {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}
+    <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p></div>
+    {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}</div>
     <div className="hs-detail-grid">
       <section aria-labelledby="hs-timeline-title">
         <div className="hs-timeline-bar"><h2 id="hs-timeline-title">활동 타임라인</h2>

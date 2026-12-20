@@ -89,3 +89,11 @@
   .activity-overview__session-meta time::before { content: ' · '; }
   .activity-overview__recent-arrow { display: block; position: absolute; inset: 0 4px auto auto; font-size: 21px; color: var(--dash-accent); }
 }
+
+@media (min-width: 768px) {
+  .dashboard-top-tabs .activity-overview h1 { font-size: clamp(38px, 4.2vw, 66px); }
+  .dashboard-top-tabs .activity-overview h2 { font-size: 34px; }
+  .activity-overview__metrics { padding-bottom: 27px; border-bottom: 1px solid var(--dash-line); }
+  .activity-overview__metrics dd { font-size: clamp(43px, 4.7vw, 74px); }
+  .activity-overview__panel:not(:first-child) { padding-top: 22px; border-top: 1px solid var(--dash-line); }
+}
