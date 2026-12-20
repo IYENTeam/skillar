@@ -1,3 +1,4 @@
+import { updateProfileInitials } from "./profile-initials";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardProfile, DashboardProfiles, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
 import { configureApi } from "../../../local/dashboard/api";
@@ -272,6 +273,7 @@ export function Dashboard({ signal, emptyView = "skills", overviewOnly }: { read
     close();
     setPhase({ kind: "expired" });
   }, [close]);
+  useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   // The breadcrumb source switcher only makes sense signed in: signed out
   // there is no source to switch to.
   useEffect(() => {

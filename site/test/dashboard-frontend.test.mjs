@@ -214,7 +214,9 @@ test("device row has one upload toggle wired to writeConsent, and the standalone
 test("connections page no longer carries a separate upload-consent step", async () => {
   const html = await readFile(new URL("../connections/index.html", import.meta.url), "utf8");
   assert.equal(html.includes("업로드 동의"), false);
-  assert.equal((html.match(/connections-steps/g) ?? []).length > 0, true);
+  assert.match(html, /id="execution-location"/);
+  assert.match(html, /id="mcp-command"/);
+  assert.match(html, /id="connection-list"/);
 });
 
 test("pending approval sends only the code unless the user explicitly chose upload consent", async t => {

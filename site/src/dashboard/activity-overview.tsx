@@ -17,7 +17,7 @@ const metrics = [
 type Overview = Awaited<ReturnType<CloudApi["overview"]>>;
 type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
 type TrendDay = { date: number; searches: number; reads: number };
-type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null };
+type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
@@ -26,6 +26,14 @@ const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
 const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
+const relativeTime = new Intl.RelativeTimeFormat("ko-KR", { numeric: "auto" });
+function formatRelative(ms: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (minutes < 60) return relativeTime.format(-minutes, "minute");
+  if (minutes < 1440) return relativeTime.format(-Math.floor(minutes / 60), "hour");
+  return relativeTime.format(-Math.floor(minutes / 1440), "day");
+}
+
 type Period = "7" | "30" | "90";
 
 async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, expire: () => void): Promise<SkillRanking> {
@@ -108,6 +116,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     return () => controller.abort();
   }, [signal, onUnauthorized, period, attempt]);
   const periodQuery = period === "7" ? "" : `period=${period}&`;
+  const now = Date.now();
   return <section className="activity-overview" aria-labelledby="activity-overview-title">
     <div className="activity-overview__heading">
       <div className="activity-overview__hero"><img src="/dashboard-art/overview.png" alt="" /><h1 id="activity-overview-title">활동 개요</h1></div>
@@ -139,7 +148,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {result.totals.searches + result.totals.reads === 0 ? <p className="note">선택 기간에 검색·읽기 기록이 없습니다.</p>
           : <ActivityTrend trend={result.trend} />}
       </section>
-      <section className="activity-overview__panel" aria-labelledby="activity-popular-title">
+      <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
         <div className="activity-overview__heading"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
@@ -157,14 +166,18 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         </div>
         {result.recent === null ? <p className="note">최근 세션을 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.recent.length === 0 ? <p className="note">선택 기간에 세션이 없습니다.</p>
-          : <ul>{result.recent.map(session => <li key={JSON.stringify([session.source, session.sessionId])}>
+          : <ul>{result.recent.map(session => {
+            const skillId = session.skills[0]?.skillId;
+            const skill = result.top.kind === "ready" ? result.top.rows.find(row => row.key === skillId)?.name : undefined;
+            return <li key={JSON.stringify([session.source, session.sessionId])}>
             <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
-              {session.runtime === "claude-code" ? "Claude Code" : session.runtime === "codex" ? "Codex" : session.runtime ?? "실행 환경 미제공"}<code>{shortId(session.sessionId)}</code>
+              <strong>{session.runtime === "claude-code" ? "Claude Code" : session.runtime === "codex" ? "Codex" : session.runtime ?? "실행 환경 미제공"}</strong>
+              <span className="activity-overview__session-meta"><code>{skill ?? shortId(session.sessionId)}</code><time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
             </a>
             <span className="activity-overview__recent-icon" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 5h16v14H4zM7 9l3 3-3 3m5 0h4"/></svg>
-            </span><time dateTime={new Date(session.lastEventMs).toISOString()}>{formatWhen(session.lastEventMs)}</time>
-          </li>)}</ul>}
+            </span>
+          </li>; })}</ul>}
       </section>
     </div>}
   </section>;
@@ -179,7 +192,17 @@ function ActivityTrend({ trend }: { trend: TrendDay[] }) {
   const bottom = 100;
   const x = (index: number) => left + (right - left) * (index + .5) / trend.length;
   const y = (value: number) => bottom - 95 * value / unit;
-  const points = (key: "searches" | "reads") => trend.map((day, index) => `${x(index)},${y(day[key])}`).join(" ");
+  const series = (["searches", "reads"] as const).map(key => {
+    const points = trend.map((day, index) => ({ x: x(index), y: y(day[key]) }));
+    // Horizontal control handles keep the curve between adjacent measured values.
+    const path = points.map((p, i) => {
+      const prev = points[i - 1];
+      if (!prev) return `M ${p.x} ${p.y}`;
+      const middle = (prev.x + p.x) / 2;
+      return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
+    }).join(" ");
+    return { key, points, path };
+  });
   const labels = trend.map((day, index) => ({ ...day, index }))
     .filter(({ index }) => index % Math.ceil(trend.length / 7) === 0 || index === trend.length - 1);
   return <div className="activity-overview__chart">
@@ -187,9 +210,11 @@ function ActivityTrend({ trend }: { trend: TrendDay[] }) {
     <div className="activity-overview__plot" aria-hidden="true">
       <svg viewBox="0 0 100 105" preserveAspectRatio="none">
         {[0, 1, 2, 3, 4].map(level => <line key={level} x1={left} x2={right} y1={y(level * step)} y2={y(level * step)} />)}
-        <polyline className="trend-searches" points={points("searches")} vectorEffect="non-scaling-stroke" />
-        <polyline className="trend-reads" points={points("reads")} vectorEffect="non-scaling-stroke" />
+        {series.map(({ key, path }) => <path key={key} className={`trend-area trend-${key}`} d={`${path} L ${x(trend.length - 1)} ${bottom} H ${x(0)} Z`} />)}
+        {series.map(({ key, path }) => <path key={key} className={`trend-line trend-${key}`} d={path} vectorEffect="non-scaling-stroke" />)}
       </svg>
+      {trend.length <= 7 && series.flatMap(({ key, points }) => points.map((point, index) =>
+        <span key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y / 1.05}%` }} />))}
       {[0, 1, 2, 3, 4].map(level => <span key={level} className="trend-value" style={{ top: `${y(level * step) / 1.05}%` }}>{level * step}</span>)}
       {labels.map(({ index, date }) => <span key={date} className="trend-date" style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "")}</span>)}
     </div>
