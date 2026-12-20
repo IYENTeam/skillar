@@ -78,7 +78,10 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const signal = useRef(new AbortController());
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (selected !== null) setOpener(document.querySelector<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`));
+    if (selected !== null) {
+      const buttons = document.querySelectorAll<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`);
+      setOpener(Array.from(buttons).find(button => button.getClientRects().length > 0) ?? null);
+    }
   }, [selected, model.connections, devices]);
   useEffect(() => {
     const restore = () => setView(readView());
@@ -182,31 +185,33 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         h("a", { href: "/#connect" }, "연결 안내 보기")) :
         assignable.map(row => h("button", { key: row.id, type: "button", className: "button secondary",
           "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
-    h("div", { className: "connections-toolbar" },
+    h("details", { className: "connections-filters", open: view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성" || undefined },
+      h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "검색 및 필터"),
       h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
         h("span", { className: "connections-search__box" }, iconEl("search"),
           h("input", { type: "search", placeholder: "연결 검색", value: view.q,
-            onInput: event => change({ ...view, q: event.currentTarget.value }) })))),
-
-    failure && h("p", { role: "status", className: "note" }, failure,
-      h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
-    busy && h(Skeleton, { label: "연결 목록을 불러오는 중", rows: 2 }),
-    !busy && h("div", { className: "connections-grid" },
-      h("details", { className: "connections-filters" },
-        h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "필터"),
+            onInput: event => change({ ...view, q: event.currentTarget.value }) }))),
         h(FacetPanel, { title: "연결 필터", scope: countKnown ? `받은 전체 목록 ${rows.length}개 기준` : "일부 목록을 확인하지 못했습니다.",
           groups: [
             { id: "kind", label: "종류", values: kinds.map(label => ({ id: label, label, count: rows.filter(row => row.kind === label).length })) },
             { id: "status", label: "상태", values: states.map(label => ({ id: label, label, count: rows.filter(row => row.status === label).length })) },
           ], selected: { kind: view.kind, status: view.status },
           onChange: (group, values) => change({ ...view, [group]: [...values] }) })),
+
+    failure && h("p", { role: "status", className: "note" }, failure,
+      h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
+    busy && h(Skeleton, { label: "연결 목록을 불러오는 중", rows: 2 }),
+    !busy && h("div", { className: "connections-grid" },
       h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
         caption: countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가",
         rows: filtered, columns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
       h("div", { className: "connections-mobile-list" },
         h("p", null, countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가"),
-        filtered.map(row => h("dl", { key: row.id }, columns.map(column => h("div", { key: column.id },
-          h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row)))))))),
+        filtered.map(row => h("article", { className: "connection-card", key: row.id },
+          h("h3", null, columns[0]?.render?.(row)),
+          h("dl", null, columns.filter(column => ["scope", "activity", "expires"].includes(column.id) ||
+            (row.device && column.id === "lastUsed")).map(column => h("div", { key: column.id },
+            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
       "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
     h("details", { className: "connections-pairing" },
@@ -224,6 +229,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         { label: "종류", value: current.kind }, { label: "상태", value: h(Pill, null, current.status) },
         { label: "범위", value: current.scope }, { label: "생성일", value: date(current.created) },
         { label: "사용량", value: "미측정" },
+        ...(current.device ? [{ label: "최근 사용", value: current.lastUsedAt ? date(current.lastUsedAt) : "미측정" }] : []),
         ...(current.mcp ? [
           { label: "만료일", value: date(current.mcp.expiresAt) },
           { label: "권한", value: current.mcp.scopes.map(scope => h("code", { key: scope }, `${scope} `)) },

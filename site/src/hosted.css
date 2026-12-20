@@ -128,7 +128,8 @@
 @media (max-width: 720px) {
   .hosted-screen .connections-desktop-list { display: none; }
   .hosted-screen .connections-mobile-list { display: block; }
-  .hosted-screen .connections-mobile-list dl { margin-block: var(--lf-space-3); padding: var(--lf-space-3); border: var(--lf-border-width) solid var(--lf-border); border-radius: var(--lf-radius-md); }
+  .hosted-screen .connections-mobile-list .connection-card { margin-block: var(--lf-space-3); padding: var(--lf-space-3); border: var(--lf-border-width) solid var(--lf-border); border-radius: var(--lf-radius-md); }
+  .hosted-screen .connections-mobile-list dl { margin: 0; }
   .hosted-screen .connections-mobile-list dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--lf-space-2); align-items: center; }
   .hosted-screen .connections-mobile-list dd { margin: 0; overflow-wrap: anywhere; }
 }

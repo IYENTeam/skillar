@@ -1,3 +1,4 @@
+import { DEFAULT_SKILL_PERIOD } from "./view-state.ts";
 import {createElement as h} from "react";
 import type {JSX} from "react";
 import { createPortal } from "react-dom";
@@ -150,7 +151,7 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
       onChange: tab => { if (workspace.view) workspace.onViewChange?.({ ...workspace.view, tab }); },
       tabs: [
         { id: "document", label: "문서", content: documentTab }, { id: "versions", label: "버전", content: versions },
-        { id: "reads", label: "읽힘", content: h(SkillReadsTab, { detail, signal, onUnauthorized, active: workspace.view?.tab === "reads", days: workspace.view?.period ?? 30,
+        { id: "reads", label: "읽힘", content: h(SkillReadsTab, { detail, signal, onUnauthorized, active: workspace.view?.tab === "reads", days: workspace.view?.period ?? DEFAULT_SKILL_PERIOD,
           ...(peek || !workspace.view ? {} : { onDays: (period: 7 | 30 | 90) => workspace.onViewChange?.({ ...workspace.view!, period }) }) }) },
         { id: "compare", label: "비교", content: h(VersionDiff, { detail, signal, onUnauthorized, active: workspace.view?.tab === "compare" }) },
         { id: "files", label: "파일", content: h(VersionFiles, versionPreview) },
