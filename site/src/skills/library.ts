@@ -9,6 +9,7 @@ import { SearchBox } from "./search.ts";
 import { readSkillsView } from "./view-state.ts";
 import type { SkillsView, SkillSort } from "./view-state.ts";
 import { kstDay } from "../time.ts";
+import { iconEl } from "../icon";
 import { Button } from "../../../local/dashboard/foundation/controls/buttons";
 import {
   CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
@@ -72,7 +73,8 @@ export function LibraryPanel(props: LibraryProps) {
   const { skills, status, message, notice, selectedId, onReload, onOpen } = props;
   const [localView, setView] = useState(() => readSkillsView("https://skillar.sh/skills/"));
   const view = props.view ?? localView;
-  const update = (next: SkillsView) => { setView(next); props.onViewChange?.(next); };
+  const [pageIndex, setPageIndex] = useState(0);
+  const update = (next: SkillsView) => { setPageIndex(0); setView(next); props.onViewChange?.(next); };
   const activity = props.activity;
   const activityMap = activity?.kind === "ready" ? activity.bySkill : undefined;
   const now = Date.now();
@@ -122,7 +124,7 @@ export function LibraryPanel(props: LibraryProps) {
     h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
     { id: "name", label: "스킬", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
-      h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
+      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 15)), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
     { id: "version", label: "현재 버전", value: skill => skill.head.digest,
       render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
     { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
@@ -144,17 +146,16 @@ export function LibraryPanel(props: LibraryProps) {
             const period = Number((event.currentTarget as HTMLSelectElement).value);
             if (period === 7 || period === 30 || period === 90) update({ ...view, period });
           } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`))),
-        h(Button, { text: "새 스킬", onClick: () => {
-          const tools = document.querySelector<HTMLDetailsElement>("#skill-publish-tools");
-          if (tools) tools.open = true;
-          const title = document.getElementById("publish-title");
-          if (title) { title.tabIndex = -1; title.scrollIntoView({ block: "start" }); title.focus({ preventScroll: true }); }
-        } }))),
+        h("select", { "aria-label": "스킬 정렬", value: `${view.sort}:${view.descending}`,
+          onChange: (event: Event) => {
+            const [sort, direction] = (event.currentTarget as HTMLSelectElement).value.split(":");
+            if (sort === "updated" || sort === "name" || sort === "revision" || sort === "digest") update({ ...view, sort, descending: direction === "true" });
+          } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label))))),
     notice !== "" && h("p", { className: "note", role: "status" }, notice),
     h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
     status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
     status === "ready" && skills.length === 0 && h("p", { className: "library-empty" },
-      "아직 게시한 비공개 스킬이 없습니다. 아래의 ‘새 스킬 게시’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
+      "아직 게시한 비공개 스킬이 없습니다. 위의 ‘새 스킬 게시’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
       h("div", { className: "skills-table-main" },
         h("div", { hidden: status === "failed" && skills.length === 0 },
@@ -164,8 +165,9 @@ export function LibraryPanel(props: LibraryProps) {
           rows: visibleSkills(skills, view, activityMap), columns, rowId: skill => `skill-row-${skill.skillId}`,
           sort: { column: view.sort, direction: view.descending ? "descending" : "ascending" },
           onSort: next => {
-            if (next.column === "name") update({ ...view, sort: "name", descending: next.direction === "descending" });
+            if (next.column === "name" || next.column === "updated") update({ ...view, sort: next.column, descending: next.direction === "descending" });
           },
+          page: { index: pageIndex, size: 5, total: skills.length, onChange: page => setPageIndex(page.index) },
           hidden: view.hidden, onHiddenChange: hidden => update({ ...view, hidden }), density: view.density,
           onDensityChange: density => {
             if (density === "compact" || density === "normal" || density === "spacious") update({ ...view, density });

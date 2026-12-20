@@ -334,6 +334,12 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
   const eventName = (event: EventRow) => event.kind === "search" ? "스킬 검색" : kindLabel(event.kind);
+  const eventBadge = (event: EventRow) => {
+    const kind = event.kind === "search" ? "search" : event.kind === "load" || event.kind === "read_file" ? "read" : "other";
+    return <span className="hs-event-badge" data-event-kind={kind}>
+      {kind !== "other" && <Icon name={kind === "search" ? "search" : "file"} />}{eventName(event)}
+    </span>;
+  };
   return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
     <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
     <div className="dashboard-body-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
@@ -351,13 +357,13 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
         <ol className="hs-timeline">{visible.map(event => <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
-            <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time><span>{eventName(event)}</span>
+            <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time>{eventBadge(event)}
           </button>
         </li>)}</ol>
         {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
-        {active && <dl><dt>종류</dt><dd>{eventName(active)}</dd><dt>시각</dt><dd>{full(active.timestampMs)}</dd></dl>}
+        {active && <>{eventBadge(active)}<dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd></dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
     </div>

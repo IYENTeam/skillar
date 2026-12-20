@@ -191,7 +191,6 @@ async function mount(): Promise<void> {
       : `claude mcp add --transport http skillar ${model.resource}`;
   };
   agent.addEventListener("change", renderCommand);
-  let focusAfter: string | null = null;
   const notify = (message: string) => {
     renderView(h(Toast, { message, onDismiss: () => notify("") }), toast);
   };
@@ -228,8 +227,6 @@ async function mount(): Promise<void> {
       onUnauthorized: () => dispatch({ type: "load-failed", failure: "signed-out" }),
     }), list);
     else renderView(null, list);
-    if (focusAfter !== null) document.querySelector<HTMLElement>(focusAfter)?.focus();
-    focusAfter = null;
   };
   const dispatch = (event: Event) => { model = update(model, event); render(); };
   const fail = (error: unknown, target: HTMLElement) => {
@@ -352,8 +349,12 @@ async function mount(): Promise<void> {
     const connectionId = button?.closest<HTMLElement>("[data-id]")?.dataset["id"];
     if (!button || connectionId === undefined) return;
     const action = button.dataset["action"];
-    if (action === "confirm") return void revoke(connectionId);
-    focusAfter = `[data-id="${connectionId}"] [data-action="${action === "revoke" ? "keep" : "revoke"}"]`;
+    if (action === "confirm" && model.confirming === connectionId && model.revoking === null) return void revoke(connectionId);
+    if (action !== "revoke" && action !== "keep") return;
+    if (action === "keep") {
+      const triggers = list.querySelectorAll<HTMLButtonElement>(`button[data-id="${CSS.escape(connectionId)}"][data-action="revoke"]`);
+      Array.from(triggers).find(trigger => trigger.getClientRects().length)?.focus();
+    }
     dispatch(action === "revoke" ? { type: "revoke-asked", connectionId } : { type: "revoke-kept" });
   });
   retry.addEventListener("click", () => void load());
