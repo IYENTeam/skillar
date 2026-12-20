@@ -42,7 +42,7 @@ export function connectionRows(model: Model, devices: readonly DeviceState[], no
       name: device.label?.trim() ? device.label.trim() : `이름 없음 · ${device.deviceId.slice(0, 6)}`,
       kind: "기기",
       status: device.revokedAt === null ? "활성" : "해제됨",
-      scope: describeConsent(device.consent), created: device.createdAt,
+      scope: "—", created: device.createdAt,
       lastUsedAt: device.lastUsedAt, localOnly: device.consent.mode === "local-only", device,
     })),
     ...model.connections.map(mcp => ({
@@ -152,13 +152,18 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         ? h("span", { className: `status-badge status-badge--${row.status === "활성" ? "active" : "revoked"}` },
             iconEl(row.status === "활성" ? "circle-check" : "circle-x"), h("span", { className: "status-badge__text" }, row.status))
         : h(Pill, null, row.status) },
-    { id: "scope", label: "범위", value: row => row.scope, render: row =>
+    { id: "scope", label: "권한", value: row => row.scope, render: row =>
       // 로컬 전용은 문장 대신 아이콘 하나(툴팁에 설명). 다른 동의는 기존 문장 유지.
       row.localOnly
         ? h("span", { className: "scope-local", title: "로컬 전용. 아무것도 업로드하지 않습니다." },
             iconEl("cloud-off"), h("span", { className: "sr-only" }, "로컬 전용. 아무것도 업로드하지 않습니다."))
         : row.scope },
     // 좁은 상대 시각 열("방금/12일 전"). 아직 기록이 없으면 미측정을 명시한다.
+    { id: "activity", label: "활동 기록", value: row => row.mcp
+      ? (row.mcp.recordActivity ? "허용" : "꺼짐")
+      : row.device ? describeConsent(row.device.consent) : "—" },
+    { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
+      render: row => row.mcp ? date(row.mcp.expiresAt) : "—" },
     { id: "lastUsed", label: "최근 사용", value: row => row.lastUsedAt ?? 0, render: row =>
       row.kind === "기기"
         ? h("span", { className: "last-used", title: row.lastUsedAt ? date(row.lastUsedAt) : "아직 사용 기록이 없습니다" },

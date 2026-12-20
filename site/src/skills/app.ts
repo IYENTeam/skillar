@@ -133,7 +133,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   };
   const open = (skillId: PrivateSkillId, target?: HTMLElement) => {
     setNotice("");
-    if (navigate({ ...view, selected: skillId, full: false, digest: "", tab: "versions" }))
+    if (navigate({ ...view, selected: skillId, full: true, digest: "", tab: "reads" }))
       returnFocus.current = target ?? document.getElementById(`skill-row-${skillId}`);
   };
   const back = () => navigate({ ...view, selected: null, full: false, digest: "", tab: "document" });
@@ -180,5 +180,6 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
         ...(index > 0 ? { onPrevious: () => adjacent(-1) } : {}),
         ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }),
     h("div", { hidden: selected !== null },
-      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })));
+      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire }),
+      h("a", { className: "button secondary", href: "/dashboard/#private-packs-title" }, "비공개 팩")));
 }
