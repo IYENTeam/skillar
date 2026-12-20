@@ -402,6 +402,7 @@ code,
   --factory-button: light-dark(#383737, #ead7ce);
   --factory-button-ink: light-dark(#fff, #282625);
   --factory-art-line: light-dark(#70574d, #e0b9a9);
+  --factory-art-accent: light-dark(#c6745e, #f1957d);
 }
 .home-bar, #home, .home-footer {
   background: var(--factory-paper);
@@ -475,7 +476,8 @@ code,
 }
 .step-icon, .step-tiles { display: block; width: 112px; height: 88px; margin-inline: auto; }
 .step-icon { fill: none; stroke: var(--factory-art-line); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-.step-accent { stroke: var(--factory-label); }
+.step-link-accent { stroke: var(--factory-art-accent); stroke-width: 2.6; }
+.step-chat-dots { fill: var(--factory-art-accent); stroke: none; }
 .step-face { fill: var(--factory-paper); }
 .factory-steps h3 { margin-top: 34px; font-size: 23px; }
 .factory-steps p, .factory-example p, .factory-connect p { font-size: 17px; color: var(--factory-muted); }
