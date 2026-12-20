@@ -20,7 +20,7 @@ import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
 type EventRow = SessionIndexEvents["events"][number];
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 7;
 
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
