@@ -23,6 +23,16 @@ async function loadState() {
 
 const state = await loadState();
 
+test("opening and closing a hosted session preserves its list URL", () => {
+  const list = state.parseHash("#/sessions?period=30&src=device%3Asource&noRead=1&cur=abc");
+  const detail = state.parseHash(state.buildHash({ ...list, peek: "device:source/session-a" }));
+  assert.equal(detail.peek, "device:source/session-a");
+  const back = state.parseHash(state.buildHash({ ...detail, peek: undefined }));
+  assert.deepEqual(back, list);
+  assert.equal(back.noRead, true);
+  assert.equal(back.cur, "abc");
+});
+
 async function loadSessionsView() {
   const result = await build({
     entryPoints: [fileURLToPath(new URL("dashboard/views/sessions.tsx", PACKAGE_ROOT))],

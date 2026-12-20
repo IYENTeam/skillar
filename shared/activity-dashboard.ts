@@ -94,7 +94,7 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
 ]).readonly();
 /** 세션 화면 요청(평문 요약/인덱스만 읽는다; 브라우저는 POST만 쓴다). 기간 필터는 최근 활동 시각 범위다. */
 export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
-  .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 31 * 86_400_000);
+  .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 90 * 86_400_000);
 export const dashboardOverviewRequestSchema = z.strictObject({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
   activityWindow: dashboardActivityWindowSchema,

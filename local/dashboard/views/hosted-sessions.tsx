@@ -17,7 +17,7 @@ import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type ViewProps } from "../state";
-import { kstPeriodStart } from "../time";
+import { kstActivityWindow } from "../time";
 import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
@@ -159,8 +159,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const setPeriod = (value: "7" | "30" | "60" | "90" | "all") => navigate({ ...route, view: "sessions", period: value, cur: undefined, peek: undefined });
   // 스킬 보기: /skills에서 넘어온 ?skill=<UUID 또는 URI>. 세션 중 그 스킬을 읽은 적 있는 것만 보인다.
   const skillId = useMemo(() => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(route.filter.skill?.[0] ?? "")?.[0], [route.filter.skill]);
-  const from = useMemo(() => period === "all" ? undefined : kstPeriodStart(Date.now(), Number(period)), [period]);
-  const to: number | undefined = undefined;
+  const activityWindow = useMemo(() => period === "all" ? undefined : kstActivityWindow(Date.now(), Number(period)), [period]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetTrigger = useRef<HTMLButtonElement>(null);
   const sourceKey = route.src ?? null; // null = 출처 전체(기본). 주소에 남아 공유·새로고침에서 유지된다.
@@ -172,7 +171,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const recordFailed = (kind: HostedFailureKind, sources: readonly string[], aborted: boolean) => setFailures(current => recordHostedFailures(current, kind, sources, aborted));
   const labelOf = (key: string) => hosted?.sources.find(s => s.key === key)?.label ?? "알 수 없는 출처";
   const [runtimes, setRuntimes] = useState<string[]>([]);
-  const [shortcut, setShortcut] = useState(false);
+  const shortcut = route.noRead === true;
   // URL의 cur는 "지금 쪽의 시작 커서"다. 그 쪽부터 이어 보며(앞쪽 위치는 모름) 이전 쪽 버튼은 꺼 둔다.
   const [anchor] = useState<MergedCursor | null>(() => decodeCursor(route.cur));
   const [pages, setPages] = useState<(MergedCursor | null)[]>([anchor]); // 각 쪽의 시작 커서
@@ -183,7 +182,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const [error, setError] = useState<"permission" | "failed">();
   const [busy, setBusy] = useState(true);
   const [reload, setReload] = useState(0);
-  const filter = useMemo(() => ({ activeFromMs: from, activeToMs: to, runtimes, searchWithoutRead: shortcut, ...(skillId === undefined ? {} : { skillId }) }), [from, to, runtimes, shortcut, skillId]);
+  const filter = useMemo(() => ({ activityWindow, runtimes, searchWithoutRead: shortcut, ...(skillId === undefined ? {} : { skillId }) }), [activityWindow, runtimes, shortcut, skillId]);
   const filterKey = JSON.stringify([filter, sourceKey, hosted?.sources.map(s => s.key)]);
   const rowsRead = useRef<Record<string, number | null>>({});
   const [, repaint] = useState(0);
@@ -228,19 +227,22 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
 
   const rows = list?.sessions ?? [];
   const selected = rows.find(row => peekValue(row) === route.peek);
-  const open = (row: Row) => navigate({ ...route, view: "sessions", peek: peekValue(row), event: undefined });
+  const open = (row: Row) => {
+    const cursor = pages[page];
+    navigate({ ...route, view: "sessions", cur: cursor == null ? undefined : encodeCursor(cursor), peek: peekValue(row), event: undefined });
+  };
   if (hosted === undefined) return <StatusMessage level="DEFAULT" announce message="출처 불러오는 중…" />;
   if (index === undefined) return <EmptyState title="세션을 불러올 수 없습니다" description="이 화면은 클라우드 출처에서만 사용할 수 있습니다." />;
   const hasFilter = runtimes.length > 0 || shortcut || period !== "7" || sourceKey !== null || skillId !== undefined;
-  const clear = () => { setRuntimes([]); setShortcut(false); const { skill: _skill, ...rest } = route.filter; navigate({ ...route, filter: rest, period: "7", src: undefined, cur: undefined, peek: undefined }); };
+  const clear = () => { setRuntimes([]); const { skill: _skill, ...rest } = route.filter; navigate({ ...route, filter: rest, noRead: undefined, period: "7", src: undefined, cur: undefined, peek: undefined }); };
   const runtimeChoices = (options ?? []).filter(o => o.runtime !== null)
     .map(o => ({ value: o.runtime as string, label: runtimeLabel(o.runtime), count: o.sessions }));
   const unknownRuntime = options?.find(o => o.runtime === null)?.sessions ?? 0;
   const first = page * PAGE_SIZE + 1;
   const anchored = anchor !== null;
   const facetBody = <>
-    <p className="session-facets__scope" title={`기간은 최근 활동 시각 기준입니다. ${sourceKey === null ? `출처 ${hosted.sources.length}개를 합쳐 셉니다.` : "선택한 출처 한 곳만 셉니다."}`}>{sourceKey === null ? `출처 ${hosted.sources.length}개 합산` : "출처 1개"} · 최근 활동 기준</p>
-    <button type="button" className="pe-button hs-shortcut" aria-pressed={shortcut} onClick={() => setShortcut(value => !value)}>
+    <p className="session-facets__scope" title={`기간은 선택 범위 내 이벤트 시각 기준입니다. ${sourceKey === null ? `출처 ${hosted.sources.length}개를 합쳐 셉니다.` : "선택한 출처 한 곳만 셉니다."}`}>{sourceKey === null ? `출처 ${hosted.sources.length}개 합산` : "출처 1개"} · 기간 내 이벤트 기준</p>
+    <button type="button" className="pe-button hs-shortcut" aria-pressed={shortcut} onClick={() => navigate({ ...route, noRead: !shortcut, cur: undefined, peek: undefined })}>
       <span>검색 있음·읽기 없음</span></button>
     <TableFacet label="실행 환경" choices={runtimeChoices} selected={runtimes} change={values => setRuntimes(values ?? [])} />
     {unknownRuntime > 0 && <p className="hs-unknown" role="note">실행 환경 알 수 없음 {unknownRuntime}개는 항목에 없어 이 필터로 고를 수 없습니다.</p>}
@@ -352,6 +354,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
     if (index === undefined) return;
     const controller = new AbortController();
     index.events(source, sessionId, { limit: 200, cursor: more === 0 ? null : cursor }, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
       setEvents(current => more === 0 ? result.events.map(e => ({ ...e })) : [...current, ...result.events]);
       setCursor(result.nextCursor); setRead(result.rowsRead); setState("ready");
     }, () => { if (!controller.signal.aborted) setState("failed"); });
@@ -377,7 +380,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
       <dt>실행 환경</dt><dd>{runtimeLabel(row.runtime)}</dd>
     </dl>}
     {row !== undefined && <dl aria-label="세션 요약">
-      <dt>요청</dt><dd>검색 {row.searches}건 · 스킬 읽기 {row.reads}건</dd>
+      <dt>요청</dt><dd>검색 {row.searches}회 · 스킬 읽기 {row.reads}회</dd>
       <dt>읽은 스킬 버전</dt><dd>{row.skills.length === 0 ? "읽기 기록 없음" :
         <div className="hs-skills">{row.skills.map(s => <Tag key={`${s.skillId}:${s.digest ?? ""}`} text={hostedSkillLabel(s.skillId, skillNames)}
           secondaryText={s.digest === null ? "버전 알 수 없음" : s.digest.slice(0, 8)} />)}</div>}</dd>
