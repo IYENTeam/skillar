@@ -25,7 +25,7 @@
 .activity-overview__metrics { display: grid; grid-template-columns: 1.08fr repeat(3, 1fr); margin: 12px 0 0; padding: 0; }
 .activity-overview__metrics > div { padding: 0 28px; min-width: 0; }
 .activity-overview__metrics > div:first-child { padding-inline-start: 0; border: 0; }
-.activity-overview__metrics dt { color: var(--dash-muted); }
+.activity-overview__metrics dt { color: var(--dash-muted); font-size: 17px; }
 .activity-overview__metrics dd { margin: 8px 0 0; font-size: 56px; font-weight: 750; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .activity-overview__metrics a { color: var(--dash-accent); }
 .activity-overview__status:not(:empty) { margin-block: 14px; }
@@ -99,6 +99,7 @@
 
 @media (min-width: 768px) {
   .activity-overview__metrics { padding-bottom: 27px; border-bottom: 1px solid var(--dash-line); }
+  .activity-overview__metrics dt { font-size: 22px; }
   .activity-overview__metrics dd { font-size: clamp(43px, 4.7vw, 74px); }
   .activity-overview__panel:not(:first-child) { padding-top: 22px; border-top: 1px solid var(--dash-line); }
 }

@@ -9,7 +9,7 @@ import { formatWhen } from "../dashboard/status.ts";
 import { SearchBox } from "./search.ts";
 import { readSkillsView } from "./view-state.ts";
 import type { SkillsView, SkillSort } from "./view-state.ts";
-import { kstDay } from "../time.ts";
+import { formatRelative, kstDay } from "../time.ts";
 import { iconEl } from "../icon";
 import { Button } from "../../../local/dashboard/foundation/controls/buttons";
 import {
@@ -127,13 +127,15 @@ export function LibraryPanel(props: LibraryProps) {
     h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
     { id: "name", label: "스킬", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
-      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 15)), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
+      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 24)), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
     { id: "version", label: "현재 버전", value: skill => skill.head.digest,
       render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
     { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
       render: skill => field(`최근 ${view.period}일 읽기`, activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
         h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`)) },
-    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", null, when(skill.updatedAt), h("span", {className: "skill-row-arrow", "aria-hidden": true}, "›"))) },
+    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", { className: "skill-row-updated" },
+      h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, formatRelative(skill.updatedAt, now)),
+      h("span", { className: "skill-row-arrow", "aria-hidden": true }, "›"))) },
   ];
   const options = h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
       h("summary", null, "필터 및 보기 설정"),
