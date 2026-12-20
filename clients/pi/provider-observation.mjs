@@ -10,6 +10,14 @@ export function createReadObserver({ runId, expected, write }) {
   const events = [];
   const attempts = new Map();
   const responseCalls = new Map();
+  const inlineCalls = new Map();
+  const inlineMatches = (id, output) => {
+    const inline = inlineCalls.get(id);
+    return inline && typeof output === 'string' && inline.wireDigest === digestOf(output) ? inline.refs : [];
+  };
+  const inlineDelivered = (id, refs, requestId) => {
+    for (const ref of refs) emit('inline_delivered', { ...ref, toolCallId: id, requestId });
+  };
   let traceId;
   let request;
   let closed = false;
@@ -20,10 +28,31 @@ export function createReadObserver({ runId, expected, write }) {
     write({ runId, ...event });
   };
   return {
-    search(id, readPlan) {
+    search(id, readPlan, toolCallId, content) {
       if (traceId || typeof id !== 'string' || !id) return emit('gap');
       traceId = id;
       emit('search', readPlan === undefined ? { traceId } : { traceId, readPlan });
+      if (!readPlan || typeof toolCallId !== 'string') return;
+      const planned = readPlan.flatMap(step => step.required);
+      for (const block of content ?? []) {
+        if (block?.type !== 'text' || typeof block.text !== 'string') continue;
+        let result;
+        try { result = JSON.parse(block.text); } catch { continue; }
+        if (result?.trace_id !== id || !Array.isArray(result.required_bodies) || result.required_bodies.length > 2) continue;
+        const refs = result.required_bodies.flatMap(entry => {
+          if (typeof entry?.text !== 'string') return [];
+          const digest = digestOf(entry.text);
+          return expected.some(ref => ref.uri === entry.uri && ref.digest.replace(/^sha256:/u, '') === digest) &&
+            planned.some(ref => ref.uri === entry.uri && ref.digest === entry.digest) &&
+            entry.digest.replace(/^sha256:/u, '') === digest ? [{ uri: entry.uri, digest }] : [];
+        });
+        if (refs.length) {
+          const key = toolCallId.split('|', 1)[0];
+          inlineCalls.set(key, { refs, wireDigest: digestOf(block.text) });
+          for (const ref of refs) emit('inline_ready', { ...ref, toolCallId });
+          break;
+        }
+      }
     },
     read({ toolCallId, uri }) {
       const ref = expected.find(item => item.uri === uri);
@@ -60,15 +89,23 @@ export function createReadObserver({ runId, expected, write }) {
         return message?.role === 'tool' && attempt?.state === 'verified' && typeof message.content === 'string' &&
           digestOf(message.content) === attempt.wireDigest ? [id] : [];
       }) : [];
-      request = { id: requestId, verified: new Set(verified) };
+      const inline = Array.isArray(payload?.messages) ? payload.messages.flatMap(message => {
+        if (message?.role !== 'tool' || typeof message.tool_call_id !== 'string') return [];
+        const id = message.tool_call_id;
+        const refs = inlineMatches(id.split('|', 1)[0], message.content);
+        return refs.length ? [[id, refs]] : [];
+      }) : [];
+      request = { id: requestId, verified: new Set(verified), inline };
     },
     providerResponseStarted(requestId) {
       if (!request || request.id !== requestId) return emit('gap');
       for (const toolCallId of request.verified) emit('delivered', { toolCallId });
+      for (const [id, refs] of request.inline) inlineDelivered(id, refs, requestId);
       request = undefined;
     },
     observeResponsesAttempt(requestId, payload) {
       const matched = new Set();
+      const inline = new Map();
       const seen = new Set();
       for (const item of Array.isArray(payload?.input) ? payload.input : []) {
         if (item?.type !== 'function_call_output' || typeof item.call_id !== 'string') continue;
@@ -77,13 +114,19 @@ export function createReadObserver({ runId, expected, write }) {
         if (seen.has(item.call_id)) matched.delete(id);
         else if (attempt?.state === 'verified' && typeof item.output === 'string' &&
           digestOf(item.output) === attempt.wireDigest) matched.add(id);
+        if (seen.has(item.call_id)) inline.delete(item.call_id);
+        else {
+          const refs = inlineMatches(item.call_id, item.output);
+          if (refs.length) inline.set(item.call_id, refs);
+        }
         seen.add(item.call_id);
       }
-      if (!matched.size) return;
+      if (!matched.size && !inline.size) return;
       let started = false;
       return () => {
         if (started || closed) return;
         started = true;
+        for (const [id, refs] of inline) inlineDelivered(id, refs, requestId);
         for (const toolCallId of matched) {
           const callId = toolCallId.split('|', 1)[0];
           if (responseCalls.get(callId) === toolCallId) emit('delivered', { toolCallId, requestId });
@@ -102,6 +145,7 @@ export function createReadObserver({ runId, expected, write }) {
       }
       attempts.clear();
       responseCalls.clear();
+      inlineCalls.clear();
       request = undefined;
     },
   };

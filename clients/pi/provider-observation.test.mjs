@@ -28,3 +28,20 @@ for (const [scenario, status] of Object.entries({
   assert.deepEqual(log.at(-1), { ...ref, runId: 'fixture', traceId: 'search-trace', status });
   assert.ok(!JSON.stringify(log).includes('Exact fixture body'));
 });
+
+for (const [scenario, status] of Object.entries({ before: 'on_time', after: 'late', truncated: 'unknown', missingAction: 'unknown' })) {
+  test(`search inline body: ${scenario}`, () => {
+    const logs = [];
+    const observer = createReadObserver({ runId: 'fixture', expected: [ref], write: event => logs.push(event) });
+    const bodyRef = { uri: ref.uri, digest: `sha256:${digest}` };
+    const text = JSON.stringify({ trace_id: 'trace', required_bodies: [{ ...bodyRef, text: body }] });
+    observer.search('trace', [{ required: [bodyRef] }], 'searchCall|item', [{ type: 'text', text }]);
+    if (scenario === 'after') observer.action('act');
+    observer.observeResponsesAttempt(1, { input: [{ type: 'function_call_output', call_id: 'searchCall',
+      output: scenario === 'truncated' ? text.slice(0, -1) : text }] })?.();
+    if (!['after', 'missingAction'].includes(scenario)) observer.action('act');
+    observer.end(true);
+    assert.equal(logs.at(-1).status, status);
+    assert.doesNotMatch(JSON.stringify(logs), /Exact fixture body/);
+  });
+}

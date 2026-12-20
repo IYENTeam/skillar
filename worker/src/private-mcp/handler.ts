@@ -20,6 +20,7 @@ import { mcpBackend, mcpUri, SearchToolError, storageUri } from "./backend.ts";
 import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
+import { inlineRequiredEnabled, inlineRequiredReply } from "./inline-required.ts";
 import { privatePackSearchSchema, privatePackLoadSchema } from "../../../shared/private-packs.ts";
 
 const publicCache = { ttlMs: 60_000, cacheScope: "private" } as const;
@@ -139,19 +140,38 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const recommendation = packRecommendation ?? (best?.reason?.trim() ? {
       kind: "skill", uri: best.uri, digest: best.digest, invocation: best.invocation, reason: best.reason,
     } : undefined);
-    if (preview && input.current_task !== undefined && recommendation !== undefined) {
-      const body = { trace_id: result.traceId, recommendation, ...extension };
-      return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+    const body = preview && input.current_task !== undefined && recommendation !== undefined
+      ? { trace_id: result.traceId, recommendation, ...extension } : {
+        trace_id: result.traceId,
+        ...extension,
+        candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
+          ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
+        ...(result.abstained === undefined ? {} : { abstained: result.abstained }),
+        total: result.total,
+        note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",
+      };
+    if (extension.discovery !== undefined && inlineRequiredEnabled(env.PUBLIC_ORIGIN, context.principal.issuer,
+      env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId)) {
+      const signal = ctx.mcpReq.signal;
+      return inlineRequiredReply(body, extension.discovery.read_plan, async ({ uri, digest }) => {
+        if (uri.startsWith(publicSkillPrefix)) {
+          if (!env.PUBLIC_SKILLS_BUCKET) return;
+          const file = await readPublicSkillFile(env.PUBLIC_SKILLS_BUCKET, uri);
+          if ("text" in file && digest === `sha256:${await hashContent(new TextEncoder().encode(file.text))}`) {
+            return file.text;
+          }
+        } else {
+          const result = await backend.read(uri, signal, "resourceRead");
+          if (result.uri === storageUri(uri) && result.digest === digest) {
+            return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(decodePrivateSkillBytes(result.body));
+          }
+        }
+      }, async refs => {
+        const allowed = skillVersions(await backend.catalog(signal));
+        return refs.every(ref => allowed.some(({ uri, version }) => uri === ref.uri &&
+          version.resources.some(file => mcpUri(file.uri) === uri && file.digest === ref.digest)));
+      }, signal);
     }
-    const body = {
-      trace_id: result.traceId,
-      ...extension,
-      candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
-        ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
-      ...(result.abstained === undefined ? {} : { abstained: result.abstained }),
-      total: result.total,
-      note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",
-    };
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
   });
   server.registerTool("search_packs", {

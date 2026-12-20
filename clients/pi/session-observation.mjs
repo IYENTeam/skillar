@@ -72,7 +72,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     executions.delete(event.toolCallId);
     if (execution === 'search') {
       const { traceId, readPlan } = event.isError ? {} : searchObservation(event.content);
-      observer.search(traceId, readPlan);
+      observer.search(traceId, readPlan, event.toolCallId, event.content);
     }
     if (execution === 'read') observer.readResult(event.toolCallId, { failed: event.isError, body: oneText(event.content) });
   });

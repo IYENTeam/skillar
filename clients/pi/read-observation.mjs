@@ -5,6 +5,7 @@ export function classifyRead(events, { uri, digest, stepId }) {
   let boundary;
   let ended = false;
   let delivered;
+  let inlineReady = false;
   const attempts = new Map();
   for (const event of events) {
     if (!Number.isSafeInteger(event.seq) || event.seq <= previous || ended || event.type === "gap") return "unknown";
@@ -14,6 +15,10 @@ export function classifyRead(events, { uri, digest, stepId }) {
       ended = true;
     } else if (event.type === "action" && event.stepId === stepId) {
       boundary ??= event.seq;
+    } else if ((event.type === "inline_ready" || event.type === "inline_delivered") && event.uri === uri &&
+        event.digest === digest.replace(/^sha256:/u, "")) {
+      inlineReady = true;
+      if (event.type === "inline_delivered") delivered ??= event.seq;
     } else if (event.type === "read" && event.uri === uri && event.digest === digest) {
       if (!event.toolCallId || attempts.has(event.toolCallId)) return "unknown";
       attempts.set(event.toolCallId, "pending");
@@ -31,6 +36,7 @@ export function classifyRead(events, { uri, digest, stepId }) {
   }
   if (!ended || boundary === undefined) return "unknown";
   if (delivered !== undefined) return delivered < boundary ? "on_time" : "late";
+  if (inlineReady) return "unknown";
   if (attempts.size === 0) return "unread";
   return [...attempts.values()].every(state => state === "failed") ? "failed" : "unknown";
 }
