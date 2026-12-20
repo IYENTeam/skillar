@@ -130,13 +130,7 @@ export function LibraryPanel(props: LibraryProps) {
     { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
       render: skill => field(`최근 ${view.period}일 읽기`, activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
         h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}회`)) },
-    { id: "lastRead", label: "최근 읽기", value: () => "",
-      render: () => field("최근 읽기", h("span", { className: "pe-muted", title: "최근 성공 읽기 시각을 집계할 수 없어요." }, "—")) },
-    { id: "agents", label: "읽은 에이전트", value: skill => [...(usage(skill)?.agents.keys() ?? [])].join(","),
-      render: skill => field("읽은 에이전트", activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
-        (usage(skill)?.agents.size ?? 0) === 0 ? h("span", { className: "pe-muted" }, "—") :
-          h("span", { className: "skill-table-agents" }, [...usage(skill)!.agents.keys()].map(agent => h("span", { key: agent, className: "badge" }, agent)))) },
-    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", when(skill.updatedAt)) },
+    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", null, when(skill.updatedAt), h("span", {className: "skill-row-arrow", "aria-hidden": true}, "›"))) },
   ];
   return h("section", { className: "library", "aria-labelledby": "library-title" },
     h("div", { className: "library-heading" }, h("h2", { id: "library-title", tabIndex: -1 }, "스킬 보관함"),
@@ -155,9 +149,11 @@ export function LibraryPanel(props: LibraryProps) {
     h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
     status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
     status === "ready" && skills.length === 0 && h("p", { className: "library-empty" },
-      "아직 게시한 비공개 스킬이 없습니다. 위의 ‘새 스킬 게시’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
+      "아직 게시한 비공개 스킬이 없습니다. 위의 ‘+ 스킬 추가’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
       h("div", { className: "skills-table-main" },
+        h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
+          compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }),
         h("div", { hidden: status === "failed" && skills.length === 0 },
         h(DataTable<PrivateSkillSummary>, { caption: status === "ready" ? `스킬 ${visibleSkills(skills, view, activityMap).length}개 · 받은 보관함 범위`
           : status === "failed" ? "마지막으로 받은 보관함 범위" : "스킬 보관함 확인 중",
@@ -168,18 +164,14 @@ export function LibraryPanel(props: LibraryProps) {
             if (next.column === "name" || next.column === "updated") update({ ...view, sort: next.column, descending: next.direction === "descending" });
           },
           page: { index: pageIndex, size: 5, total: skills.length, onChange: page => setPageIndex(page.index) },
-          hidden: view.hidden, onHiddenChange: hidden => update({ ...view, hidden }), density: view.density,
-          onDensityChange: density => {
-            if (density === "compact" || density === "normal" || density === "spacious") update({ ...view, density });
-          },
+          controls: false, density: "compact",
           selectedId: selectedId === null ? null : `skill-row-${selectedId}`,
-          onRowOpen: (skill, target) => onOpen(skill.skillId, target),
-          toolbar: h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
-            compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }) })),
+          onRowOpen: (skill, target) => onOpen(skill.skillId, target) })),
         skills.length > 0 && visibleSkills(skills, view, activityMap).length === 0 && h("button", { className: "button secondary",
           type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제"))),
     h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
-      h("summary", null, "보관함 도구"),
+      h("summary", null, "필터 및 보기 설정"),
+      h("p", {className: "note"}, "최근 성공 읽기 시각은 집계할 수 없습니다 (—)."),
       h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
       h(FacetPanel, { title: "스킬 필터", groups,
         selected: { read: view.readStates, agent: view.agents, day: view.days },

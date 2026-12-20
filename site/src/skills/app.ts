@@ -11,6 +11,7 @@ import { sortByUpdated } from "./model.ts";
 import { PublishPanel } from "./publish.ts";
 import { SkillPanel } from "./skill.ts";
 import { SkillsHeading } from "./heading.ts";
+import { readPrivatePacks } from "../dashboard/pack-api";
 import { PrivatePacks } from "../dashboard/packs.tsx";
 import { readSkillsView, skillsViewUrl } from "./view-state.ts";
 import type { SkillsView } from "./view-state.ts";
@@ -88,6 +89,17 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     phase.kind === "signed-in" && catalog.status === "ready", signal, expire, view.period,
   );
 
+  const [packTotal, setPackTotal] = useState<number | null>(null);
+  useEffect(() => {
+    if (phase.kind !== "signed-in" || signal.aborted) return;
+    const request = new AbortController();
+    const abort = () => request.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    void readPrivatePacks(request.signal).then(result => {
+      if (!request.signal.aborted) setPackTotal(result.totalMatches);
+    }).catch(() => {});
+    return () => { signal.removeEventListener("abort", abort); abort(); };
+  }, [phase.kind, signal]);
   useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   useEffect(() => {
     readSession(signal).then(setPhase, (error: unknown) => {
@@ -179,11 +191,12 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     h(SkillsHeading, { name: !view.full ? "스킬 보관함" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
     selected === null && h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
-      libraryLink("내 스킬", listView, !showPacks), libraryLink("비공개 팩", packsView, showPacks)),
+      libraryLink(`내 스킬 ${libraryStatus === "ready" ? skills.length : "—"}`, listView, !showPacks),
+      libraryLink(`비공개 팩 ${packTotal ?? "—"}`, packsView, showPacks)),
     !showPacks && h("details", { id: "skill-publish-tools", hidden: selected !== null },
-      h("summary", null, "+ 새 스킬 게시"),
+      h("summary", null, "+ 스킬 추가"),
       h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })),
-    showPacks && h(PrivatePacks, { signal, onUnauthorized: expire }),
+    showPacks && h(PrivatePacks, { signal, onUnauthorized: expire, onTotal: setPackTotal }),
     !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
         onReload: reload, onOpen: open, onUnauthorized: expire, view, onViewChange: next => navigate(next, true),
