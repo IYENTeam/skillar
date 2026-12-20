@@ -42,7 +42,8 @@ export function readSkillsView(href: string): SkillsView {
     density: url.searchParams.get("density") === "normal" ? "normal" : url.searchParams.get("density") === "spacious" ? "spacious" : "compact",
     digest: url.searchParams.get("version") ?? "",
     period: url.searchParams.get("period") === "7" ? 7 : url.searchParams.get("period") === "90" ? 90 : 30,
-    tab: ["document", "versions", "reads", "compare", "files"].includes(tab) ? tab : defaultTab,
+    tab: selected === null && tab === "packs" ? "packs" :
+      ["document", "versions", "reads", "compare", "files"].includes(tab) ? tab : defaultTab,
   };
 }
 
