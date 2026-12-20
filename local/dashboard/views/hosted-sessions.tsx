@@ -14,7 +14,7 @@ import { TimePeriodSelect } from "../foundation/controls/date-range";
 import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
-import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type ViewProps } from "../state";
+import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
 import { kstActivityWindow } from "../time";
 import { sessionsStyles } from "./sessions/styles";
 
@@ -217,9 +217,9 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
 
   const rows = list?.sessions ?? [];
   const selected = rows.find(row => peekValue(row) === route.peek);
-  const open = (row: Row) => {
+  const detailRoute = (row: Row): Route => {
     const cursor = pages[page];
-    navigate({ ...route, view: "sessions", cur: cursor == null ? undefined : encodeCursor(cursor), peek: peekValue(row), event: undefined });
+    return { ...route, view: "sessions", cur: cursor == null ? undefined : encodeCursor(cursor), peek: peekValue(row), event: undefined };
   };
   if (hosted === undefined) return <StatusMessage level="DEFAULT" announce message="출처 불러오는 중…" />;
   if (index === undefined) return <EmptyState title="세션을 불러올 수 없습니다" description="이 화면은 클라우드 출처에서만 사용할 수 있습니다." />;
@@ -279,8 +279,8 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
               <th scope="col" className="cell-hscounts">읽기</th>
               <th scope="col" className="cell-hsskills">읽은 스킬</th>
             </tr></thead>
-            <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => open(row)}>
-              <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash({ ...route, view: "sessions", peek: peekValue(row), event: undefined })}>
+            <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
+              <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
                 <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{stamp.format(row.lastEventMs)}</time></a></td>
               <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">알 수 없음</span> : runtimeLabel(row.runtime)}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
