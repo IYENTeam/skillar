@@ -19,10 +19,13 @@ function session(options = {}) {
   });
   const emit = (type, detail = {}) => handlers.get(type)({ type, ...detail });
   emit('before_agent_start');
-  emit('tool_call', { toolName: searchTool, toolCallId: 'search-call' });
-  emit('tool_result', { toolCallId: 'search-call', content: [{ type: 'text', text: '{"trace_id":"trace"}' }] });
+  const search = (text = '{"trace_id":"trace"}') => {
+    emit('tool_call', { toolName: searchTool, toolCallId: 'search-call' });
+    emit('tool_result', { toolCallId: 'search-call', content: [{ type: 'text', text }] });
+  };
+  if (!options.captureSearchLink) search();
   return {
-    logs,
+    logs, search, emit,
     read(failed = false, toolCallId = 'skill-call') {
       emit('tool_call', { toolName: readTool, toolCallId, input: { server: options.readServer ?? 'skillar', uri } });
       emit('tool_result', { toolCallId, isError: failed, content: [{ type: 'text', text: body }] });
@@ -221,3 +224,40 @@ test('search observer retains only the pinned v1 read plan projection for a sess
     .map(text => ({ type: 'text', text })) });
   assert.deepEqual(logs, [{ runId: 'rc3', seq: 0, type: 'search', traceId: 'trace-rc3', readPlan: [plan] }]);
 });
+
+for (const mode of ['matched', 'wrong-call-id', 'no-search-hook', 'no-response-start']) {
+  responsesTest(`same-run search delivery and UML choice: ${mode}`, async () => {
+    globalThis.fetch = async () => sse(mode === 'no-response-start' ? ': ping\n\n' : created);
+    const s = session({ responsesEndpoint: endpoint, captureSearchLink: true, captureUmlChoiceExcerpts: true });
+    const ref = { uri, digest };
+    const text = JSON.stringify({ trace_id: 'trace', discovery: { version: 1, read_plan: [
+      { step_id: 'write', before_action: 'Choose a UML type', required: [ref] },
+    ] }, required_bodies: [{ ...ref, text: body }] });
+    const message = (text, stopReason) => s.emit('message_end', { message: {
+      role: 'assistant', stopReason, content: [{ type: 'text', text }],
+    } });
+    const candidate = '시퀀스 다이어그램은 후보입니다. 아직 확정하지 않았습니다.';
+    const choice = '실행 흐름은 시퀀스 다이어그램으로 설명하겠습니다.';
+    const reason = '이유: 참여자 사이의 메시지 순서를 보여 주기 위해서입니다.';
+    message(candidate, 'toolUse');
+    if (mode !== 'no-search-hook') s.search(text);
+    await (await post(output(text, mode === 'wrong-call-id' ? 'unrelated-call' : 'search-call'))).text();
+    message(`${choice}\n${reason}`, 'stop');
+    s.emit('agent_end', { messages: [{ role: 'assistant', stopReason: 'stop' }] });
+
+    const choices = s.logs.filter(row => row.type === 'uml_choice_message');
+    assert.deepEqual(choices.map(row => row.excerpts), [[candidate], [choice, reason]]);
+    assert.ok(s.logs.every(row => row.runId === 'fixture'));
+    const delivered = s.logs.filter(row => row.type === 'inline_delivered');
+    const stages = s.logs.filter(row => row.type === 'search_link').map(row => row.stage);
+    if (mode === 'matched') {
+      assert.equal(delivered.length, 1);
+      assert.equal(delivered[0].requestId, 1);
+      assert.equal(delivered[0].uri, uri);
+      assert.ok(s.logs.indexOf(delivered[0]) < s.logs.indexOf(choices[1]));
+    } else assert.deepEqual(delivered, []);
+    assert.deepEqual(stages, mode === 'no-search-hook' ? ['tool_call_not_observed'] :
+      ['tool_called', 'tool_returned', mode === 'wrong-call-id' ? 'request_not_matched' : 'request_matched']);
+    assert.doesNotMatch(JSON.stringify(s.logs), /Full skill body/);
+  });
+}

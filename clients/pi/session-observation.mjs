@@ -36,9 +36,13 @@ export function searchObservation(content) {
 // chains modifiers; earlier observers cannot attest to what later modifiers send.
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint,
-  captureUmlChoiceExcerpts = false }) {
+  captureUmlChoiceExcerpts = false, captureSearchLink = false }) {
   let observer, pending, requestSequence = 0, started = false;
   const executions = new Map();
+  let sawSearchCall = false;
+  const searchLink = (stage, fields = {}) => {
+    if (captureSearchLink) write({ runId, type: 'search_link', stage, ...fields });
+  };
   const action = event => {
     for (const step of actionSteps(event)) observer.action(step);
   };
@@ -56,7 +60,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
       return;
     }
     started = true;
-    observer = createReadObserver({ runId, expected, write });
+    observer = createReadObserver({ runId, expected, write, captureSearchLink });
   });
   pi.on('tool_call', event => {
     if (!observer) return;
@@ -64,6 +68,8 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     if (event.toolName === searchTool) {
       if (executions.has(event.toolCallId)) observer.gap();
       executions.set(event.toolCallId, 'search');
+      sawSearchCall = true;
+      searchLink('tool_called', { toolCallId: event.toolCallId });
     } else if (event.toolName === 'mcp_read_resource' && event.input?.server === readServer) {
       observer.read({ toolCallId: event.toolCallId, uri: event.input.uri });
       executions.set(event.toolCallId, 'read');
@@ -74,6 +80,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     executions.delete(event.toolCallId);
     if (execution === 'search') {
       const { traceId, readPlan } = event.isError ? {} : searchObservation(event.content);
+      searchLink(event.isError ? 'tool_error' : 'tool_returned', { toolCallId: event.toolCallId });
       observer.search(traceId, readPlan, event.toolCallId, event.content);
     }
     if (execution === 'read') observer.readResult(event.toolCallId, { failed: event.isError, body: oneText(event.content) });
@@ -108,6 +115,8 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   pi.on('agent_end', event => {
     restoreFetch();
     if (!observer) return;
+    if (!sawSearchCall) searchLink('tool_call_not_observed');
+    if ([...executions.values()].includes('search')) searchLink('tool_result_not_observed');
     if (pending || executions.size) observer.gap();
     const last = event.messages?.at(-1);
     observer.end(last?.role === 'assistant' && last.stopReason === 'stop');

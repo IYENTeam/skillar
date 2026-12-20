@@ -6,7 +6,7 @@ const digestOf = text => createHash('sha256').update(text, 'utf8').digest('hex')
 
 // One instance per run. The pi adapter must supply the final provider payload,
 // not a context snapshot or an intermediate before_provider_request payload.
-export function createReadObserver({ runId, expected, write }) {
+export function createReadObserver({ runId, expected, write, captureSearchLink = false }) {
   const events = [];
   const attempts = new Map();
   const responseCalls = new Map();
@@ -29,10 +29,16 @@ export function createReadObserver({ runId, expected, write }) {
   };
   return {
     search(id, readPlan, toolCallId, content) {
-      if (traceId || typeof id !== 'string' || !id) return emit('gap');
+      if (traceId || typeof id !== 'string' || !id) {
+        if (captureSearchLink) emit('search_link', { stage: 'result_not_linked', toolCallId });
+        return emit('gap');
+      }
       traceId = id;
       emit('search', readPlan === undefined ? { traceId } : { traceId, readPlan });
-      if (!readPlan || typeof toolCallId !== 'string') return;
+      if (!readPlan || typeof toolCallId !== 'string') {
+        if (captureSearchLink) emit('search_link', { stage: 'inline_not_verified', toolCallId });
+        return;
+      }
       const planned = readPlan.flatMap(step => step.required);
       for (const block of content ?? []) {
         if (block?.type !== 'text' || typeof block.text !== 'string') continue;
@@ -50,9 +56,10 @@ export function createReadObserver({ runId, expected, write }) {
           const key = toolCallId.split('|', 1)[0];
           inlineCalls.set(key, { refs, wireDigest: digestOf(block.text) });
           for (const ref of refs) emit('inline_ready', { ...ref, toolCallId });
-          break;
+          return;
         }
       }
+      if (captureSearchLink) emit('search_link', { stage: 'inline_not_verified', toolCallId });
     },
     read({ toolCallId, uri }) {
       const ref = expected.find(item => item.uri === uri);
@@ -120,6 +127,9 @@ export function createReadObserver({ runId, expected, write }) {
           if (refs.length) inline.set(item.call_id, refs);
         }
         seen.add(item.call_id);
+      }
+      if (captureSearchLink && inlineCalls.size) {
+        emit('search_link', { stage: inline.size ? 'request_matched' : 'request_not_matched', requestId });
       }
       if (!matched.size && !inline.size) return;
       let started = false;
