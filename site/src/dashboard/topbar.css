@@ -318,10 +318,9 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-sessions-main .hs-list .dashboard-body-hero { margin-block-end: 34px; }
   .dashboard-sessions-main .hs-list .session-toolbar { padding-block-end: 20px; }
   .dashboard-sessions-main .hs-list .hs-table :is(th,td) { font-size: 18px; padding-block: 8px; }
-  .dashboard-sessions-main .hs-list .hs-table td { height: 60px; }
-  .dashboard-sessions-main .hs-pager { margin-block: 30px 28px; font-size: 16px; }
+  .dashboard-sessions-main .hs-pager { margin-block: 35px 28px; font-size: 16px; }
   .dashboard-sessions-main .hs-detail-footer { grid-column: 2; }
-  .dashboard-skills-main .skills-library-toolbar { margin-block: 56px 30px; }
+  .dashboard-skills-main .skills-library-toolbar { margin-block: 96px 30px; }
   .dashboard-skills-main .skills-table-main .ui-table tbody tr[tabindex] td { height: 82px; }
   .dashboard-skills-main:has(.skill--full) #skills-page-title,
   .dashboard-connections-main .dashboard-body-hero h1 { font-size: 38px; line-height: 1.3; font-weight: 750; }
@@ -342,20 +341,23 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-sessions-main .hs-detail .hs-event-panel { border: 1px solid var(--dash-line); background: var(--dash-panel); border-radius: 10px; padding: 12px; }
   .dashboard-sessions-main .hs-timeline button[aria-pressed=true] { box-shadow: inset 2px 0 var(--dash-accent); }
   .dashboard-skills-main .skill--full .skill-reads-stat__label { order: initial; }
-  .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr); background: color-mix(in srgb, var(--dash-accent) 10%, var(--dash-panel)); }
-  .dashboard-connections-main .connections-command button { grid-column: 2; justify-self: end; }
-  .dashboard-connections-main .connections-list-section { margin-top: 20px; }
+  .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 6px; background: color-mix(in srgb, var(--dash-accent) 10%, var(--dash-panel)); }
+  .dashboard-connections-main .connections-command #mcp-command { margin-block: 0; }
+  .dashboard-connections-main .connections-command button { align-self: center; }
+  .dashboard-connections-main #connections-app > .panel { padding: 4px 0 0; }
+  .dashboard-connections-main .connections-list-section { margin-top: 8px; }
 }
 @media (max-width: 650px) {
   .dashboard-tabs a { min-width: 0; }
 }
 @media (min-width: 768px) {
-  .dashboard-sessions-main .hs-list .session-table-frame.lf-table-surface { --lf-table-row-height: 60px; }
+  .dashboard-sessions-main .hs-list .session-table-frame.lf-table-surface { --lf-table-row-height: 70px; }
+  .dashboard-sessions-main .hs-list .hs-table td { height: 70px; }
   .dashboard-sessions-main .hs-list .dashboard-body-hero { margin-block-end: 48px; }
   .dashboard-sessions-main .hs-list .session-table-frame .hs-table th { font-size: 18px; }
   .dashboard-skills-main .skills-table-main .ui-table th:nth-child(2) { width: 19%; }
   .dashboard-skills-main .skills-table-main .ui-table th:nth-child(3) { width: 12%; }
-  .dashboard-skills-main .skill--full .lf-tabs { position: relative; }
+  .dashboard-skills-main .skill--full .lf-tabs { position: relative; margin-block-start: 40px; }
   .dashboard-skills-main .skill--full .lf-tabs:has(.skill-reads-period) [role="tablist"] { padding-inline-end: 160px; }
   .dashboard-skills-main .skill--full .lf-tabs > [role="tablist"] > [role="tab"] { min-height: 44px; }
   .dashboard-skills-main .skill--full .skill-reads-period { position: absolute; inset: 0 0 auto auto; margin: 0; min-height: 44px; display: flex; align-items: center; }
@@ -406,14 +408,19 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   }
   .dashboard-sessions-main .hs-detail-hero :is(p,code) { font-size: 15px; line-height: 1.4; }
   .dashboard-sessions-main .hs-list .session-table-frame .hs-table td { vertical-align: middle; }
-  .dashboard-sessions-main .hs-list :is(.session-toolbar select,.hs-shortcut,.session-toolbar__count,.lf-time-period select),
+  .dashboard-sessions-main .hs-list :is(.session-toolbar select,.hs-shortcut,.session-toolbar__count,.lf-time-period .lf-select-value,.lf-time-period select),
   .dashboard-skills-main .library :is(.skills-library-controls input,.skills-library-controls select,.lf-table-total),
   .dashboard-skills-main:has(.skill--full) :is(.skill-title-meta .note,.skill-title-meta select,.lf-tabs [role="tab"],.skill-reads-period select,.version-metrics__table :is(th,td,code,a,button)),
   .dashboard-connections-main :is([aria-labelledby="endpoint-title"] > p,#mcp-command,.connections-command button,.connections-grid .ui-table :is(th,td,th span,.ui-pill,.connection-row,button),#open-pat-form),
   .dashboard-skills-main :is(.digest-reads > p,.digest-reads__heading > a.button,.skill-detail-actions > button,.skill-detail-actions > details > summary) {
     font-size: 19px; line-height: 1.4;
   }
-  .dashboard-skills-main .digest-reads__heading > #digest-reads-title { font-size: 26px; font-weight: 750; }
+  .dashboard-skills-main .skill--full .lf-tabs > [role="tablist"] > [role="tab"] { font-size: 22px; font-weight: 700; }
+  .dashboard-skills-main .digest-reads__heading > #digest-reads-title {
+    font: 800 26px/1.3 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
+  }
+  .dashboard-connections-main .connections-grid .connection-row-actions { flex-wrap: nowrap; }
+  .dashboard-connections-main .connections-grid .connection-row-actions button { white-space: nowrap; }
   .dashboard-connections-main .connections-grid .ui-table table { table-layout: auto; }
   .dashboard-connections-main .connections-grid .ui-table :is(th,td)[data-column="activity"] { width: 38%; }
   .dashboard-connections-main .connections-grid .ui-table :is(th,td)[data-column="scope"] { white-space: nowrap; }
