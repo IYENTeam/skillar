@@ -17,16 +17,9 @@ import { buildWithPrune } from "../scripts/build-with-prune.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const source = new URL("../src/dashboard/astryx-source.css", import.meta.url);
 
-<<<<<<< HEAD
-// The dashboard's prunable bundle contains Astryx's base layer; other site
-// bundles may be larger than the pruned output.
-async function dashboardCss() {
-=======
-// The prunable stylesheet follows the entry that embeds the local dashboard
-// views (원문82: /skills/?tab=evidence), so pick the largest CSS asset.
+// Prefer the dashboard CSS by its Astryx layer, not by asset size.
 async function dashboardCss(outDir) {
   const assets = join(outDir, "assets");
->>>>>>> cbf2b06 (fix(site): isolate concurrent Astryx pruning builds)
   const names = (await readdir(assets)).filter(name => name.endsWith(".css"));
   assert.ok(names.length > 0, "at least one CSS asset");
   let best = null;
