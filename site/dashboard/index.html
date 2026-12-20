@@ -69,7 +69,7 @@
       </noscript>
       <div id="dashboard-app"><p class="note session-status" role="status">대시보드를 여는 중…</p></div>
       <script>
-        if (location.hash !== "#search-provider") location.replace("/sessions/" + location.hash);
+        if (location.hash.startsWith("#/")) location.replace("/sessions/" + location.hash);
       </script>
       <script type="module" src="/src/dashboard/main.tsx"></script>
       <noscript><p class="note"><a class="text-link" href="/sessions/">세션 화면으로 이동</a></p></noscript>
