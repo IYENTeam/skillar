@@ -232,7 +232,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const detailOpen = Boolean(route.peek);
   return <><section hidden={detailOpen} className="sessions-console pe-console hs-list" data-pe-screen="sessions-table" aria-busy={busy}>
     <div className="dashboard-body-hero"><img src="/dashboard-art/sessions.png" alt="" /><h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1>
-      <TimePeriodSelect label="기간(최근 활동 기준)" icon="calendar" value={period}
+      <TimePeriodSelect label="기간(최근 활동 기준)" hideLabel icon="calendar" value={period}
         options={[{ value: "all", label: "전체 기간" }, { value: "custom", label: "지정 기간", disabled: true },
           { value: "7", label: "최근 7일" }, { value: "30", label: "최근 30일" },
           { value: "60", label: "최근 60일" }, { value: "90", label: "최근 90일" }]}
