@@ -45,7 +45,8 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
               h("summary", { "aria-label": `읽은 에이전트 ${agents.length}개 보기` }, agents.length),
               h("p", { className: "note" }, agents.join(", "))))),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
-        activity.reason === "empty" ? "수집된 기록이 아직 없습니다." : "집계를 읽을 수 없거나 아직 준비 중입니다.")),
+        activity.reason === "empty" ? "수집된 기록이 아직 없습니다." :
+          activity.reason === "pending" ? "스킬 읽기 집계 준비 중입니다." : "스킬 읽기 집계를 조회할 수 없습니다.")),
     h(DigestReadsPanel, { detail, signal, onUnauthorized, active, period: days, onVersion }));
 }
 

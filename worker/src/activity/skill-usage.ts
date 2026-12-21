@@ -444,9 +444,26 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
-  const backfilled = await env.ACTIVITY.prepare(`SELECT snapshot_cut FROM skill_usage_backfills
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?`).bind(...identity).first();
-  const hasContent = backfilled !== null ||
+  // A zero-cut empty baseline cannot hide unprojected history. Require an
+  // incremental receipt for every content manifest before trusting its totals.
+  const coverage = await env.ACTIVITY.prepare(`
+    WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?,?,?,?))
+    SELECT
+      EXISTS (SELECT 1 FROM skill_usage_backfills JOIN source USING(account_id,generation,device_id,source_domain)) AS backfilled,
+      EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE state='complete' AND purpose='initial' AND cut=0 AND json_type(begin_json,'$.backfill')='null')
+      AND NOT EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE state='complete' AND purpose='backfill')
+      AND NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE entity_type IN ('session','event'))
+      AND NOT EXISTS (
+        SELECT 1 FROM content_manifests m JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE NOT EXISTS (SELECT 1 FROM skill_usage_batches b
+          WHERE b.account_id=m.account_id AND b.generation=m.generation AND b.device_id=m.device_id
+            AND b.source_domain=m.source_domain AND b.batch_id=m.batch_id)
+      ) AS incremental`).bind(...identity).first<{ backfilled: number; incremental: number }>();
+  const current = coverage?.backfilled === 1 || coverage?.incremental === 1;
+  const hasContent = current ||
     (await env.ACTIVITY.prepare(`SELECT 1 AS x FROM migration_runs
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' LIMIT 1`)
       .bind(...identity).first()) !== null ||
@@ -455,7 +472,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       .bind(...identity).first()) !== null;
   return {
     schemaVersion: 1 as const,
-    coverage: backfilled !== null ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
+    coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
     rows,
   };
 }

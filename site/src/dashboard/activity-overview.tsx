@@ -20,7 +20,7 @@ type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
 type TrendDay = { date: number; searches: number; reads: number };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
-type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "failed" };
+type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
@@ -37,7 +37,7 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
       }, signal)))),
       readCatalog(signal),
     ]);
-    if (usage.some(result => result.coverage === "pending_backfill")) return { kind: "unavailable" };
+    if (usage.some(result => result.coverage === "pending_backfill")) return { kind: "pending" };
     const names = new Map(catalog.skills.map(skill => [skill.skillId as string, skill.name]));
     const byKey = new Map<string, TopSkill>();
     for (const result of usage) for (const { skillUri, reads } of result.rows) {
@@ -145,6 +145,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
         <div className="activity-overview__heading"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
+          : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
           : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">선택 기간에 스킬 읽기 기록이 없습니다.</p>
             : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
