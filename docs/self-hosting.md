@@ -70,8 +70,9 @@ existing ingest switch. No resource IDs or secret values belong in CI logs.
 ## GitHub Actions
 
 The manually dispatched `Production deployment` workflow runs only on `main`.
-It deploys one explicitly selected existing target and serializes deployments
-of that target. It does not provision a team Worker or turn on activity ingest.
+It deploys one explicitly selected existing target. Pages and Activity share a
+concurrency group so their binding check and deploy steps do not run concurrently.
+The workflow does not provision Workers, turn on ingest, or run remote D1 migrations.
 
 Configure a `production` environment and the following secrets:
 
@@ -81,6 +82,41 @@ Configure a `production` environment and the following secrets:
   config paths listed in the workflow to its JSONC file contents as a string.
   Restore all six entries, even if a target is not currently deployed. Keep
   this bundle private; it contains infrastructure identifiers.
+
+For Pages and Activity, set `CLOUDFLARE_ACCOUNT_ID`, `PRODUCTION_PAGES_PROJECT`,
+and `PRODUCTION_ACTIVITY_WORKER` as `production` environment variables from the
+currently serving `skillar.sh` deployment, independently of the deploy bundle.
+The token must also be able to read Pages deployments, Worker deployments and
+versions, and D1 metadata. Run with `bindings_only: true` once for each target
+before authorizing a release. That mode never deploys. A normal deployment
+rechecks immediately before deploying and stops on a mismatch or an unavailable
+API. The check compares D1 UUIDs and names, R2 names (R2 bindings use names, not
+D1-style UUIDs), and service destinations without printing private values.
+The gate covers Pages and Activity only; other deploy targets are unchanged.
+
+### Production D1 release check
+
+After both binding checks pass, compare the approved source's migration files
+with the applied ledger on the verified Accounts and Activity DBs. From the
+respective `site` and `worker` directories, use the verified private configs:
+
+```sh
+# Read-only. Run the corresponding command from site/ and worker/.
+npx --no-install wrangler d1 execute ACCOUNTS --config wrangler.jsonc --remote --command 'SELECT name FROM d1_migrations ORDER BY name' --json
+npx --no-install wrangler d1 execute ACTIVITY --config wrangler.activity.production.jsonc --remote --command 'SELECT name FROM d1_migrations ORDER BY name' --json
+```
+
+Check that the configs point to `migrations` and `activity-migrations`,
+respectively, and use the expected migration ledger. If both lists are clear,
+proceed without applying SQL. If either list is not clear, stop and review the
+pending SQL against the currently serving code. After separate approval, record a
+D1 Time Travel recovery point and confirm rollback compatibility, apply only the
+reviewed pending migrations with `d1 migrations apply` against the same verified
+config, then query the ledger again before deploying Activity and Pages. Record the previous
+Worker version and Pages deployment before deploying. Roll those versions back
+first for an application regression if they are compatible with the schema.
+Code rollback does not undo D1 changes. Do not automatically restore D1; a restore
+can discard subsequent writes and needs a separate recovery decision.
 
 Upload the bundle using stdin, never a command argument containing its values:
 

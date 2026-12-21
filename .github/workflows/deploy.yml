@@ -8,12 +8,16 @@ on:
         type: choice
         required: true
         options: [pages, activity, oauth, team, mcp-auth, mcp]
+      bindings_only:
+        description: Read-only binding check (Pages or Activity only; never deploys)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: production-deploy-${{ inputs.target }}
+  group: production-deploy-${{ (inputs.target == 'pages' || inputs.target == 'activity') && 'dashboard' || inputs.target }}
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +29,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       WRANGLER_SEND_METRICS: 'false'
+      PRODUCTION_PAGES_PROJECT: ${{ vars.PRODUCTION_PAGES_PROJECT }}
+      PRODUCTION_ACTIVITY_WORKER: ${{ vars.PRODUCTION_ACTIVITY_WORKER }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -45,42 +51,63 @@ jobs:
           import { writeFileSync } from 'node:fs';
           const target = process.env.TARGET;
           const path = target === 'pages' ? 'site/wrangler.jsonc' : `worker/wrangler.${target}.production.jsonc`;
-          const configs = JSON.parse(process.env.SKILLAR_PRODUCTION_CONFIGS);
-          if (typeof configs[path] !== 'string') throw new Error(`Missing deployment configuration for ${target}`);
-          writeFileSync(path, configs[path], { mode: 0o600 });
+          try {
+            const configs = JSON.parse(process.env.SKILLAR_PRODUCTION_CONFIGS);
+            if (typeof configs[path] !== 'string') throw new Error();
+            writeFileSync(path, configs[path], { mode: 0o600 });
+          } catch {
+            console.error('Private deployment configuration could not be restored.');
+            process.exitCode = 1;
+          }
           JS
-      - if: inputs.target == 'pages'
+      - name: Verify production bindings (read-only)
+        if: inputs.bindings_only
+        env:
+          TARGET: ${{ inputs.target }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun scripts/production-bindings.mjs
+      - if: ${{ !inputs.bindings_only && inputs.target == 'pages' }}
         run: bun install --frozen-lockfile
         working-directory: local
       # Worker tests and bundles import site/lib (zod etc.), so every target
       # needs site dependencies, not only Pages.
-      - run: npm ci
+      - if: ${{ !inputs.bindings_only }}
+        run: npm ci
         working-directory: site
       # The theme build resolves the Astryx CLI from site node_modules, so it
       # must run after site npm ci (local node_modules has no CLI package).
-      - if: inputs.target == 'pages'
+      - if: ${{ !inputs.bindings_only && inputs.target == 'pages' }}
         run: bun scripts/build-theme.mjs
-      - if: inputs.target == 'pages'
+      - if: ${{ !inputs.bindings_only && inputs.target == 'pages' }}
         run: npm test && npm run build
         working-directory: site
       # Worker tests also import server/ (MCP SDK), matching scripts/verify.mjs.
-      - if: inputs.target != 'pages'
+      - if: ${{ !inputs.bindings_only && inputs.target != 'pages' }}
         run: bun install --frozen-lockfile && bun run build
         working-directory: server
-      - if: inputs.target != 'pages'
+      - if: ${{ !inputs.bindings_only && inputs.target != 'pages' }}
         run: npm ci && npm run typecheck && npm test
         working-directory: worker
+      - name: Verify production bindings before deployment
+        if: ${{ !inputs.bindings_only && (inputs.target == 'pages' || inputs.target == 'activity') }}
+        env:
+          TARGET: ${{ inputs.target }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun scripts/production-bindings.mjs
       - name: Deploy Pages
-        if: inputs.target == 'pages'
+        if: ${{ !inputs.bindings_only && inputs.target == 'pages' }}
         working-directory: site
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx --no-install wrangler pages deploy dist --branch main > "$RUNNER_TEMP/pages-deploy.log" 2>&1
           echo "Pages deployment completed; private Wrangler output is not published."
       - name: Deploy Worker
-        if: inputs.target != 'pages'
+        if: ${{ !inputs.bindings_only && inputs.target != 'pages' }}
         working-directory: worker
         env:
           TARGET: ${{ inputs.target }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.target == 'activity' && vars.CLOUDFLARE_ACCOUNT_ID || '' }}
         run: |
           npx --no-install wrangler deploy --config "wrangler.$TARGET.production.jsonc" --keep-vars > "$RUNNER_TEMP/worker-deploy.log" 2>&1
           echo "Worker deployment completed; private Wrangler output is not published."
