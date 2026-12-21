@@ -1,3 +1,6 @@
+import { agentShelfPath, agentShelfSchema } from "../../shared/dist/agent-shelf.js";
+import { removalOutcome, storedRemoval, storeRemoval } from "./removal-result.ts";
+import type { RemovalTarget, RemovalView } from "./removal-result.ts";
 import { z } from "zod";
 import { mcpConnectionsSchema, mcpPatRequestSchema, mcpPatResponseSchema } from "../../shared/dist/mcp-auth.js";
 import type { McpConnectionSummary } from "../../shared/dist/mcp-auth.js";
@@ -184,6 +187,16 @@ async function mount(): Promise<void> {
   const listStatus = q<HTMLElement>("#list-status");
   const skeleton = q<HTMLElement>("#connections-loading"), toast = q<HTMLElement>("#connections-toast");
   let model = initialModel;
+  let removal = storedRemoval();
+  let present: boolean | null = null;
+  let checking = false;
+  let requestSequence = 0;
+  let assignmentRefresh = 0;
+  const removalView = (): RemovalView | null => {
+    const connection = model.connections.find(item => item.connectionId === removal?.target.connectionId);
+    if (!removal || connection?.kind !== "oauth") return null;
+    return { record: removal, connection, present, checking, outcome: removalOutcome(removal, present), refresh: load, dismiss: dismissRemoval };
+  };
   let focusAfter: string | null = null;
   const notify = (message: string) => {
     renderView(h(Toast, { message, onDismiss: () => notify("") }), toast);
@@ -216,7 +229,7 @@ async function mount(): Promise<void> {
     Object.assign(toggle, { textContent: model.tokenVisible ? "토큰 숨기기" : "토큰 표시", ariaPressed: String(model.tokenVisible) });
     empty.hidden = true;
     if (model.resource !== null) renderView(h(ConnectionsWorkspace, {
-      model, operationMessage: listStatus.textContent ?? "",
+      model, removal: removalView(), beginRemoval, settleRemoval, assignmentRefresh, operationMessage: listStatus.textContent ?? "",
       onUnauthorized: () => dispatch({ type: "load-failed", failure: "signed-out" }),
     }), list);
     else renderView(null, list);
@@ -241,12 +254,65 @@ async function mount(): Promise<void> {
       }
     }
   };
-  const load = async () => {
+  async function load() {
+    const sequence = ++requestSequence;
+    const target = removal?.target;
+    present = null;
+    checking = target !== undefined;
     dispatch({ type: "load" });
-    try { dispatch({ type: "loaded", list: await readConnections() }); }
-    catch (error) { dispatch({ type: "load-failed", failure: classifyFailure(error) }); }
-  };
+    try {
+      const list = await readConnections();
+      if (sequence !== requestSequence) return;
+      dispatch({ type: "loaded", list });
+      const connection = list.connections.find(item => item.connectionId === target?.connectionId);
+      if (target && connection?.kind === "oauth") {
+        if (target.kind === "connection") present = connection.revokedAt === null;
+        else {
+          const shelf = await call(agentShelfPath, agentShelfSchema, { method: "GET" });
+          if (sequence !== requestSequence) return;
+          present = shelf.assignments.some(item => item.connectionId === target.connectionId &&
+            item.skillId === target.skillId && item.digest === target.digest);
+          assignmentRefresh++;
+        }
+      }
+    } catch (error) {
+      if (sequence === requestSequence && (model.phase !== "ready" || classifyFailure(error) === "signed-out")) {
+        dispatch({ type: "load-failed", failure: classifyFailure(error) });
+      }
+    } finally {
+      if (sequence === requestSequence) { checking = false; render(); }
+    }
+  }
+  function beginRemoval(target: RemovalTarget) {
+    removal = { target, id: crypto.randomUUID(), rejected: false };
+    present = null;
+    ++requestSequence;
+    checking = false;
+    storeRemoval(removal);
+    render();
+    return removal.id;
+  }
+  function settleRemoval(id: string, error?: unknown) {
+    if (removal?.id !== id) return;
+    // Admission throttles before dispatching either DELETE. Transport errors and upstream 5xx may hide an applied write.
+    if (error instanceof ConnectionsRequestError && error.status === 429 && error.code === "rate_limited") {
+      removal = { ...removal, rejected: true };
+      if (storedRemoval()?.id === id) storeRemoval(removal);
+    }
+    void load();
+  }
+  function dismissRemoval(id: string) {
+    if (removal?.id !== id) return;
+    if (storedRemoval()?.id === id) storeRemoval(null);
+    removal = null;
+    render();
+  }
   const revoke = async (connectionId: string) => {
+    if (model.phase !== "ready" || model.confirming !== connectionId || model.revoking !== null) return;
+    const oauth = model.connections.some(c => c.connectionId === connectionId && c.kind === "oauth");
+    if (oauth && removal?.target.kind === "connection" && removal.target.connectionId === connectionId &&
+      removalOutcome(removal, present) === "unknown") return;
+    const id = oauth ? beginRemoval({ kind: "connection", connectionId }) : null;
     dispatch({ type: "revoke" });
     listStatus.textContent = "연결을 해제하는 중…";
     render();
@@ -254,11 +320,15 @@ async function mount(): Promise<void> {
     try {
       await revokeConnection(connectionId);
       dispatch({ type: "revoked", connectionId, at: Math.floor(Date.now() / 1000) });
-      listStatus.textContent = "연결을 해제했습니다. 해당 에이전트의 접근이 중단되었습니다.";
+      listStatus.textContent = id ? "" : "연결을 해제했습니다. 해당 에이전트의 접근이 중단되었습니다.";
+      if (id) settleRemoval(id);
       render();
     } catch (error) {
       dispatch({ type: "revoke-failed" });
-      fail(error, listStatus);
+      if (id && classifyFailure(error) !== "signed-out") {
+        listStatus.textContent = "";
+        settleRemoval(id, error);
+      } else fail(error, listStatus);
       render();
     }
   };
@@ -348,6 +418,9 @@ async function mount(): Promise<void> {
     dispatch(action === "revoke" ? { type: "revoke-asked", connectionId } : { type: "revoke-kept" });
   });
   retry.addEventListener("click", () => void load());
+  addEventListener("pageshow", event => {
+    if (event.persisted) { removal = storedRemoval(); void load(); }
+  });
   // A restored back/forward cache page must not show a token that was on screen when the person left.
   addEventListener("pagehide", () => dispatch({ type: "token-dismissed" }));
   render();

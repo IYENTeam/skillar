@@ -1,3 +1,4 @@
+import type { RemovalTarget, RemovalView } from "./removal-result";
 import {createElement as h} from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "./mcp-connections";
@@ -63,7 +64,33 @@ function readView() {
   };
 }
 
-export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }: {
+function RecentRemoval({ result }: { result: RemovalView }) {
+  const { record, connection, present, checking, outcome } = result;
+  const assignment = record.target.kind === "assignment" ? record.target : null;
+  const current = present === null ? "확인하지 못했습니다." : assignment
+    ? (present ? "이 버전이 배정되어 있습니다." : "이 버전이 배정되어 있지 않습니다.")
+    : (present ? (connection.expiresAt <= Date.now() / 1000 ? "만료됨" : "활성") : "해제됨");
+  return h("section", { className: "note connection-removal-result", "aria-label": "직전 해제 요청" },
+    h("p", null, assignment ? "스킬 배정 해제 · " : "OAuth 연결 해제 · ", connection.name,
+      assignment && h("span", null, " · 스킬 ", h("code", null, assignment.skillId), " · 버전 ", h("code", null, assignment.digest))),
+    h("div", { role: "status" },
+      h("p", null, "현재 상태: ", checking ? "확인 중…" : current),
+      h("p", null, "직전 결과: ", outcome === "complete" ? "해제 완료" : outcome === "retry"
+        ? (assignment && (connection.revokedAt !== null || connection.expiresAt <= Date.now() / 1000)
+          ? "해제가 반영되지 않았습니다. 활성 OAuth 연결에서만 다시 시도할 수 있습니다."
+          : "요청이 끝났지만 해제가 반영되지 않았습니다. 해당 연결의 관리 화면에서 다시 시도할 수 있습니다.")
+        : "해제 결과를 아직 확인하지 못했습니다.")),
+    outcome !== "complete" && h("button", { type: "button", className: "button secondary", disabled: checking,
+      onClick: () => void result.refresh() }, "상태 다시 확인"),
+    outcome === "complete" && h("button", { type: "button", className: "button secondary",
+      onClick: () => result.dismiss(record.id) }, "결과 닫기"));
+}
+
+export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, removal, beginRemoval, settleRemoval, assignmentRefresh = 0 }: {
+  readonly removal?: RemovalView | null;
+  readonly assignmentRefresh?: number;
+  readonly beginRemoval?: (target: RemovalTarget) => string;
+  readonly settleRemoval?: (id: string, error?: unknown) => void;
   readonly model: Model; readonly operationMessage: string; readonly onUnauthorized: () => void;
 }) {
   const [view, setView] = useState(readView);
@@ -127,14 +154,18 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     check();
     return () => clearTimeout(timer);
   }, [expiresAt]);
-  const rows = connectionRows(model, devices, Date.now() / 1000).filter(row => row.status !== "해제됨");
+  const allRows = connectionRows(model, devices, Date.now() / 1000);
+  const rows = allRows.filter(row => row.status !== "해제됨");
   const filtered = rows.filter(row => (!view.kind.length || view.kind.includes(row.kind)) &&
     (!view.status.length || view.status.includes(row.status)) &&
     `${row.name} ${row.id}`.toLocaleLowerCase("ko").includes(view.q.toLocaleLowerCase("ko")));
   const busy = loading || model.phase === "checking" || model.phase === "loading";
   const countKnown = !busy && !failure && model.phase === "ready";
-  const current = rows.find(row => row.id === selected);
+  const current = allRows.find(row => row.id === selected && (row.status !== "해제됨" ||
+    removal?.record.target.connectionId === row.id));
   const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
+  const inPanel = removal && selected === removal.record.target.connectionId && current;
+  const blockedRemoval = removal?.outcome === "unknown" ? removal.record.target : null;
   const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
   const columns: readonly TableColumn<Row>[] = [
     { id: "name", label: "이름 / 토큰", value: row => row.name, render: row =>
@@ -171,6 +202,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     onUnauthorized,
   };
   return h("div", null,
+    removal && !inPanel && h(RecentRemoval, { result: removal }),
     assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
       h("h2", null, "스킬을 배정할 연결"),
       assignable.length === 0 ? h("p", null, "활성 OAuth 연결이 없습니다. ",
@@ -209,6 +241,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
       returnFocus: opener,
       onClose: () => select(null),
     }, current ? h("div", { "data-id": current.id },
+      inPanel && removal && h(RecentRemoval, { result: removal }),
       operationMessage && h("p", { role: "status", className: "note", "data-operation-status": "" }, operationMessage),
       h(KeyValueGrid, { entries: [
         { label: "식별자", value: h("code", null, current.id) },
@@ -227,12 +260,14 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
           h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
           h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
           h("a", { href: "/#connect" }, "재연결 안내 보기"))
-        : h(ConnectionAssignments, { key: current.id, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus })),
+        : h(ConnectionAssignments, { key: `${current.id}:${assignmentRefresh}`, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
+          ...(beginRemoval && { beginRemoval }), ...(settleRemoval && { settleRemoval }),
+          blockedRemoval: inPanel && blockedRemoval?.kind === "assignment" ? blockedRemoval : null })),
       current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },
         model.confirming === current.id ? [
           h("button", { className: "button secondary", type: "button", "data-action": "keep" }, "연결 유지"),
-          h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"),
+          h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null || (blockedRemoval?.kind === "connection" && blockedRemoval.connectionId === current.id) }, "연결 해제 확인"),
           h("p", { className: "note" }, "이 연결을 사용하는 에이전트의 접근이 즉시 중단됩니다. 되돌릴 수 없으며 이미 기록된 활동은 대시보드에 남습니다."),
-        ] : h("button", { className: "button danger", type: "button", "data-action": "revoke", disabled: model.revoking !== null }, "연결 해제…")))
+        ] : h("button", { className: "button danger", type: "button", "data-action": "revoke", disabled: model.revoking !== null || (blockedRemoval?.kind === "connection" && blockedRemoval.connectionId === current.id) }, "연결 해제…")))
       : h("p", null, "이 연결이 받은 목록에 없습니다. 필터를 닫거나 목록을 다시 확인하세요.")));
 }
