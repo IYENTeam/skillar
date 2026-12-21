@@ -179,7 +179,17 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     // 좁은 상대 시각 열("방금/12일 전"). 아직 기록이 없으면 미측정을 명시한다.
     { id: "activity", label: "활동 기록", value: row => row.mcp
       ? (row.mcp.recordActivity ? "허용" : "꺼짐")
-      : row.device ? describeConsent(row.device.consent) : "—" },
+      : row.device ? describeConsent(row.device.consent) : "—",
+      render: row => {
+        if (row.mcp) return row.mcp.recordActivity ? "허용" : "꺼짐";
+        if (!row.device) return "—";
+        const summary = describeConsent(row.device.consent);
+        const retention = /\d+일 보존\.?/.exec(summary);
+        if (!retention) return summary;
+        return h("span", null, summary.slice(0, retention.index),
+          h("span", { className: "connection-retention" }, retention[0]),
+          summary.slice(retention.index + retention[0].length));
+      } },
     { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
       render: row => row.mcp ? date(row.mcp.expiresAt) : "—" },
     { id: "lastUsed", label: "최근 사용", value: row => row.lastUsedAt ?? 0, render: row =>

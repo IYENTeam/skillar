@@ -129,7 +129,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
   } satisfies React.InputHTMLAttributes<HTMLInputElement>;
   return h("form", { className: compact ? "search search--compact" : "search", onSubmit: submit, role: "search", "aria-label": "내 스킬 검색" },
     h("div", { className: "search__row" },
-      compact ? h(Input, { ...searchProps, inputRef: input, label: "내 스킬 검색" })
+      compact ? h(Input, { ...searchProps, inputRef: input, label: "내 스킬 검색", icon: false })
         : h("label", { id: "search-title", className: "field-label", for: searchId }, "내 스킬 검색",
           h(ComboboxInput, { ...searchProps, inputRef: input })),
       compact ? h(IconButton, { label: failed ? "다시 시도" : "검색", icon: "search", size: "sm", type: "submit", disabled: busy })
