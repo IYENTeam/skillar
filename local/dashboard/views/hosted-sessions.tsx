@@ -316,6 +316,18 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   const [request, setRequest] = useState<{ cursor: SessionIndexEvents["nextCursor"] }>({ cursor: null });
   const [eventKind, setEventKind] = useState("all");
   const [selectedEvent, setSelectedEvent] = useState<string>();
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed">();
+  const copySessionId = async () => {
+    setCopyStatus(undefined);
+    try {
+      await navigator.clipboard.writeText(sessionId);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
+    }
+  };
+  const copyMessage = copyStatus === "copied" ? "전체 세션 ID를 복사했습니다." :
+    copyStatus === "failed" ? "세션 ID를 복사하지 못했습니다." : "";
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
@@ -359,7 +371,18 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
     <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
     <div className="dashboard-body-hero hs-detail-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
-    <p>{label(source)}{row && <> · {full(row.lastEventMs)}</>} · 세션 <code>{sessionId}</code></p></div>
+    <p className="hs-detail-meta">
+      <span className="hs-detail-context">
+        <span className="hs-detail-source" title={label(source)}>{label(source)}</span>
+        {row && <> <span>· {full(row.lastEventMs)}</span></>}
+      </span>{" "}
+      <span className="hs-detail-id">· 세션 <code>{sessionId.slice(0, 8)}</code>
+        <button type="button" className="hs-copy-id" aria-label="전체 세션 ID 복사" title={copyMessage || "전체 세션 ID 복사"} onClick={copySessionId}>
+          <Icon name={copyStatus === "copied" ? "check" : copyStatus === "failed" ? "close" : "copy"} />
+        </button>
+      </span>
+      <span className="sr-only" role="status">{copyMessage}</span>
+    </p></div>
     {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}</div>
     <div className="hs-detail-grid">
       <section aria-labelledby="hs-timeline-title">
