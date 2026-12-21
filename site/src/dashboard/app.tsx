@@ -165,13 +165,13 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     state.status === "loading" ? loading : state.message;
   // 출처 없음 온보딩은 삭제됐다(오너 ts 1795051070.800359): 빈 스킬 뷰가 그 자리에 선다.
   const checklist = profiles.status === "ready" && !hasViewableSources
-    ? (emptyView === "sessions" ? <UploadOffEmpty /> : <SkillsEmpty />) : <HomeChecklist
+    ? (emptyView === "sessions" ? <UploadOffEmpty settingsHref="/dashboard/?view=settings#dashboard-management" /> : <SkillsEmpty />) : <HomeChecklist
     state={profiles.status === "ready" ? "choose" : profiles.status}
     message={profiles.message} technical={profiles.technical} onRetry={reload}
     stale={hasViewableSources} />;
   return (
     <>
-      {emptyView === "skills" && overviewOnly !== false && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
+      {emptyView === "skills" && overviewOnly && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
       {!allSources && <div className="dash-account">
         <div className="account-user">
           <div>

@@ -91,11 +91,13 @@ function openUploadConsent() {
 
 // 요청문: 빈 상태는 "업로드 꺼짐 · 켜기" 한 줄. 켜기는 기존 기기 업로드 동의 토글 위치를 연다.
 // /sessions/ 독립 화면에서 출처가 하나도 없을 때도 같은 빈 상태를 쓴다(site app.tsx).
-export function UploadOffEmpty() {
+export function UploadOffEmpty({ settingsHref }: { settingsHref?: string }) {
   return (
     <section aria-live="polite" className="upload-off">
       <p className="upload-off__line">업로드 꺼짐 ·{" "}
-        <button type="button" className="text-link" onClick={openUploadConsent}>켜기</button>
+        {settingsHref
+          ? <a className="text-link" href={settingsHref}>켜기</a>
+          : <button type="button" className="text-link" onClick={openUploadConsent}>켜기</button>}
       </p>
     </section>
   );
