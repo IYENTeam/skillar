@@ -233,6 +233,13 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-sessions-main .dash-embed:has(.hs-detail) { background: transparent; }
 .dashboard-sessions-main .hs-detail-grid > section { border: 0; padding: 0; border-radius: 0; background: transparent; }
 .dashboard-sessions-main .hs-detail > .hs-detail-hero { border-bottom: 1px solid var(--dash-line); padding-block-end: 16px; }
+.dashboard-sessions-main .hs-detail-context { overflow-wrap: anywhere; }
+.dashboard-sessions-main .hs-detail-id { display: inline-flex; align-items: center; flex: none; gap: .3em; white-space: nowrap; vertical-align: middle; }
+.dashboard-sessions-main .hs-copy-id {
+  display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
+}
+.dashboard-sessions-main .hs-copy-id:hover { color: var(--dash-ink); }
 #hs-detail-title { font-size: 28px; line-height: 1.3; }
 .hosted-screen .account-main .hs-detail-grid h2 { font-family: 'Dashboard Session Headings', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif; font-size: 18px; font-weight: 800; color: var(--dash-ink); }
 .dashboard-sessions-main .hs-event-panel dl,
@@ -451,7 +458,10 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   }
   .dashboard-sessions-main .hs-detail-hero :is(p,code) { font-size: 15px; line-height: 1.4; }
   .dashboard-sessions-main .hs-detail-hero > div:has(> h1) { flex: 1 1 auto; min-width: 0; }
-  .dashboard-sessions-main .hs-detail-hero > div:has(> h1) p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dashboard-sessions-main .hs-detail-meta { display: flex; align-items: center; gap: .3em; white-space: nowrap; }
+  .dashboard-sessions-main .hs-detail-context { display: flex; gap: .3em; min-width: 0; }
+  .dashboard-sessions-main .hs-detail-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dashboard-sessions-main .hs-copy-id { height: 1.4em; font-size: inherit; }
   .dashboard-sessions-main .hs-detail-summary { flex: none; }
   .dashboard-sessions-main .hs-list .session-table-frame .hs-table td { vertical-align: middle; }
   .dashboard-sessions-main .hs-list :is(.session-toolbar select,.hs-shortcut,.session-toolbar__count,.lf-time-period .lf-select-value,.lf-time-period select),
