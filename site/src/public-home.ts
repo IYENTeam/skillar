@@ -1,4 +1,4 @@
-export {};
+import { sessionResponseSchema } from "../lib/account";
 
 const endpoint = "https://skillar.sh/mcp";
 const jsonConfig = (entry: Record<string, string>) =>
@@ -51,6 +51,32 @@ const home = element("home");
 const connect = element("connect");
 const local = element("local");
 const header = element("homeBar");
+const accountLink = element<HTMLAnchorElement>("homeAccount");
+
+async function updateAccountLink() {
+  let signedIn = false;
+  try {
+    const response = await fetch("/auth/session", {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) {
+      const session = sessionResponseSchema.safeParse(await response.json());
+      signedIn = session.success && session.data.user !== null;
+    }
+  } catch {
+    // Keep sign-in reachable when the session lookup fails.
+  }
+  accountLink.href = signedIn ? "/dashboard/" : "/login/";
+  accountLink.textContent = signedIn ? "대시보드" : "로그인";
+}
+
+void updateAccountLink();
+addEventListener("pageshow", (event) => {
+  if (event.persisted) void updateAccountLink();
+});
 const select = element<HTMLSelectElement>("client");
 const copyStatus = element("copyStatus");
 const connectedStatus = element("connectedStatus");
