@@ -167,7 +167,21 @@ export async function runCloudStep(
       if (cursor !== null && migration !== null) {
         const staged = requireJob(migration.payload);
         const stagedCursor = blobs.cursor(migration.stream_id);
-        if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
+        if (staged.kind === "migration" && staged.begin.purpose === "backfill" &&
+            staged.begin.consentVersion < self.consent.version) {
+          // Unlike an initial snapshot, a backfill cannot create or move the live
+          // cursor, even if its completion response was lost. Verify that the
+          // live stream can resume before discarding the obsolete spool copy.
+          const { head: remote, start } = await readCommittedCursor(
+            blobs, http, connection, head.sourceDomain, self.consent, cursor.ack_sequence);
+          if (start?.sequence !== cursor.ack_sequence || start.journalThrough !== cursor.ack_cut ||
+              remote?.sequence !== cursor.ack_sequence || remote.journalThrough !== cursor.ack_cut) {
+            throw new CloudSyncError("consent_pending_boundary_unverified");
+          }
+          blobs.discardStream(migration.stream_id);
+          migration = null;
+          blobs.prune();
+        } else if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
             (stagedCursor?.ack_sequence ?? 0) === 0) {
           // Staged by an earlier reconnect of this same device; the server must
           // reject a second initial epoch (migration_epoch_required). It was

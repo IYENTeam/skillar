@@ -181,8 +181,7 @@ export class CloudBlobs {
         AND substr(stream_id, 0 - length(?)) = ? AND ack_sequence > 0`)
       .get(sourceDomain, snapshotId, snapshotId) !== null;
   }
-  /** A staged batch that was never acked never left this device; dropping it is
-   * local-only cleanup of a stale spool entry, never a server change. */
+  /** Remove a local spool stream after the caller has reconciled its server effects. */
   discardStream(streamId: string): void {
     z.string().min(1).max(512).parse(streamId);
     this.#transaction(() => {
