@@ -100,11 +100,15 @@ details > summary .icon { vertical-align:-3px; margin-right:4px; }
 
 #connection-peek { z-index: 5; }
 .connection-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.connection-assign-action { color: var(--ink); background: transparent; border: 1px solid var(--dash-line); border-radius: 5px; min-height: 32px; padding-inline: 10px; white-space: nowrap; }
+.connection-assign-action, .connection-revoke { background: transparent; border: 0; min-height: 32px; padding-inline: 0; white-space: nowrap; cursor: pointer; }
+.connection-assign-action { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .connection-card .connection-row-actions button { margin-top: 8px; min-height: 44px; }
-.connection-revoke { color: var(--dash-accent); background: transparent; border: 1px solid var(--dash-line); border-radius: 5px; min-height: 32px; padding-inline: 10px; }
+.connection-revoke { color: var(--dash-accent); }
 .connection-revoke-confirm { border: 1px solid var(--dash-line); border-radius: 8px; padding: 12px; margin-block: 12px; }
 
 #open-connections-tools[hidden] { display: none; }
 .connections-desktop-list caption { caption-side: top; height: 0; padding: 0; font-size: 0; line-height: 0; }
-.connections-list-section > .panel__head { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.connections-token-intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2); }
+.connections-token-intro p { margin: 0; }
+.connections-list-title { display: flex; align-items: baseline; gap: var(--s2); }
+.connections-count { font-size: var(--small); font-weight: 500; color: var(--muted); }
