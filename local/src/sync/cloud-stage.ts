@@ -13,7 +13,7 @@ import { preparedPath, preparedSchema } from "./cloud-prepare.js";
 import { journalHead, readJournal } from "./journal.js";
 import type { Mutation } from "./tables.js";
 import { MAX_SNAPSHOT_ROWS } from "./cloud-wire.js";
-import type { Consent, UploadScope } from "./cloud-wire.js";
+import type { Consent, ContentRow, UploadScope } from "./cloud-wire.js";
 
 export const CLOUD_TIME_END = 8_640_000_000_000_000;
 
@@ -52,7 +52,9 @@ export async function stageBaseline(
   const historical = consent.mode === "managed-content" && consent.backfill !== undefined;
   const scope = cloudScope(connection, consent, historical);
   let snapshotId: string = randomUUID();
-  let cut = head.cut;
+  // An empty baseline covers no revisions. Replay the journal through the
+  // consent filter, even if first sync starts well after approval.
+  let cut = 0;
   let records: readonly Mutation[] = [];
   if (historical) {
     const prepared = preparedSchema.parse(JSON.parse(
@@ -101,23 +103,25 @@ export async function stageLive(
   if (cursor === null) throw new CloudSyncError("baseline_required");
   if (head.cut < cursor.ack_cut) throw new CloudSyncError("source_history_rewound");
   if (head.cut === cursor.ack_cut) return null;
-  const rows: Mutation[] = [];
-  let after = cursor.ack_cut;
-  for (;;) {
-    const page = readJournal(source, { after, through: head.cut });
-    if (page.length === 0) break;
-    rows.push(...page);
-    if (rows.length > MAX_SNAPSHOT_ROWS) throw new CloudSyncError("journal_pressure");
-    after = page[page.length - 1]!.revision;
-  }
   // A grant that covers history AND future can carry both in the same fixed cut.
   const historical = consent.mode === "managed-content" && consent.backfill !== undefined &&
     consent.backfill.range.toMs === CLOUD_TIME_END;
   const scope = cloudScope(connection, consent, historical);
-  const transformed = await coveredRows(consent, scope, rows);
+  const rows: ContentRow[] = [];
+  let excluded = 0;
+  let after = cursor.ack_cut;
+  for (;;) {
+    const page = readJournal(source, { after, through: head.cut });
+    if (page.length === 0) break;
+    const covered = await coveredRows(consent, scope, page);
+    rows.push(...covered.rows);
+    excluded += covered.excluded;
+    if (rows.length > MAX_SNAPSHOT_ROWS) throw new CloudSyncError("journal_pressure");
+    after = page[page.length - 1]!.revision;
+  }
   return stageCdcJob(blobs, {
     streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
     generation: connection.generation, consent, scope, after: cursor.ack_cut,
-    cut: head.cut, rows: transformed.rows, excluded: transformed.excluded,
+    cut: head.cut, rows, excluded,
   });
 }

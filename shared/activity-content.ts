@@ -252,12 +252,16 @@ export async function transformContentRows(
   for (const input of rows) {
     const local = localRowSchema.parse(input);
     const { beforeValues, ...wire } = local;
+    // Check raw times too: rounding a fractional mtime must not move a
+    // pre-consent value into the allowed window.
     const row = contentRowSchema.parse({ ...wire, values: normalizeTimes(local.table, wire.values) });
+    checkTimes(wire, scope);
     checkTimes(row, scope);
     // Delete before-images provide local range evidence, never wire data.
     if (beforeValues !== undefined && beforeValues !== null) {
-      const before = normalizeTimes(local.table, beforeValues);
-      checkTimes(contentRowSchema.parse({ ...wire, operation: "upsert", values: before }), scope);
+      const before = contentRowSchema.parse({ ...wire, operation: "upsert", values: normalizeTimes(local.table, beforeValues) });
+      checkTimes({ ...before, values: beforeValues }, scope);
+      checkTimes(before, scope);
     }
     const key = allowsKey(consent, scope, row.table) ? row.key :
       await hashContent(encoder.encode(`${row.table}\0${row.key}`));

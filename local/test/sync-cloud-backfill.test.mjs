@@ -15,6 +15,7 @@ test("historical backfill interleaves with live CDC and cannot reset its acknowl
   const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
   assert.equal((await step()).phase, "queued");
   assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "queued"); // Acknowledge the consent-filtered initial journal.
   assert.equal((await step()).phase, "caught-up");
   const prepared = await prepareCloudSnapshot(f.home, f.source);
   await f.setConsent(grant(prepared, { version: 2 }));

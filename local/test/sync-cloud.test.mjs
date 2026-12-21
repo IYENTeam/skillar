@@ -46,7 +46,7 @@ for (const expired of [false, true]) test(`lost receipt body resumes identical p
   const stream = liveStream(f.connection.instanceId, baseline.sourceDomain);
   const pending = spool.pending(stream);
   assert.ok(pending);
-  assert.equal(spool.cursor(stream).ack_cut, baseline.cut);
+  assert.equal(spool.cursor(stream).ack_cut, 0);
   spool.close();
   const calls = f.calls.length;
   assert.equal((await step()).phase, "retry");
@@ -115,7 +115,7 @@ test("expired chunks without a committed CDC receipt never advance the connector
   assert.equal((await f.remote.rows("SELECT count(*) n FROM ingest_receipts"))[0].n, 0);
   spool = new CloudBlobs(join(f.home, "cloud", "spool.sqlite"));
   assert.equal(spool.pending(stream).batch_id, pending.batch_id);
-  assert.equal(spool.cursor(stream).ack_cut, baseline.cut);
+  assert.equal(spool.cursor(stream).ack_cut, 0);
   spool.close();
 });
 
@@ -200,6 +200,7 @@ test("future-only baseline skips history and revoked pending consent cannot send
   const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
   assert.equal((await step()).phase, "queued");
   assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "queued");
   assert.equal((await step()).phase, "caught-up");
   f.db.prepare("INSERT INTO sessions(id,runtime,started_at,first_prompt) VALUES('new','codex',2000,'new allowed')").run();
   f.loseNextReceipt("/v1/activity/batches");
@@ -212,4 +213,40 @@ test("future-only baseline skips history and revoked pending consent cannot send
   const pausedAt = f.calls.length;
   assert.equal((await step()).phase, "paused");
   assert.equal(f.calls.length, pausedAt);
+});
+
+test("first sync filters at approval, replays a lost ACK, and only then reports caught-up", async t => {
+  const f = await fixture(t);
+  const grantedAtMs = Date.now();
+  const event = f.db.prepare(`INSERT INTO events
+    (id, ts, kind, source, session_id, attribution_method, runtime, skill_uri)
+    VALUES (?, ?, ?, 'mcp', 'session', 'explicit', 'codex', ?)`);
+  event.run('before', grantedAtMs - 1, 'search', null);
+  await f.setConsent(grant(null, { grantedAtMs }));
+  event.run('search', grantedAtMs, 'search', null);
+  event.run('read', grantedAtMs + 1, 'load', 'skill://local/qa/test/SKILL.md');
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  assert.equal((await step()).phase, 'queued');
+  assert.equal((await step()).acknowledgedCut, 0);
+  f.loseNextReceipt('/v1/activity/batches');
+  assert.equal((await step()).phase, 'retry');
+  assert.equal((await step({ resume: true })).acknowledgedCut, journalHead(f.db).cut);
+  assert.equal((await step()).phase, 'caught-up');
+  const receipts = await f.remote.rows('SELECT batch_id FROM ingest_receipts');
+  assert.equal(receipts.length, 1);
+  const restored = await f.remote.send('readCdc', {
+    sourceDomain: journalHead(f.db).sourceDomain, batchId: receipts[0].batch_id,
+  });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body.rows.filter(row => row.table === 'events').map(row => row.values.id), ['search', 'read']);
+  assert.deepEqual((await f.remote.rows('SELECT entity_key FROM event_facts ORDER BY entity_key')).map(r => r.entity_key), ['read', 'search']);
+  const usage = await f.remote.api('/v1/activity/skill-usage', {
+    deviceId: f.connection.deviceId, generation: f.connection.generation,
+    sourceDomain: journalHead(f.db).sourceDomain, projectId: 'device:device-a', rootId: null,
+    consentVersion: 1, range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null,
+  });
+  assert.equal(usage.status, 200);
+  assert.deepEqual(await usage.json(), { schemaVersion: 1, coverage: 'current', rows: [
+    { skillUri: 'skill://local/qa/test/SKILL.md', agent: 'codex', reads: 1, exposures: 0 },
+  ] });
 });
