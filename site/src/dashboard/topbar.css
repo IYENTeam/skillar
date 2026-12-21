@@ -14,7 +14,7 @@ body.dashboard-top-tabs {
   --dash-muted: #705c50;
   --dash-line: #e5d5cb;
   --dash-accent: #a44933;
-  --dash-width: 1260px;
+  --dash-width: 1196px;
   height: auto;
   min-height: 100dvh;
   display: block;
@@ -76,14 +76,20 @@ body.dashboard-top-tabs > header.app-topbar.shell::before { display: none; }
 .dashboard-tabs a[aria-current="page"] { border-color: var(--dash-accent); color: var(--dash-accent); font-weight: 700; }
 .dashboard-top-tabs #app-jump { justify-self: end; color: inherit; min-width: 44px; min-height: 44px; justify-content: center; }
 .dashboard-top-tabs #app-jump svg { width: 24px; height: 24px; }
-.dashboard-profile { position: relative; margin: 0; }
+.dashboard-top-tabs .dashboard-profile {
+  position: relative;
+  justify-self: end;
+  margin: 0 5px 0 0;
+  padding: 0;
+  background: transparent;
+}
 .dashboard-top-tabs .dashboard-profile > summary {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
   color: inherit;
-  min-width: 54px;
+  inline-size: 44px;
+  block-size: 44px;
   min-height: 44px;
   padding: 0;
   cursor: pointer;
@@ -96,11 +102,11 @@ body.dashboard-top-tabs > header.app-topbar.shell::before { display: none; }
 .dashboard-profile__initials {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--dash-accent) 13%, var(--dash-panel));
-  color: var(--dash-accent);
+  color: var(--dash-ink);
   font-size: 12px;
   font-weight: 700;
 }
@@ -167,10 +173,20 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 }
 .dashboard-top-tabs :is(.skill-reads-period, .connections-location, .panel__head) > select:where(:not(#mcp-agent)) { background: var(--dash-panel); }
 .dashboard-connections-main #connections-app > .panel { background: transparent; border: 0; box-shadow: none; padding-inline: 0; }
-.dashboard-connections-main .connections-command { min-height: 64px; padding: 8px 16px; border-radius: 10px; background: color-mix(in srgb, var(--dash-ink) 7%, var(--dash-paper)); }
+.dashboard-connections-main .connections-command { margin-block-start: 10px; min-height: 64px; padding: 8px 16px; border-radius: 10px; background: color-mix(in srgb, var(--dash-ink) 7%, var(--dash-paper)); }
 .dashboard-connections-main .connections-command #mcp-command { margin: 0; padding: 0; border: 0; background: transparent; color: var(--dash-ink); }
 .dashboard-connections-main .connections-command .button.secondary { border: 0; background: transparent; color: var(--dash-ink); }
-.dashboard-connections-main .panel__head > #mcp-agent { border: 0; background-color: transparent; padding-inline-start: 0; }
+.dashboard-connections-main .panel__head > #mcp-agent {
+  border: 0;
+  padding-inline: 0 28px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 8'%3E%3Cpath d='m1 1 6 6 6-6' fill='none' stroke='%2390786c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 2px center / 14px 8px no-repeat;
+}
+@media (forced-colors: active) {
+  .dashboard-connections-main .panel__head > #mcp-agent { appearance: auto; background-image: none; }
+}
+@media (min-width: 768px) {
+  .dashboard-connections-main .connections-command { margin-block-start: 22px; }
+}
 .dashboard-connections-main [aria-labelledby="endpoint-title"] > p:first-of-type,
 .dashboard-connections-main .connections-token-intro { margin-block-start: 16px; }
 .dashboard-connections-main :is(.connections-token-section, .connections-list-section) { border-block-start: 1px solid var(--dash-line); padding-block-start: 28px; }
@@ -183,11 +199,11 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-top-tabs .skill-reads-stat + .skill-reads-stat { padding-top: 8px; border-top: 1px solid var(--dash-line); }
 }
 
-.dashboard-connections-main .connections-location { display: flex; gap: 0; min-inline-size: 0; padding: 0; border: 0; box-shadow: inset 0 -1px var(--dash-line); }
+.dashboard-connections-main .connections-location { display: flex; gap: 28px; min-inline-size: 0; margin-inline: 0; padding: 0; border: 0; box-shadow: inset 0 -1px var(--dash-line); }
 .dashboard-connections-main .connections-location label { position: relative; cursor: pointer; }
 .dashboard-connections-main .connections-location input { position: absolute; opacity: 0; }
-.dashboard-connections-main .connections-location span { display: grid; place-items: center; min-height: 44px; padding-inline: 20px; border-bottom: 2px solid var(--dash-line); }
-.dashboard-connections-main .connections-location input:checked + span { color: var(--dash-accent); border-color: currentColor; }
+.dashboard-connections-main .connections-location span { display: grid; place-items: center; min-height: 44px; border-bottom: 2px solid transparent; }
+.dashboard-connections-main .connections-location input:checked + span { color: var(--dash-ink); font-weight: 750; border-color: var(--dash-accent); }
 .dashboard-connections-main .connections-location input:focus-visible + span { outline: 2px solid var(--dash-accent); outline-offset: -2px; }
 .dashboard-connections-main .connections-list-section { margin-top: 28px; }
 .dashboard-connections-main .connections-toolbar { justify-content: flex-end; }
@@ -303,9 +319,6 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 /* Align the hosted screens to the dashboard reference; leave embedded/local shells alone. */
 .dashboard-top-tabs :focus-visible { outline-color: var(--dash-accent); }
 .dashboard-top-tabs > .skip:not(:focus-visible) { clip-path: inset(50%); }
-.dashboard-top-tabs .dashboard-profile,
-.dashboard-top-tabs .dashboard-profile > summary { background: transparent; border: 0; box-shadow: none; }
-.dashboard-profile__initials { background: var(--dash-accent); color: var(--dash-paper); }
 .dashboard-sessions-main :is(.snapshot,.dash-embed):has(.hs-list),
 .dashboard-sessions-main .hs-list .session-table-frame,
 .dashboard-skills-main .skill--full,
@@ -385,6 +398,7 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-skills-main .skills-library-toolbar .search__row > button {
     inset-block: auto; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   }
+  .dashboard-connections-main :is(#endpoint-title, #connections-token-title, #connections-title) { font-size: 20px; font-weight: 750; line-height: 1.3; }
   .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 0; padding-block: 6px; }
   .dashboard-connections-main .connections-command button { align-self: center; }
   .dashboard-connections-main #connections-app > .panel { padding: 4px 0 0; }
@@ -497,7 +511,6 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-connections-main .connections-grid .ui-table td:is([data-column="scope"],[data-column="activity"]) { word-break: keep-all; }
 }
 @media (min-width: 1200px) {
-  .dashboard-connections-main .connections-command { margin-block-start: 12px; }
   .dashboard-connections-main :is(.connections-token-section, .connections-list-section) { padding-block-start: 36px; }
   .dashboard-connections-main .connections-grid .ui-table td[data-column="activity"] { white-space: nowrap; }
 }

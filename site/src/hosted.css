@@ -56,7 +56,7 @@
   box-sizing: border-box; height: var(--lf-control-height); min-height: var(--lf-control-height);
   font-size: var(--lf-text-sm);
 }
-.hosted-screen summary:not([class*="lf-"], .lf-chart__data summary, .app-breadcrumb summary) {
+.hosted-screen summary:not([class*="lf-"], .lf-chart__data summary, .app-breadcrumb summary, .dashboard-profile > summary) {
   padding: var(--lf-space-1) var(--lf-space-3); border: 0 solid var(--lf-border); border-radius: var(--lf-radius-md);
   background: var(--lf-secondary); color: var(--lf-secondary-foreground);
   font: var(--lf-weight-regular) var(--lf-text-sm)/var(--lf-leading-sm) var(--lf-font-sans);
@@ -87,7 +87,7 @@
   .hosted-screen .button.secondary:not(:disabled):hover { background: var(--lf-accent); text-decoration: none; }
   .hosted-screen .button.primary:not(:disabled):hover { background: color-mix(in oklab,var(--lf-primary) 90%,transparent); }
   .hosted-screen .button.danger:not(:disabled):hover { background: color-mix(in oklab,var(--lf-destructive) 90%,transparent); }
-  .hosted-screen summary:not([class*="lf-"], .lf-chart__data summary, .app-breadcrumb summary):hover { background: color-mix(in oklab,var(--lf-secondary) 80%,transparent); }
+  .hosted-screen summary:not([class*="lf-"], .lf-chart__data summary, .app-breadcrumb summary, .dashboard-profile > summary):hover { background: color-mix(in oklab,var(--lf-secondary) 80%,transparent); }
 }
 .hosted-screen .panel {
   border: var(--lf-border-width) solid var(--lf-border); border-radius: var(--lf-radius-lg);
