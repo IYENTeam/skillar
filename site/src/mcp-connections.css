@@ -108,7 +108,6 @@ details > summary .icon { vertical-align:-3px; margin-right:4px; }
 
 #open-connections-tools[hidden] { display: none; }
 .connections-desktop-list caption { caption-side: top; height: 0; padding: 0; font-size: 0; line-height: 0; }
-.connections-token-intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2); }
-.connections-token-intro p { margin: 0; }
+.connections-token-intro { margin: 0; }
 .connections-list-title { display: flex; align-items: center; gap: var(--s2); }
 .connections-count { display: inline-grid; place-items: center; min-inline-size: 28px; min-block-size: 28px; padding-inline: 6px; border-radius: 999px; background: color-mix(in srgb, var(--dash-ink) 10%, var(--dash-paper)); font-size: var(--small); font-weight: 500; color: var(--dash-ink); font-variant-numeric: tabular-nums; }
