@@ -5,7 +5,7 @@ import { parseOtlpLogs } from "./otlp.js";
 import { applyCapture } from "./redact.js";
 
 export type IngestChange = { sessionId: string; attribution: Attribution; event?: CanonicalEvent };
-export type IngestStore = Pick<Store, "append" | "hasSourceKey" | "upsertSession" | "openSessions" | "traceSession" | "reattribute" | "findEventByToolUseId" | "countIngest" | "reconcileLoads">;
+export type IngestStore = Pick<Store, "append" | "directActivityGrant" | "hasSourceKey" | "upsertSession" | "openSessions" | "traceSession" | "reattribute" | "findEventByToolUseId" | "countIngest" | "reconcileLoads">;
 export type IngestDeps = {
   store: IngestStore;
   captureLevel: CaptureLevel | (() => CaptureLevel);
@@ -55,7 +55,7 @@ function capture(event: CanonicalEvent, level: CaptureLevel): CanonicalEvent {
  * rejected `ingest_error`, and swallowed so one bad event never breaks a batch or blocks an agent.
  * Returns undefined for an event the store already had (a replayed record), which is counted nowhere and published nowhere.
  */
-export function ingest(event: CanonicalEvent, deps: IngestDeps): Attribution | undefined {
+export function ingest(event: CanonicalEvent, deps: IngestDeps, directGrant?: string): Attribution | undefined {
   try {
     // A replay has to be dropped here: attribute() upserts the session and the load map is written before append could reject it.
     if (event.sourceKey !== undefined && deps.store.hasSourceKey(event.sourceKey)) return undefined;
@@ -70,7 +70,7 @@ export function ingest(event: CanonicalEvent, deps: IngestDeps): Attribution | u
     }
     // Attribution can upsert a session even when append later rejects a replay.
     if (attribution.sessionId !== "unattributed") deps.sessionChanged?.(attribution.sessionId);
-    const inserted = deps.store.append(captured, attribution);
+    const inserted = deps.store.append(captured, attribution, directGrant);
     if (captured.loadId && attribution.sessionId !== "unattributed") remember(deps.state.loadSessions, captured.loadId, attribution.sessionId);
     if (typeof captured.data.requestId === "string" && attribution.sessionId !== "unattributed") remember(deps.state.loadSessions, `request:${captured.data.requestId}`, attribution.sessionId);
     if (!inserted) return undefined;

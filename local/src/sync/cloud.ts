@@ -8,7 +8,7 @@ import { deliverCloudJob } from "./cloud-delivery.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
 import { bindSource } from "./cloud-prepare.js";
-import { stageBaseline, stageLive } from "./cloud-stage.js";
+import { consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
@@ -86,10 +86,11 @@ export async function runCloudStep(
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
-    bindSource(sourcePath, connection);
+    bindSource(sourcePath, connection, self.consent.version);
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
+      const boundary = consentBoundary(source, connection, self.consent, head);
       // A re-approval of the same device mints a new instanceId; resolve the
       // stream by device+source so the existing epoch is resumed, not rebuilt.
       const streamId = blobs.liveStreamFor(connection.deviceId, head.sourceDomain)
@@ -128,10 +129,17 @@ export async function runCloudStep(
       batch = migrationTurn ? migration : batch ?? migration;
       if (batch === null) return save("caught-up", {
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,
+        ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
       if (isPaused(home)) return save("paused");
       validatePending(self.consent, batch.payload);
       const job = requireJob(batch.payload);
+      if (job.boundary?.instanceId !== boundary.instanceId || job.boundary.cut !== boundary.cut ||
+          (job.kind === "cdc" && job.selection !== liveSelection(self.consent))) {
+        // The server may already have committed a pending batch. Do not resend
+        // its chunks or replace its sequence without reconciling that receipt.
+        throw new CloudSyncError("consent_pending_boundary_unverified");
+      }
       const result = await deliverCloudJob(blobs,
         new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0), batch);
       if (result.accepted) {

@@ -444,14 +444,16 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
-  // A zero-cut empty baseline cannot hide unprojected history. Require an
+  // An empty baseline cannot hide unprojected history. Require an
   // incremental receipt for every content manifest before trusting its totals.
   const coverage = await env.ACTIVITY.prepare(`
     WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?,?,?,?))
     SELECT
       EXISTS (SELECT 1 FROM skill_usage_backfills JOIN source USING(account_id,generation,device_id,source_domain)) AS backfilled,
       EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE state='complete' AND purpose='initial' AND cut=0 AND json_type(begin_json,'$.backfill')='null')
+        WHERE state='complete' AND purpose='initial' AND json_type(begin_json,'$.backfill')='null'
+          AND json_type(begin_json,'$.counts')='object'
+          AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0))
       AND NOT EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
         WHERE state='complete' AND purpose='backfill')
       AND NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)

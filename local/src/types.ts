@@ -81,7 +81,8 @@ export type HeatmapDto = { tz: string; weekStart: 0 | 1; bucketHours: 1 | 2 | 4;
 export type SkillWeekDto = { weeks: string[]; rows: { uri: SkillUri; name: string; counts: number[] }[] };
 export interface Store {
   // Returns false when the row was already stored (same id or source_key) and nothing was written.
-  append(event: CanonicalEvent, attribution: Attribution): boolean;
+  append(event: CanonicalEvent, attribution: Attribution, directGrant?: string): boolean;
+  directActivityGrant?(): string | undefined;
   // True when an event derived from that agent record is already stored, so a replay can be dropped before anything mutates.
   hasSourceKey(sourceKey: string): boolean;
   openSessions(runtime: RuntimeId, since: number): { id: string; startedAt: number; lastActivityAt: number; ref: SessionRef }[];
