@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
-import { Database } from "bun:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
+import { Database, SQLiteError } from "bun:sqlite";
 import { createCatalog } from "../catalog/index.js";
 import { loadConfig, resolveSkillarHome, resolveHome } from "../config.js";
 import { PACKS } from "../packs/registry.js";
@@ -19,6 +20,8 @@ export type DoctorReport = { ok: boolean; version: string; checks: DoctorCheck[]
 
 const HOOK_LIMIT_S = 5;
 const HERDR_TIMEOUT_MS = 2000;
+const INDEX_LOCK_TIMEOUT_MS = 5000;
+const INDEX_LOCK_RETRY_MS = 50;
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -182,6 +185,30 @@ function ftsCheck(): DoctorCheck {
   }
 }
 
+type IndexedSkill = { uri: string; manifest_digest: string };
+
+async function readIndexedSkills(path: string): Promise<IndexedSkill[] | undefined> {
+  const deadline = performance.now() + INDEX_LOCK_TIMEOUT_MS;
+  do {
+    try {
+      const db = new Database(path, { readonly: true });
+      try {
+        return db.prepare("SELECT uri, manifest_digest FROM skills WHERE removed_at IS NULL").all() as IndexedSkill[];
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      // SQLite keeps the primary result code in the low byte of extended codes.
+      const primaryCode = error instanceof SQLiteError ? error.errno & 0xff : undefined;
+      if (primaryCode !== 5 /* SQLITE_BUSY */ && primaryCode !== 6 /* SQLITE_LOCKED */) throw error;
+    }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    await delay(Math.min(INDEX_LOCK_RETRY_MS, remaining));
+  } while (performance.now() < deadline);
+  return undefined;
+}
+
 async function catalogChecks(config: SkillarConfig, skillarHome: string): Promise<{ checks: DoctorCheck[]; families: SkillFamily[] }> {
   const catalog = createCatalog({ roots: config.roots, log: () => undefined });
   try {
@@ -202,18 +229,17 @@ async function catalogChecks(config: SkillarConfig, skillarHome: string): Promis
       checks.push({ name: "index_freshness", status: "warn", code: "index_missing", detail: `${path} not created yet; start the daemon` });
       return { checks, families };
     }
-    const db = new Database(path, { readonly: true });
-    try {
-      const rows = db.prepare("SELECT uri, manifest_digest FROM skills WHERE removed_at IS NULL").all() as { uri: string; manifest_digest: string }[];
-      const indexed = new Map(rows.map((r) => [r.uri, r.manifest_digest]));
-      const live = catalog.list();
-      const stale = live.filter((e) => indexed.get(e.uri) !== e.manifestDigest).length + rows.filter((r) => !live.some((e) => e.uri === r.uri)).length;
-      checks.push(stale === 0
-        ? { name: "index_freshness", status: "ok", detail: `${live.length} skill(s) indexed and current` }
-        : { name: "index_freshness", status: "fail", code: "index_stale", detail: `${stale} skill(s) differ between the catalog and ${path}; restart the daemon` });
-    } finally {
-      db.close();
+    const rows = await readIndexedSkills(path);
+    if (!rows) {
+      checks.push({ name: "index_freshness", status: "fail", code: "index_lock_timeout", detail: `${path} is locked; could not read the index within ${INDEX_LOCK_TIMEOUT_MS} ms` });
+      return { checks, families };
     }
+    const indexed = new Map(rows.map((r) => [r.uri, r.manifest_digest]));
+    const live = catalog.list();
+    const stale = live.filter((e) => indexed.get(e.uri) !== e.manifestDigest).length + rows.filter((r) => !live.some((e) => e.uri === r.uri)).length;
+    checks.push(stale === 0
+      ? { name: "index_freshness", status: "ok", detail: `${live.length} skill(s) indexed and current` }
+      : { name: "index_freshness", status: "fail", code: "index_stale", detail: `${stale} skill(s) differ between the catalog and ${path}; restart the daemon` });
     return { checks, families };
   } finally {
     catalog.close();

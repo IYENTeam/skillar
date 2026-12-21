@@ -25,9 +25,9 @@ export function writeStub(bin, name, log) {
   return path;
 }
 
-export function runCli(args, env, { nodeArgs = [] } = {}) {
+export function runCli(args, env, { nodeArgs = [], timeout } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...nodeArgs, MAIN, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [...nodeArgs, MAIN, ...args], { env, timeout, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (c) => (stdout += c));
