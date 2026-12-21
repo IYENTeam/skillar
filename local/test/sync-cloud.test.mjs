@@ -252,9 +252,7 @@ for (const skew of [-600_000, 600_000]) test(`direct activity storage and receip
   assert.equal(restored.status, 200);
   const expected = skew < 0 ? ['offline-read'] : ['early', 'offline-read'];
   assert.deepEqual(restored.body.rows.filter(row => row.table === 'events').map(row => row.values.id), expected);
-  for (const row of restored.body.rows.filter(row => row.table === 'sessions')) {
-    assert.deepEqual(Object.keys(row.values).sort(), ['id', 'runtime', 'started_at']);
-  }
+  assert.ok(restored.body.rows.every(row => row.table === 'events'));
   assert.deepEqual((await f.remote.rows('SELECT entity_key FROM event_facts ORDER BY entity_key')).map(r => r.entity_key), expected);
   const usage = await f.remote.api('/v1/activity/skill-usage', {
     deviceId: f.connection.deviceId, generation: f.connection.generation,
@@ -272,6 +270,49 @@ for (const skew of [-600_000, 600_000]) test(`direct activity storage and receip
   assert.equal((await step({ resume: true })).phase, 'local-only');
   assert.deepEqual(f.calls.slice(before).map(call => call.path), ['/v1/devices/self']);
   assert.equal((await f.remote.rows('SELECT batch_id FROM ingest_receipts')).length, 1);
+});
+
+test("two direct batches preserve known session starts and keep unknown starts distinct", async t => {
+  const f = await fixture(t);
+  const store = createStore(f.db);
+  const known = store.upsertSession({ runtime: "codex", runtimeSessionId: "known" }, 500);
+  const unknown = store.upsertSession({ runtime: "codex", runtimeSessionId: "unknown" }, 600);
+  await f.setConsent(grant(null));
+  bindSource(f.source, f.connection, 1);
+  const sourceDomain = journalHead(f.db).sourceDomain;
+  // Model a real session fact indexed under an earlier approval.
+  await f.remote.db.prepare(`INSERT INTO session_facts
+    (account_id,generation,device_id,source_domain,entity_key,revision,facts_json,runtime,started_ms)
+    VALUES ('account-a',1,'device-a',?,?,1,'{}','codex',500)`).bind(sourceDomain, known).run();
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "caught-up");
+
+  for (const [ts, events] of [[2000, 1], [3000, 2]]) {
+    for (const sessionId of [known, unknown]) {
+      assert.equal(store.append({ id: `${sessionId}:${ts}`, ts, kind: "search", source: "mcp",
+        ref: { runtime: "codex" }, data: {} }, { sessionId, method: "runtime_id" }, store.directActivityGrant()), true);
+    }
+    assert.equal((await step()).phase, "queued");
+    assert.equal((await step()).phase, "caught-up");
+    const response = await f.remote.api("/v1/activity/sessions", {
+      deviceId: "device-a", generation: 1, sourceDomain, projectId: "device:device-a", rootId: null,
+      consentVersion: 1, range: { fromMs: 1000, toMs: 8_640_000_000_000_000 }, backfill: null,
+    });
+    assert.equal(response.status, 200);
+    const { sessions } = await response.json();
+    assert.equal(sessions.length, 2);
+    for (const [sessionId, startedMs] of [[known, 500], [unknown, null]]) {
+      const session = sessions.find(row => row.sessionId === sessionId);
+      assert.ok(session, sessionId);
+      assert.equal(session.startedMs, startedMs);
+      assert.equal(session.firstEventMs, 2000);
+      assert.equal(session.lastEventMs, ts);
+      assert.equal(session.events, events);
+    }
+  }
+  assert.equal((await f.remote.rows("SELECT batch_id FROM ingest_receipts")).length, 2);
 });
 
 test("upgrade holds a legacy pending batch without sending chunks or moving the cursor", async t => {

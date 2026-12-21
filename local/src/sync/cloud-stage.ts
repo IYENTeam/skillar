@@ -151,18 +151,13 @@ export async function stageLive(
   const rows: ContentRow[] = [];
   let excluded = 0, cut = after, bytes = Buffer.byteLength('{"schemaVersion":2,"rows":[]}');
   let processed = 0;
-  for (const group of page) {
-    const [event] = group;
-    if (event === undefined) throw new CloudSyncError("direct_activity_missing");
-    const covered = await coveredRows(consent, scope, [event]);
-    const documents = covered.rows.length === 0 ? [] : [
-      ...covered.rows, ...(await coveredRows(consent, scope, group.slice(1))).rows,
-    ];
+  for (const event of page) {
+    const { rows: documents, excluded: omitted } = await coveredRows(consent, scope, [event]);
     const size = documents.reduce((total, row) => total + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
     if (bytes + size > MAX_CONTENT_BYTES && processed > 0) break;
     rows.push(...documents);
     bytes += size;
-    excluded += covered.excluded;
+    excluded += omitted;
     cut = event.revision;
     processed++;
   }

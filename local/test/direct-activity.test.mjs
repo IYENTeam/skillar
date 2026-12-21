@@ -24,9 +24,9 @@ for (const ts of [1, 900_000]) test(`only grant-bound direct observations are se
     store.append(event("in-flight"), attribution, staleGrant);
     store.append(event("search"), attribution, store.directActivityGrant());
     store.append(event("read", "load"), attribution, store.directActivityGrant());
-    const rows = readDirectActivity(db, "grant-2", 0, journalHead(db).cut).flat();
+    const rows = readDirectActivity(db, "grant-2", 0, journalHead(db).cut);
     assert.deepEqual(rows.filter(row => row.table === "events").map(row => row.values.id), ["search", "read"]);
-    assert.ok(rows.filter(row => row.table === "sessions").every(row => !("first_prompt" in row.values)));
+    assert.ok(rows.every(row => row.table === "events"));
     assert.ok(!JSON.stringify(rows).includes("not for upload"));
   } finally {
     store.close();
