@@ -114,7 +114,7 @@ test("session read queries use event_facts_session, never a table scan", async t
   }
 });
 
-test("session list/count/filter-options over the real ingest path (D1 triggers), no start time invented", async t => {
+test("session list/count/filter-options use the observed runtime without inventing a start time", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [
     ev("e1", "search", 10, "codex", { sessionId: "s1", revision: 0 }),
@@ -125,7 +125,7 @@ test("session list/count/filter-options over the real ingest path (D1 triggers),
   const list = await read(f, "/v1/activity/sessions", begin, { limit: 1 });
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.deepEqual(list.body.sessions, [{ sessionId: "s1", startedMs: null, firstEventMs: 10, lastEventMs: 20,
-    events: 2, reads: 1, searches: 1, runtime: null,
+    events: 2, reads: 1, searches: 1, runtime: "codex",
     skills: [{ skillId: SKILL, digest: null, firstReadMs: 20, reads: 1 }] }]);
   assert.deepEqual(list.body.nextCursor, { lastEventMs: 20, sessionId: "s1" });
   const next = await read(f, "/v1/activity/sessions", begin, { limit: 1, cursor: list.body.nextCursor });
@@ -134,7 +134,7 @@ test("session list/count/filter-options over the real ingest path (D1 triggers),
   assert.deepEqual(facet.body.sessions.map(s => s.sessionId), ["s2"]);
   assert.equal((await read(f, "/v1/activity/sessions/count", begin, { searchWithoutRead: true })).body.total, 1);
   assert.equal((await read(f, "/v1/activity/sessions/count", begin, {})).body.total, 2);
-  assert.deepEqual((await read(f, "/v1/activity/sessions/filter-options", begin)).body.runtimes, [{ runtime: null, sessions: 2 }]);
+  assert.deepEqual((await read(f, "/v1/activity/sessions/filter-options", begin)).body.runtimes, [{ runtime: "codex", sessions: 2 }]);
   assert.equal((await f.api("/v1/activity/sessions", { ...scopeOf(begin), deviceId: "device-b" })).status, 403);
   console.log("rowsRead list/count:", list.body.rowsRead, (await read(f, "/v1/activity/sessions/count", begin, {})).body.rowsRead);
 });
