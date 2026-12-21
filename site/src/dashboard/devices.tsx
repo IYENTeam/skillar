@@ -134,7 +134,6 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
   const settings = useRef<HTMLDetailsElement | null>(null);
   const settingsSummary = useRef<HTMLElement | null>(null);
   const canUpload = device.consent.mode === "managed-content";
-  const uploadOn = canUpload && ingestEnabled;
   const enableUpload = async () => {
     setBusy(true);
     setMessage("이전 선택을 확인하는 중…");
@@ -145,7 +144,10 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
         onChanged();
         return;
       }
-      setReactivation({ version: current.version, draft: reactivationDraft(current.previousContentKinds) });
+      setReactivation({
+        version: current.version,
+        draft: reactivationDraft(current.previousContentKinds, current.previousRetention),
+      });
       if (settings.current !== null) settings.current.open = true;
       settingsSummary.current?.focus();
       setMessage("");
@@ -176,10 +178,10 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
         <div className="device__upload">
           <button className="button secondary" type="button" disabled={busy}
             onClick={canUpload ? disableUpload : enableUpload}>
-            {canUpload ? uploadOn ? "업로드 끄기" : "업로드 동의 철회" : "업로드 켜기"}
+            {canUpload ? "업로드 끄기" : "업로드 켜기"}
           </button>
           <p className="note">{canUpload
-            ? "동의를 철회하면 이 기기의 활동은 로컬에만 남아요."
+            ? "이 기기의 새 활동은 더 이상 올라가지 않아요. 이미 올라간 기록은 지워지지 않아요"
             : "업로드는 세부 설정에서 동의를 저장한 뒤 시작돼요."}</p>
         </div>
       )}

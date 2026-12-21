@@ -2,7 +2,7 @@ import { z } from "zod";
 import { privateSkillScopes } from "../../../shared/dist/private-skills.js";
 import { dashboardPaths, dashboardProfilesSchema } from "../../../shared/dist/activity-dashboard.js";
 import type { DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
-import { consentSchema } from "../../../shared/dist/activity-consent.js";
+import { consentSchema, retentionSchema } from "../../../shared/dist/activity-consent.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import { contentKindSchema } from "../../../shared/dist/activity-schema.js";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
@@ -36,6 +36,7 @@ const deviceListSchema = z.object({
 const consentStateSchema = z.object({
   version: z.number().int().nonnegative(), consent: consentSchema,
   previousContentKinds: z.array(contentKindSchema).optional(),
+  previousRetention: retentionSchema.optional(),
 });
 const grantSchema = z.object({
   grant: z.string().min(32).max(128), deviceId: z.string().min(1), expiresAt: z.number().int(),

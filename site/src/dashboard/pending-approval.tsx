@@ -190,7 +190,6 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
             ))}
             {mode === "managed-content" && (
               <>
-                <p className="note">{DIRECT_ACTIVITY_COPY}</p>
                 {CONTENT_KINDS.map(kind => (
                   <label className="choice" key={kind}>
                     <input type="checkbox" checked={kinds.includes(kind)}

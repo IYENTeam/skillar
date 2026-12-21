@@ -4,7 +4,7 @@ import { consentSchema } from "../../shared/dist/activity-consent.js";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { createGrant, GRANT_SCOPES, routes } from "../src/dashboard/api.ts";
 import { readFile } from "node:fs/promises";
-import { buildConsent, draftFromConsent, emptyDraft, projectIdFor, reactivationDraft } from "../src/dashboard/consent.ts";
+import { buildConsent, describeConsent, draftActivityCopy, draftFromConsent, emptyDraft, projectIdFor, reactivationDraft } from "../src/dashboard/consent.ts";
 import { connectSteps, grantFileName, grantFileText } from "../src/dashboard/grant.ts";
 import { AVAILABILITY_COPY, mergeReports, snapshotLines } from "../src/dashboard/status.ts";
 
@@ -105,6 +105,24 @@ test("explicit all-history consent covers the prepared snapshot without date inp
   });
 });
 
+test("the device summary and settings describe the same approved live and snapshot scope", () => {
+  const direct = "앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요.";
+  const snapshot = { ...fullDraft.backfill, enabled: true, snapshotId: "snap", journalCut: "7", from: "1000", to: "2000" };
+  const cases = [
+    [fullDraft.backfill, direct],
+    [snapshot, `이 스냅샷에서 지정한 기간의 과거 기록에 선택한 내용 범주를 적용해요. ${direct}`],
+    [{ ...snapshot, allHistory: true }, "이 스냅샷의 모든 날짜와 앞으로의 기록에 선택한 내용 범주를 적용해요"],
+    [{ ...snapshot, to: "8640000000000000" }, "이 스냅샷에서 지정한 기간의 기록과 앞으로의 기록에 선택한 내용 범주를 적용해요"],
+  ];
+  for (const [backfill, expected] of cases) {
+    const built = buildConsent({ ...fullDraft, backfill }, deviceId, 0, now);
+    assert.equal(built.ok, true);
+    const settingsCopy = draftActivityCopy(draftFromConsent(built.consent).backfill);
+    assert.ok(settingsCopy.startsWith(expected), settingsCopy);
+    assert.ok(describeConsent(built.consent).endsWith(settingsCopy));
+  }
+});
+
 test("saved historical consent preserves sub-minute bounds when submitted again", () => {
   const saved = { ...buildConsent(fullDraft, deviceId, 0, now).consent, backfill: {
     version: 1, snapshotId: "snap", journalCut: 7,
@@ -192,8 +210,13 @@ test("snapshot lines report pending, stale and failed states separately from emp
 });
 
 test("reactivation preserves selected categories and never defaults to all content", () => {
-  assert.deepEqual(reactivationDraft().kinds, []);
-  assert.equal(reactivationDraft().serverProcessing, false);
+  const defaults = reactivationDraft();
+  assert.deepEqual(defaults.kinds, []);
+  assert.equal(defaults.serverProcessing, false);
+  assert.deepEqual([defaults.contentDays, defaults.projectionDays, defaults.backupDays], ["30", "30", "30"]);
+  assert.equal(defaults.backfill.enabled, false);
+  const previous = reactivationDraft(["query"], { contentDays: 7, projectionDays: 14, backupDays: 0 });
+  assert.deepEqual([previous.contentDays, previous.projectionDays, previous.backupDays], ["7", "14", "0"]);
   const built = buildConsent(reactivationDraft(["query"]), deviceId, 2, now);
   assert.equal(built.ok, true);
   assert.equal(built.consent.mode, "managed-content");

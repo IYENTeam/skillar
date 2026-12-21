@@ -80,7 +80,7 @@ test("turning upload off and explicitly saving the previous selection resumes on
   now++;
   search("while-off");
   const state = await (await readDeviceConsent(principal, deviceId, env)).json();
-  const draft = reactivationDraft(state.previousContentKinds);
+  const draft = reactivationDraft(state.previousContentKinds, state.previousRetention);
   assert.deepEqual(draft.kinds, ["query"]);
   assert.equal(state.version, 2);
   assert.equal((await step()).phase, "local-only");

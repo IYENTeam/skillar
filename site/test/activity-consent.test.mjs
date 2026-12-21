@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { signCookie, SESSION_COOKIE } from "../lib/auth.ts";
 import { activityRequest } from "../lib/activity-routes.ts";
+import { buildConsent, reactivationDraft } from "../src/dashboard/consent.ts";
 import { activityDb } from "./helpers/activity-db.mjs";
 
 const now = 1_800_000_000;
@@ -81,7 +82,40 @@ test("two consent writers cannot overwrite each other and local-only revokes the
   assert.equal(f.db.prepare("SELECT count(*) n FROM device_consents").get().n, 2);
   assert.deepEqual(await (await f.request(path, user)).json(), {
     version: 2, consent: { mode: "local-only" }, previousContentKinds: ["prompt"],
+    previousRetention: { contentDays: 30, projectionDays: 30, backupDays: 30 },
   });
+});
+
+test("reactivation restores the previous categories and retention but not backfill", async t => {
+  const f = await fixture(t), user = await f.user("a"), device = await f.connect(user);
+  const path = `/api/devices/${device.deviceId}/consent`;
+  const save = async (baseVersion, consent) => {
+    const response = await f.request(path, { ...user, method: "POST", body: { baseVersion, consent } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const contentKinds = ["query", "path"];
+  const retention = { contentDays: 7, projectionDays: 7, backupDays: 7 };
+  await save(0, { ...grant(device.deviceId), contentKinds, retention,
+    backfill: { version: 1, snapshotId: "fixture", journalCut: 1, range: { fromMs: 0, toMs: 1 } },
+  });
+  await save(1, { mode: "local-only" });
+
+  const state = await (await f.request(path, user)).json();
+  assert.deepEqual(state, {
+    version: 2, consent: { mode: "local-only" }, previousContentKinds: contentKinds, previousRetention: retention,
+  });
+  const draft = reactivationDraft(state.previousContentKinds, state.previousRetention);
+  assert.deepEqual(draft.kinds, contentKinds);
+  assert.deepEqual([draft.contentDays, draft.projectionDays, draft.backupDays], ["7", "7", "7"]);
+  assert.equal(draft.backfill.enabled, false);
+  const built = buildConsent(draft, device.deviceId, state.version, now * 1000);
+  assert.equal(built.ok, true);
+  const saved = await save(state.version, built.consent);
+  assert.deepEqual(saved.consent.contentKinds, contentKinds);
+  assert.deepEqual(saved.consent.retention, retention);
+  assert.equal(saved.consent.backfill, undefined);
+  assert.deepEqual(await (await f.request(path, user)).json(), saved);
 });
 
 test("foreign users and revoked browser sessions cannot read or replace device consent", async t => {

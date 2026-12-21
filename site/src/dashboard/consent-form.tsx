@@ -4,7 +4,7 @@ import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { describeFailure, isUnauthorized, writeConsent } from "./api";
 import type { ConsentState } from "./api";
 import {
-  CONTENT_KINDS, CONTENT_KIND_COPY, DEFAULT_RETENTION_DAYS, MAX_BACKUP_DAYS, DIRECT_ACTIVITY_COPY, METADATA_UNAVAILABLE_COPY, buildConsent, draftFromConsent, isExactMilliseconds, projectIdFor,
+  CONTENT_KINDS, CONTENT_KIND_COPY, DEFAULT_RETENTION_DAYS, MAX_BACKUP_DAYS, ALL_HISTORY_COPY, METADATA_UNAVAILABLE_COPY, buildConsent, draftActivityCopy, draftFromConsent, isExactMilliseconds, projectIdFor,
 } from "./consent";
 import type { BackfillDraft, ConsentDraft, ConsentMode } from "./consent";
 import { Radio } from "../../../local/dashboard/foundation/controls/choices";
@@ -52,7 +52,6 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
   }));
   const id = (name: string) => `consent-${deviceId}-${name}`;
   const uploads = draft.mode !== "local-only";
-  const fullHistory = draft.backfill.enabled && draft.backfill.allHistory;
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -95,9 +94,7 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
       {draft.mode === "managed-content" && (
         <fieldset className="consent__group" disabled={busy}>
           <legend>내용 범주</legend>
-          {!fullHistory && <p className="note">{DIRECT_ACTIVITY_COPY}</p>}
-          {draft.backfill.enabled && !fullHistory && <p className="note">아래에서 고른 종류는 정한 기간의 과거 기록에만 적용돼요.</p>}
-          {fullHistory && <p className="note">여기에서 체크한 범주만 업로드됩니다. 저장된 동의가 있으면 해당 선택을 표시합니다.</p>}
+          {!(draft.backfill.enabled && draft.backfill.allHistory) && <p className="note">{draftActivityCopy(draft.backfill)}</p>}
           {CONTENT_KINDS.map(kind => (
             <label className="choice" key={kind}>
               <input type="checkbox" checked={draft.kinds.includes(kind)}
@@ -148,8 +145,8 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
               <label className="choice">
                 <input type="checkbox" disabled={busy} checked={draft.backfill.allHistory}
                   onChange={event => patchBackfill({ allHistory: event.currentTarget.checked })} />
-                <span><strong>이 준비된 스냅샷의 모든 과거 기록 허용</strong>
-                  <span className="choice__detail">바로 이 스냅샷에 기록된 모든 날짜를 포함합니다. 날짜 범위를 직접 고르려면 체크하지 마세요.</span>
+                <span><strong>{draft.mode === "managed-content" ? ALL_HISTORY_COPY : "이 스냅샷의 모든 날짜 허용"}</strong>
+                  <span className="choice__detail">날짜 범위를 직접 고르려면 체크하지 마세요.</span>
                 </span>
               </label>
               {!draft.backfill.allHistory && <div className="consent__fields">
@@ -173,6 +170,7 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
       )}
       <div className="cluster">
         <button className="button primary" type="submit" disabled={busy}>동의 저장</button>
+        {initialDraft !== undefined && <span className="note">지금은 업로드가 꺼져 있어요. 동의를 저장해야 업로드를 시작해요</span>}
         <span className="note" role="status" aria-live="polite">{message}</span>
       </div>
     </form>
