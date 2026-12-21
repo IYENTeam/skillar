@@ -110,8 +110,4 @@
 @media (max-width: 650px) {
   .activity-overview__lower { row-gap: 26px; }
   .activity-overview__popular li > :nth-child(2) { font-family: inherit; font-weight: 700; }
-  .trend-searches { --trend-color: var(--dash-accent); }
-  .trend-reads { --trend-color: var(--dash-muted); }
-  .activity-overview__legend span::before { border-color: var(--dash-accent); }
-  .activity-overview__legend span + span::before { border-color: var(--dash-muted); }
 }

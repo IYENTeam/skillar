@@ -25,7 +25,7 @@ export const PAGE_SIZE = 7;
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 export const runtimeLabel = (runtime: string | null): string =>
-  runtime === null ? "알 수 없음" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
+  runtime === null || runtime === "unknown" ? "실행 환경 미제공" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
 export const KIND_LABEL: Record<string, string> = {
   session_start: "세션 시작", prompt: "요청문", search: "검색", load: "스킬 읽기", read_file: "파일 읽기",
   native_skill: "기본 스킬", llm_call: "모델 호출", tool_call: "도구 호출", session_end: "세션 종료",
@@ -281,7 +281,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
             <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
               <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
                 <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
-              <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">알 수 없음</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
+              <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">{runtimeLabel(row.runtime)}</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
               <td className="cell-hscounts hs-counts" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>

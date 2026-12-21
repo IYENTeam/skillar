@@ -31,6 +31,7 @@ export function kstIsoWeek(timestamp: number): string {
 const relativeTime = new Intl.RelativeTimeFormat("ko-KR", { numeric: "auto" });
 export function formatRelative(ms: number, now: number) {
   const minutes = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (minutes === 0) return "방금";
   if (minutes < 60) return relativeTime.format(-minutes, "minute");
   if (minutes < 1440) return relativeTime.format(-Math.floor(minutes / 60), "hour");
   return relativeTime.format(-Math.floor(minutes / 1440), "day");

@@ -9,6 +9,7 @@ import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time"
 import { formatWhen, shortId } from "./status";
 import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
+import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
 import "./activity-overview.css";
 
 const metrics = [
@@ -166,7 +167,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
             const skill = result.top.kind === "ready" ? result.top.rows.find(row => row.key === skillId)?.name : undefined;
             return <li key={JSON.stringify([session.source, session.sessionId])}>
             <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
-              <strong>{session.runtime === "claude-code" ? "Claude Code" : session.runtime === "codex" ? "Codex" : session.runtime ?? "실행 환경 미제공"}</strong>
+              <strong>{runtimeLabel(session.runtime)}</strong>
               <span className="activity-overview__session-meta"><code>{skill ?? shortId(session.sessionId)}</code><time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
             </a>
             <span className="activity-overview__recent-icon" aria-hidden="true">
