@@ -8,7 +8,7 @@ import { App as LocalViews } from "../../../local/dashboard/main";
 import { UploadOffEmpty } from "../../../local/dashboard/views/sessions";
 import { configureHostedSources } from "../../../local/dashboard/views/hosted-sessions";
 import type { SessionUser } from "../../lib/account.ts";
-import { describeFailure, failureOf, isUnauthorized, readProfiles, readSession } from "./api";
+import { ACTIVITY_DISABLED_MESSAGE, describeFailure, failureOf, isActivityDisabled, isUnauthorized, readProfiles, readSession } from "./api";
 import type { SessionState } from "./api";
 import { CommandsDisclosure } from "./commands-panel";
 import { SearchProviderSettings } from "./search-provider";
@@ -24,7 +24,7 @@ import type { RequestFailure } from "./status";
 import { dashboardPaths, dashboardQuerySchema, dashboardReferenceSchema, dashboardReportStatusSchema, dashboardResultPartRequestSchema } from "../../../shared/dist/activity-dashboard.js";
 
 type Loaded<T> = {
-  readonly status: "loading" | "ready" | "failed"; readonly data: T | null;
+  readonly status: "loading" | "ready" | "disabled" | "failed"; readonly data: T | null;
   readonly message: string; readonly technical: string; readonly completedLoads: number;
 };
 type Phase = SessionState | { readonly kind: "checking" } | { readonly kind: "expired" };
@@ -46,6 +46,10 @@ function useLoad<T>(
       if (!active || isAbort(error)) return;
       if (isUnauthorized(error)) {
         onUnauthorized();
+        return;
+      }
+      if (isActivityDisabled(error)) {
+        setState(current => ({ ...current, status: "disabled", data: null, message: ACTIVITY_DISABLED_MESSAGE, technical: "" }));
         return;
       }
       setState(current => ({ ...current, status: "failed", message: describeFailure(error, action),
@@ -149,7 +153,8 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const openingSessions = emptyView === "sessions" && profiles.status === "ready" && hasViewableSources && dismissedAutoSelect.current === null;
   const readyList = list.filter(profile => profile.availability === "ready");
   const lastReceived = readyList.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null);
-  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" : "출처를 읽지 못했습니다";
+  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" :
+    profiles.status === "disabled" ? ACTIVITY_DISABLED_MESSAGE : "출처를 읽지 못했습니다";
   const lastReceivedLabel = profiles.status === "ready" ? formatWhen(lastReceived)
     : lastReceived === null ? receiptStatus : `${formatWhen(lastReceived)} (이전 확인값 · ${receiptStatus})`;
   const current = selected === null ? null : list.find(profile => profileKey(profile) === profileKey(selected)) ?? selected;

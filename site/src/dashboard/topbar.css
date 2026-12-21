@@ -241,6 +241,8 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-skills-main .skill-row-arrow { position: absolute; inset-inline-end: 8px; inset-block-start: 50%; transform: translateY(-50%); color: var(--dash-accent); font-size: 1.2em; }
 @media (max-width: 640px) {
   .dashboard-skills-main .skills-table-main .ui-table td[data-column="updated"] { padding-inline-end: 32px; }
+  .dashboard-skills-main .skills-table-main .ui-table tbody tr:has(td[data-column="name"]) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-skills-main .skill-table-name { min-inline-size: 0; max-inline-size: 100%; }
   .dashboard-skills-main .skill-row-arrow { inset-inline-end: -2px; }
 }
 .dashboard-skills-main .skill-table-name { position: relative; padding-inline-start: 36px; }

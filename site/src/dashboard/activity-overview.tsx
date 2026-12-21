@@ -7,7 +7,7 @@ import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
 import { formatWhen, shortId } from "./status";
-import { isUnauthorized, readProfiles } from "./api";
+import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
 import "./activity-overview.css";
 
@@ -22,7 +22,7 @@ type RecentSession = { source: string; sessionId: string; lastEventMs: number; r
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
-  | { kind: "disconnected" | "unavailable" | "failed" };
+  | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
 const dayMs = 86_400_000;
@@ -104,7 +104,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
       if (request.aborted) return;
       if (isUnauthorized(error)) { expire(); return; }
-      update({ kind: error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
+      update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
     });
     return () => controller.abort();
   }, [signal, onUnauthorized, period, attempt]);
@@ -133,6 +133,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
+      {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
     </div>
     {result?.kind === "ready" && <div className="activity-overview__lower">

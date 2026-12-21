@@ -49,6 +49,17 @@ test("Pages API and v1 routes are routed but remain disabled by default", async 
   assert.ok(routes.include.includes("/auth/*"));
 });
 
+test("disabled activity lists have a distinct 404 without changing unknown routes", async t => {
+  const f = await fixture(t);
+  f.env.ACTIVITY_ENABLED = "false";
+  for (const [path, error] of [["/api/devices", "activity_disabled"],
+    ["/api/dashboard/profiles", "activity_disabled"], ["/api/dashboard/unknown", "not_found"]]) {
+    const response = await f.request(path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error });
+  }
+});
+
 test("browser principal reuses the Google account and checks D1 sid revocation per request", async t => {
   // Given
   const f = await fixture(t);

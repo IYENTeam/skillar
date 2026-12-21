@@ -68,6 +68,12 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof DashboardRequestError && error.status === 401;
 }
 
+export const ACTIVITY_DISABLED_MESSAGE = "이 환경에서는 활동 기능이 꺼져 있습니다.";
+
+export function isActivityDisabled(error: unknown): boolean {
+  return error instanceof DashboardRequestError && error.status === 404 && error.code === "activity_disabled";
+}
+
 /**
  * Human copy for a failed request; never echoes server text beyond the fixed error codes.
  * `action` is a noun phrase such as "출처 읽기"; every template attaches its particle to the fixed word "요청", so no action needs a particle of its own.

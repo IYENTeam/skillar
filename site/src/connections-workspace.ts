@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "./mcp-connections";
 import { connectionStatus } from "./mcp-connections";
-import { readProfiles, describeFailure, isUnauthorized } from "./dashboard/api";
+import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDisabled, isUnauthorized } from "./dashboard/api";
 import { ConnectDevice, DeviceCard } from "./dashboard/devices";
 import type { DeviceState } from "./dashboard/devices";
 import { describeConsent } from "./dashboard/consent";
@@ -78,6 +78,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   const [devices, setDevices] = useState<readonly DeviceState[]>([]);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState("");
+  const [activityDisabled, setActivityDisabled] = useState(false);
   const [ingestEnabled, setIngestEnabled] = useState(false);
   const [revision, setRevision] = useState(0);
   const [, refreshClock] = useState(0);
@@ -105,10 +106,14 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         label: device.label ?? null, lastUsedAt: device.lastUsedAt ?? null })));
       setIngestEnabled(result.ingestEnabled);
       setFailure("");
+      setActivityDisabled(false);
     }).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (isUnauthorized(error)) { onUnauthorized(); return; }
-      setFailure(describeFailure(error, "기기 조회"));
+      const disabled = isActivityDisabled(error);
+      setActivityDisabled(disabled);
+      if (disabled) { setDevices([]); setIngestEnabled(false); }
+      setFailure(disabled ? "" : describeFailure(error, "기기 조회"));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [revision]);
@@ -219,6 +224,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
           "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
     filterTarget && createPortal(filters, filterTarget),
 
+    activityDisabled && h("p", { role: "status", className: "note" }, ACTIVITY_DISABLED_MESSAGE, " 연결 목록에는 브라우저 승인과 토큰 연결만 표시됩니다."),
     failure && h("p", { role: "status", className: "note" }, failure,
       h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
     busy && h(Skeleton, { label: "연결 목록을 불러오는 중", rows: 2 }),
@@ -237,8 +243,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
           h("dl", null, columns.filter(column => ["kind", "scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
             h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
-      "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
-    deviceTarget && createPortal(h("details", { className: "connections-pairing" },
+      activityDisabled ? "브라우저 승인이나 토큰 연결이 없습니다. " : "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
+    !activityDisabled && deviceTarget && createPortal(h("details", { className: "connections-pairing" },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("plus"), "새 기기 연결"),
       h(ConnectDevice, { ...common, origin: location.origin })), deviceTarget),
     selected !== null && (opener !== null || !loading) && h(PeekPanel, {
