@@ -136,14 +136,18 @@ export function buildConsent(draft: ConsentDraft, deviceId: string, baseVersion:
   return { ok: true, consent: parsed.data };
 }
 
-export const DIRECT_ACTIVITY_COPY = "앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요. 기록에 포함되는 내용은 선택한 항목에 따라 달라져요. 동의 확인 뒤 오프라인에서 한 활동은 다시 연결되면 올라갈 수 있어요.";
+const DEVICE_STATUS_COPY = "모든 항목을 허용하면 기기 상태도 함께 보내요: 시간대, 기록 처리 건수, 진행 중인 요청, 마지막 오류의 시각과 코드, 상태를 확인한 시각.";
+export const DIRECT_ACTIVITY_COPY = `앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요. 기록에 포함되는 내용은 선택한 항목에 따라 달라져요. 동의 확인 뒤 오프라인에서 한 활동은 다시 연결되면 올라갈 수 있어요. ${DEVICE_STATUS_COPY}`;
 export const ALL_HISTORY_COPY = "이 스냅샷의 모든 날짜와 앞으로의 기록에 선택한 내용 범주를 적용해요";
 export const CONSENT_POLL_COPY = "기기가 새 동의를 확인한 뒤의 활동부터 올라가요. 기기가 연결돼 있으면 확인까지 약 30초 걸릴 수 있어요";
 
 function managedActivityCopy(range?: { readonly fromMs: number | undefined; readonly toMs: number | undefined }): string {
   // The client selects the broader live stream when the approved end is the maximum timestamp.
-  if (range?.toMs === MAX_HISTORY_MS) return range.fromMs === -MAX_HISTORY_MS ? ALL_HISTORY_COPY
-    : "이 스냅샷에서 지정한 기간의 기록과 앞으로의 기록에 선택한 내용 범주를 적용해요";
+  if (range?.toMs === MAX_HISTORY_MS) {
+    const scopeCopy = range.fromMs === -MAX_HISTORY_MS ? ALL_HISTORY_COPY
+      : "이 스냅샷에서 지정한 기간의 기록과 앞으로의 기록에 선택한 내용 범주를 적용해요";
+    return `${scopeCopy}. ${DEVICE_STATUS_COPY}`;
+  }
   return range === undefined ? DIRECT_ACTIVITY_COPY
     : `이 스냅샷에서 지정한 기간의 과거 기록에 선택한 내용 범주를 적용해요. ${DIRECT_ACTIVITY_COPY}`;
 }

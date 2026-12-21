@@ -107,6 +107,7 @@ test("explicit all-history consent covers the prepared snapshot without date inp
 
 test("the device summary and settings describe the same approved live and snapshot scope", () => {
   const direct = "앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요.";
+  const deviceStatus = "모든 항목을 허용하면 기기 상태도 함께 보내요: 시간대, 기록 처리 건수, 진행 중인 요청, 마지막 오류의 시각과 코드, 상태를 확인한 시각.";
   const snapshot = { ...fullDraft.backfill, enabled: true, snapshotId: "snap", journalCut: "7", from: "1000", to: "2000" };
   const cases = [
     [fullDraft.backfill, direct],
@@ -119,6 +120,7 @@ test("the device summary and settings describe the same approved live and snapsh
     assert.equal(built.ok, true);
     const settingsCopy = draftActivityCopy(draftFromConsent(built.consent).backfill);
     assert.ok(settingsCopy.startsWith(expected), settingsCopy);
+    assert.ok(settingsCopy.endsWith(deviceStatus), settingsCopy);
     assert.ok(describeConsent(built.consent).endsWith(settingsCopy));
   }
 });
