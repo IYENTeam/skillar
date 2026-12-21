@@ -103,12 +103,12 @@ details > summary .icon { vertical-align:-3px; margin-right:4px; }
 .connection-assign-action, .connection-revoke { background: transparent; border: 0; min-height: 32px; padding-inline: 0; white-space: nowrap; cursor: pointer; }
 .connection-assign-action { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .connection-card .connection-row-actions button { margin-top: 8px; min-height: 44px; }
-.connection-revoke { color: var(--dash-accent); }
+.connection-revoke { color: var(--dash-ink); }
 .connection-revoke-confirm { border: 1px solid var(--dash-line); border-radius: 8px; padding: 12px; margin-block: 12px; }
 
 #open-connections-tools[hidden] { display: none; }
 .connections-desktop-list caption { caption-side: top; height: 0; padding: 0; font-size: 0; line-height: 0; }
 .connections-token-intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s2); }
 .connections-token-intro p { margin: 0; }
-.connections-list-title { display: flex; align-items: baseline; gap: var(--s2); }
-.connections-count { font-size: var(--small); font-weight: 500; color: var(--muted); }
+.connections-list-title { display: flex; align-items: center; gap: var(--s2); }
+.connections-count { display: inline-grid; place-items: center; min-inline-size: 28px; min-block-size: 28px; padding-inline: 6px; border-radius: 999px; background: color-mix(in srgb, var(--dash-ink) 10%, var(--dash-paper)); font-size: var(--small); font-weight: 500; color: var(--dash-ink); font-variant-numeric: tabular-nums; }
