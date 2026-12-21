@@ -150,7 +150,7 @@ export function LibraryPanel(props: LibraryProps) {
             const period = Number((event.currentTarget as HTMLSelectElement).value);
             if (period === 7 || period === 30 || period === 90) update({ ...view, period });
           } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`)))),
-      h("p", {className: "note"}, "최근 성공 읽기 시각은 집계할 수 없습니다 (—)."),
+      h("p", {className: "note"}, "최근 성공 읽기 시각: 미확인"),
       h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
       h(FacetPanel, { title: "스킬 필터", groups,
         selected: { read: view.readStates, agent: view.agents, day: view.days },

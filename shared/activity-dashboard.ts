@@ -15,6 +15,7 @@ export const dashboardPaths = {
   sessionsCount: "/api/dashboard/sessions/count",
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
+  sessionEventDetail: "/api/dashboard/sessions/event-detail",
   sessionsEvents: "/api/dashboard/sessions/events",
   skillReads: "/api/dashboard/skills/reads",
   reportStatus: "/api/dashboard/reports/status",
@@ -134,6 +135,16 @@ export const dashboardSessionEventsRequestSchema = z.strictObject({
   sessionId: z.string().min(1).max(256), limit: z.number().int().min(1).max(500).optional(),
   cursor: z.strictObject({ timestampMs: timestamp, entityKey: z.string() }).optional(),
 }).readonly();
+export const sessionEventSelectionSchema = z.strictObject({
+  sessionId: z.string().min(1).max(256), entityKey: z.string().min(1).max(512),
+  timestampMs: timestamp, kind: z.enum(["search", "read_file"]),
+});
+export const dashboardSessionEventDetailRequestSchema = sessionEventSelectionSchema.extend({
+  profile: dashboardSourceSchema, requestId: z.string().uuid(),
+});
+export const dashboardSessionEventDetailResultSchema = z.strictObject({
+  detail: z.strictObject({ kind: sessionEventSelectionSchema.shape.kind, value: z.string().min(1).max(16_384) }).nullable(),
+});
 /** rowsRead: 요청이 D1에서 읽은 행 수(D1 meta.rows_read 합). 값이 없으면 null(지어내지 않는다). */
 const rowsReadField = z.number().int().nonnegative().nullable();
 export const dashboardSessionListResultSchema = z.strictObject({

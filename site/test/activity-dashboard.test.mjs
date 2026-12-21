@@ -306,6 +306,8 @@ test("session routes forward a worker-parseable scope plus only their own filter
     ["/api/dashboard/sessions/filter-options", "/v1/activity/sessions/filter-options", {}],
     ["/api/dashboard/sessions/metrics", "/v1/activity/sessions/metrics", { sessionIds: ["s1", "s2"] }],
     ["/api/dashboard/sessions/events", "/v1/activity/sessions/events", { sessionId: "s1", limit: 10 }],
+    ["/api/dashboard/sessions/event-detail", "/v1/activity/sessions/event-detail",
+      { sessionId: "s1", entityKey: "e1", timestampMs: 5, kind: "search" }],
     ["/api/dashboard/skills/reads", "/v1/activity/skills/reads", { skillId: "00000000-0000-4000-8000-000000000001", firstReadFromMs: 5 }],
   ];
   for (const [path, servicePath, extra] of cases) {
