@@ -118,8 +118,9 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
       setAcknowledged(true);
     }
   };
-  const masterDetail = mode === "metadata" ? METADATA_UNAVAILABLE_COPY
-    : mode === "managed-content" && !acknowledged ? "업로드하려면 서버 처리에 동의해 주세요."
+  const masterDetail = mode === "local-only" ? "지금은 업로드가 꺼져 있어요. 활동은 이 기기에만 남아요"
+    : mode === "metadata" ? METADATA_UNAVAILABLE_COPY
+    : !acknowledged ? "업로드하려면 서버 처리에 동의해 주세요."
       : `${DIRECT_ACTIVITY_COPY} 외부 모델로 전송하지 않고 30일간 보관합니다.`;
   const toggleKind = (kind: ContentKind, checked: boolean) =>
     setKinds(current => checked ? [...current.filter(k => k !== kind), kind] : current.filter(k => k !== kind));
@@ -181,13 +182,17 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
           </label>
           <details className="consent__advanced">
             <summary>자세히 설정</summary>
-            {MODES.map(choice => (
-              <div key={choice.value}>
-                <Radio label={choice.label} name="pending-consent-mode" value={choice.value} checked={mode === choice.value}
-                  aria-describedby={`pending-mode-${choice.value}-detail`} onChange={() => setMode(choice.value)} />
-                <p className="choice__detail" id={`pending-mode-${choice.value}-detail`}>{choice.detail}</p>
-              </div>
-            ))}
+            {MODES.map(choice => {
+              const detailId = choice.value !== "managed-content" || mode === "managed-content"
+                ? `pending-mode-${choice.value}-detail` : undefined;
+              return (
+                <div key={choice.value}>
+                  <Radio label={choice.label} name="pending-consent-mode" value={choice.value} checked={mode === choice.value}
+                    aria-describedby={detailId} onChange={() => setMode(choice.value)} />
+                  {detailId !== undefined && <p className="choice__detail" id={detailId}>{choice.detail}</p>}
+                </div>
+              );
+            })}
             {mode === "managed-content" && (
               <>
                 {CONTENT_KINDS.map(kind => (

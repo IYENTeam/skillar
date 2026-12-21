@@ -181,7 +181,7 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
             {canUpload ? "업로드 끄기" : "업로드 켜기"}
           </button>
           <p className="note">{canUpload
-            ? "이 기기의 새 활동은 더 이상 올라가지 않아요. 이미 올라간 기록은 지워지지 않아요"
+            ? "업로드를 끄면 이 기기의 새 활동은 더 이상 올라가지 않아요. 이미 올라간 기록은 지워지지 않아요"
             : "업로드는 세부 설정에서 동의를 저장한 뒤 시작돼요."}</p>
         </div>
       )}
