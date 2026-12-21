@@ -17,6 +17,7 @@ import { DevicesSection } from "./devices";
 import { SnapshotSection, SourcesSection } from "./sources";
 import { HomeChecklist } from "./home-checklist";
 import { ActivityOverview } from "./activity-overview";
+import { hasLimitedActivity, LimitedActivityNotice } from "./limited-activity";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
 import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
@@ -169,8 +170,10 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const loadMessage = (state: Loaded<unknown>, loading: string): string =>
     state.status === "loading" ? loading : state.message;
   // 출처 없음 온보딩은 삭제됐다(오너 ts 1795051070.800359): 빈 스킬 뷰가 그 자리에 선다.
+  const limitedSessions = emptyView === "sessions" && profiles.status === "ready" && profiles.data !== null && hasLimitedActivity(profiles.data);
   const checklist = profiles.status === "ready" && !hasViewableSources
-    ? (emptyView === "sessions" ? <UploadOffEmpty settingsHref="/dashboard/?view=settings#dashboard-management" /> : <SkillsEmpty />) : <HomeChecklist
+    ? (emptyView !== "sessions" ? <SkillsEmpty /> : limitedSessions ? null
+      : <UploadOffEmpty settingsHref="/dashboard/?view=settings#dashboard-management" />) : <HomeChecklist
     state={profiles.status === "ready" ? "choose" : profiles.status}
     message={profiles.message} technical={profiles.technical} onRetry={reload}
     stale={hasViewableSources} />;
@@ -202,6 +205,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           </details>
         </aside>}
         <div className="dash-activity">
+          {limitedSessions && <p className="note session-status" role="status"><LimitedActivityNotice /></p>}
           {/* 세션 화면은 출처가 보이면 자동으로 연다. 그 사이에 예전 "출처를 선택하세요" 화면을 보이지 않고 로딩으로 둔다.
               사용자가 닫은 뒤(dismissed)에는 직접 고르도록 선택 화면을 둔다. */}
           {selected === null && openingSessions && <p className="note session-status" role="status" aria-live="polite">세션을 여는 중{"\u2026"}</p>}

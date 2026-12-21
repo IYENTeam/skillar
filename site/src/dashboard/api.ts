@@ -4,6 +4,7 @@ import { dashboardPaths, dashboardProfilesSchema } from "../../../shared/dist/ac
 import type { DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { consentSchema } from "../../../shared/dist/activity-consent.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
+import { contentKindSchema } from "../../../shared/dist/activity-schema.js";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { commandStatusSchema } from "../../../shared/dist/activity-commands.js";
 import type { CommandStatus, CommandStatusRequest, SourceCommandRequest } from "../../../shared/dist/activity-commands.js";
@@ -32,7 +33,10 @@ const deviceListSchema = z.object({
     label: z.string().nullable(), lastUsedAt: z.number().int().nullable(),
   })),
 });
-const consentStateSchema = z.object({ version: z.number().int().nonnegative(), consent: consentSchema });
+const consentStateSchema = z.object({
+  version: z.number().int().nonnegative(), consent: consentSchema,
+  previousContentKinds: z.array(contentKindSchema).optional(),
+});
 const grantSchema = z.object({
   grant: z.string().min(32).max(128), deviceId: z.string().min(1), expiresAt: z.number().int(),
 });

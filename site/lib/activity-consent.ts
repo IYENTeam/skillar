@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { consentSchema, defaultConsent } from "../../shared/dist/activity-consent.js";
-import { deviceIdSchema, revisionSchema } from "../../shared/dist/activity-schema.js";
+import { contentKindSchema, deviceIdSchema, revisionSchema } from "../../shared/dist/activity-schema.js";
 import { activityError, noStore } from "./activity-auth.ts";
 import type { ActivityEnv, BrowserPrincipal } from "./activity-auth.ts";
 
@@ -29,9 +29,19 @@ export async function readDeviceConsent(
     WHERE account_id=? AND device_id=? AND revoked_at IS NULL`)
     .bind(principal.accountId, device).first();
   if (owned === null) return activityError(404, "not_found");
-  return Response.json(await currentDeviceConsent(env, {
+  const current = await currentDeviceConsent(env, {
     accountId: principal.accountId, deviceId: device, generation: principal.generation,
-  }), { headers: noStore });
+  });
+  if (current.consent.mode === "managed-content" || current.version === 0) {
+    return Response.json(current, { headers: noStore });
+  }
+  const previous = await env.ACCOUNTS.prepare(`SELECT json_extract(consent_json, '$.contentKinds') AS kinds
+    FROM device_consents WHERE account_id=? AND device_id=? AND generation=? AND version<?
+    AND json_extract(consent_json, '$.mode')='managed-content' ORDER BY version DESC LIMIT 1`)
+    .bind(principal.accountId, device, principal.generation, current.version).first();
+  const previousContentKinds = previous === null ? undefined : z.array(contentKindSchema).parse(
+    JSON.parse(z.object({ kinds: z.string() }).parse(previous).kinds));
+  return Response.json({ ...current, previousContentKinds }, { headers: noStore });
 }
 
 export async function setDeviceConsent(

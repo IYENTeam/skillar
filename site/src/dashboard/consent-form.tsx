@@ -4,7 +4,7 @@ import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { describeFailure, isUnauthorized, writeConsent } from "./api";
 import type { ConsentState } from "./api";
 import {
-  CONTENT_KINDS, CONTENT_KIND_COPY, DEFAULT_RETENTION_DAYS, MAX_BACKUP_DAYS, buildConsent, draftFromConsent, isExactMilliseconds, projectIdFor,
+  CONTENT_KINDS, CONTENT_KIND_COPY, DEFAULT_RETENTION_DAYS, MAX_BACKUP_DAYS, DIRECT_ACTIVITY_COPY, METADATA_UNAVAILABLE_COPY, buildConsent, draftFromConsent, isExactMilliseconds, projectIdFor,
 } from "./consent";
 import type { BackfillDraft, ConsentDraft, ConsentMode } from "./consent";
 import { Radio } from "../../../local/dashboard/foundation/controls/choices";
@@ -14,6 +14,7 @@ type Props = {
   readonly deviceId: string;
   readonly version: number;
   readonly consent: Consent;
+  readonly initialDraft?: ConsentDraft | undefined;
   readonly signal: AbortSignal;
   readonly onSaved: (next: ConsentState) => void;
   readonly onUnauthorized: () => void;
@@ -21,8 +22,8 @@ type Props = {
 
 const MODES: readonly { readonly value: ConsentMode; readonly label: string; readonly detail: string }[] = [
   { value: "local-only", label: "로컬 전용", detail: "기본값입니다. 활동은 기기에 남고 아무것도 업로드하지 않습니다." },
-  { value: "metadata", label: "메타데이터만", detail: "세션 시각, 실행 환경 이름, 이벤트 종류만 업로드합니다. 프롬프트, 검색어, 인자, 경로, 스킬 본문은 포함하지 않습니다." },
-  { value: "managed-content", label: "메타데이터와 선택한 내용", detail: "아래에서 체크한 내용 범주만 추가합니다. 이 페이지의 보고서에는 일곱 가지가 모두 필요합니다." },
+  { value: "metadata", label: "메타데이터만", detail: METADATA_UNAVAILABLE_COPY },
+  { value: "managed-content", label: "메타데이터와 선택한 내용", detail: "활동을 업로드합니다. 전송 범위는 아래 설명을 확인하세요." },
 ];
 
 function NumberField({ label, value, min, max, disabled = false, onInput }: {
@@ -38,8 +39,8 @@ function NumberField({ label, value, min, max, disabled = false, onInput }: {
   );
 }
 
-export function ConsentForm({ deviceId, version, consent, signal, onSaved, onUnauthorized }: Props) {
-  const [draft, setDraft] = useState<ConsentDraft>(() => draftFromConsent(consent));
+export function ConsentForm({ deviceId, version, consent, initialDraft, signal, onSaved, onUnauthorized }: Props) {
+  const [draft, setDraft] = useState<ConsentDraft>(() => initialDraft ?? draftFromConsent(consent));
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,7 @@ export function ConsentForm({ deviceId, version, consent, signal, onSaved, onUna
       {draft.mode === "managed-content" && (
         <fieldset className="consent__group" disabled={busy}>
           <legend>내용 범주</legend>
-          {!fullHistory && <p className="note">앞으로의 활동은 검색과 스킬 읽기만 올라가요. 질문, 도구 입력, 오류 같은 나머지는 올라가지 않아요.</p>}
+          {!fullHistory && <p className="note">{DIRECT_ACTIVITY_COPY}</p>}
           {draft.backfill.enabled && !fullHistory && <p className="note">아래에서 고른 종류는 정한 기간의 과거 기록에만 적용돼요.</p>}
           {fullHistory && <p className="note">여기에서 체크한 범주만 업로드됩니다. 저장된 동의가 있으면 해당 선택을 표시합니다.</p>}
           {CONTENT_KINDS.map(kind => (

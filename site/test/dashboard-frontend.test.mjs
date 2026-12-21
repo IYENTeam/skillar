@@ -4,7 +4,7 @@ import { consentSchema } from "../../shared/dist/activity-consent.js";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { createGrant, GRANT_SCOPES, routes } from "../src/dashboard/api.ts";
 import { readFile } from "node:fs/promises";
-import { buildConsent, buildMetadataConsent, draftFromConsent, emptyDraft, projectIdFor } from "../src/dashboard/consent.ts";
+import { buildConsent, draftFromConsent, emptyDraft, projectIdFor, reactivationDraft } from "../src/dashboard/consent.ts";
 import { connectSteps, grantFileName, grantFileText } from "../src/dashboard/grant.ts";
 import { AVAILABILITY_COPY, mergeReports, snapshotLines } from "../src/dashboard/status.ts";
 
@@ -191,24 +191,14 @@ test("snapshot lines report pending, stale and failed states separately from emp
   assert.equal(failed.at(-1)?.term, "요청 실패");
 });
 
-test("device row one-click on writes a metadata-only consent with defaults and no backfill", () => {
-  const consent = buildMetadataConsent(deviceId, 2, now);
-  assert.deepEqual(consentSchema.parse(consent), consent);
-  assert.equal(consent.mode, "metadata");
-  assert.equal(consent.version, 3);
-  assert.equal(consent.grantedAtMs, now);
-  assert.deepEqual(consent.scope, { deviceId, projectIds: [projectIdFor(deviceId)], rootIds: [] });
-  assert.deepEqual(consent.retention, { contentDays: 30, projectionDays: 30, backupDays: 30 });
-  assert.equal(consent.backfill, undefined);
-});
-
-test("device row has one upload toggle wired to writeConsent, and the standalone withdraw button is gone", async () => {
-  const source = await readFile(new URL("../src/dashboard/devices.tsx", import.meta.url), "utf8");
-  assert.equal(source.includes("aria-pressed={device.consent.mode !== \"local-only\"}"), true);
-  assert.equal(source.includes("buildMetadataConsent(device.deviceId, device.version"), true);
-  assert.equal(source.includes("writeConsent(device.deviceId, device.version, consent, signal)"), true);
-  assert.equal(source.includes("동의 철회"), false);
-  assert.equal(source.includes("<summary>세부 설정</summary>"), true);
+test("reactivation preserves selected categories and never defaults to all content", () => {
+  assert.deepEqual(reactivationDraft().kinds, []);
+  assert.equal(reactivationDraft().serverProcessing, false);
+  const built = buildConsent(reactivationDraft(["query"]), deviceId, 2, now);
+  assert.equal(built.ok, true);
+  assert.equal(built.consent.mode, "managed-content");
+  assert.deepEqual(built.consent.contentKinds, ["query"]);
+  assert.equal(built.consent.backfill, undefined);
 });
 
 test("connections page no longer carries a separate upload-consent step", async () => {

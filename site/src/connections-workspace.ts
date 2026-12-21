@@ -16,7 +16,7 @@ import { ConnectionAssignments } from "./connection-assignments";
 type Row = {
   readonly id: string; readonly name: string; readonly kind: string;
   readonly status: string; readonly scope: string; readonly created: number;
-  readonly lastUsedAt?: number | null; readonly localOnly?: boolean;
+  readonly lastUsedAt?: number | null; readonly uploadAllowed?: boolean;
   readonly device?: DeviceState;
   readonly mcp?: Model["connections"][number];
 };
@@ -36,7 +36,7 @@ const relative = (seconds: number) => {
 const statusText = { active: "활성", expired: "만료", revoked: "해제됨" } as const;
 
 const method = (row: Row) => row.mcp?.kind === "oauth" ? "브라우저 승인" : row.mcp ? "토큰" : "기기";
-const activity = (row: Row) => (row.mcp?.recordActivity ?? (row.device && !row.localOnly)) ? "허용" : "꺼짐";
+const activity = (row: Row, ingestEnabled: boolean) => (row.mcp?.recordActivity ?? (ingestEnabled && row.uploadAllowed)) ? "허용" : "꺼짐";
 const expiryFormat = new Intl.DateTimeFormat("ko-KR", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: KST_TIME_ZONE,
 });
@@ -50,7 +50,7 @@ export function connectionRows(model: Model, devices: readonly DeviceState[], no
       kind: "기기",
       status: device.revokedAt === null ? "활성" : "해제됨",
       scope: "—", created: device.createdAt,
-      lastUsedAt: device.lastUsedAt, localOnly: device.consent.mode === "local-only", device,
+      lastUsedAt: device.lastUsedAt, uploadAllowed: device.consent.mode === "managed-content", device,
     })),
     ...model.connections.map(mcp => ({
       id: mcp.connectionId, name: mcp.name, kind: mcp.kind === "oauth" ? "OAuth" : "개인 토큰",
@@ -179,10 +179,10 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
             iconEl(row.status === "활성" ? "circle-check" : "circle-x"), h("span", { className: "status-badge__text" }, row.status))
         : h(Pill, null, row.status) },
     { id: "scope", label: "권한", value: row => row.mcp?.scopes.includes("skills:read") ? "스킬 읽기" : "—" },
-    { id: "activity", label: "활동 기록", value: activity, render: row => h("span", {
+    { id: "activity", label: "활동 기록", value: row => activity(row, ingestEnabled), render: row => h("span", {
       title: row.device ? describeConsent(row.device.consent)
         : row.mcp?.recordActivity ? "검색과 스킬 읽기 활동을 기록합니다." : "검색과 스킬 읽기 활동을 기록하지 않습니다.",
-    }, activity(row)) },
+    }, activity(row, ingestEnabled)) },
     { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
       render: row => row.mcp?.expiresAt == null ? "—" : expiryFormat.format(row.mcp.expiresAt * 1000) },
     { id: "lastUsed", label: "최근 사용", value: row => row.lastUsedAt ?? 0, render: row =>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { approvePending, describeFailure, readPending } from "./api";
 import type { PendingConsentChoice, PendingSummary } from "./api";
-import { CONTENT_KINDS, CONTENT_KIND_COPY } from "./consent";
+import { CONTENT_KINDS, CONTENT_KIND_COPY, CONSENT_POLL_COPY, DIRECT_ACTIVITY_COPY, METADATA_UNAVAILABLE_COPY } from "./consent";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { Radio } from "../../../local/dashboard/foundation/controls/choices";
 
@@ -13,13 +13,13 @@ type Phase =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
   | { readonly kind: "ready"; readonly summary: PendingSummary; readonly account: string }
-  | { readonly kind: "done" }
+  | { readonly kind: "done"; readonly uploads: boolean }
   | { readonly kind: "failed"; readonly message: string };
 
 const MODES: readonly { readonly value: Mode; readonly label: string; readonly detail: string }[] = [
   { value: "local-only", label: "로컬 전용", detail: "기본값입니다. 활동은 기기에 남고 아무것도 업로드하지 않습니다." },
-  { value: "metadata", label: "메타데이터만", detail: "세션 시각, 실행 환경 이름, 이벤트 종류만 업로드합니다. 프롬프트, 검색어, 인자, 경로, 스킬 본문은 포함하지 않습니다." },
-  { value: "managed-content", label: "메타데이터와 선택한 내용", detail: "아래에서 체크한 내용 범주만 추가로 업로드합니다." },
+  { value: "metadata", label: "메타데이터만", detail: METADATA_UNAVAILABLE_COPY },
+  { value: "managed-content", label: "메타데이터와 선택한 내용", detail: DIRECT_ACTIVITY_COPY },
 ];
 
 /** 요청 권한을 사람이 읽는 말로. 업로드 동의(아래 체크박스)와는 별개의 기기 권한이다. */
@@ -93,6 +93,7 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
       <section className="panel" aria-label="CLI 연결 요청">
         <h2>CLI 연결 요청</h2>
         <p>연결이 완료됐습니다. CLI로 돌아가세요. 이 페이지는 닫아도 됩니다.</p>
+        {phase.uploads && <p className="note">{CONSENT_POLL_COPY}</p>}
       </section>
     );
   }
@@ -117,17 +118,9 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
       setAcknowledged(true);
     }
   };
-  const masterDetail = mode === "local-only"
-    ? "켜면 프롬프트·검색어·도구 인자·오류·파일 경로·스팬 속성·스킬 본문이 올라갑니다. 외부 모델로 전송하지 않고 30일간 보관합니다."
-    : uploadAll
-      ? "모든 범주가 켜져 있습니다: 프롬프트·검색어·도구 인자·오류·파일 경로·스팬 속성·스킬 본문이 올라갑니다. 외부 모델로 전송하지 않고 30일간 보관합니다."
-      : mode === "metadata"
-        ? "메타데이터만 업로드합니다. 세션 시각·실행 환경 이름·이벤트 종류만 올라가고 프롬프트·검색어·인자·경로·스킬 본문은 올라가지 않습니다."
-        : kinds.length === 0
-          ? "자세히 설정에서 업로드할 내용 범주가 선택되지 않았습니다."
-          : !acknowledged
-            ? `자세히 설정에서 고른 ${kinds.length}종을 업로드하려면 서버 처리 확인을 켜야 합니다.`
-            : `자세히 설정에서 고른 ${kinds.length}종의 내용만 업로드합니다.`;
+  const masterDetail = mode === "metadata" ? METADATA_UNAVAILABLE_COPY
+    : mode === "managed-content" && !acknowledged ? "업로드하려면 서버 처리에 동의해 주세요."
+      : `${DIRECT_ACTIVITY_COPY} 외부 모델로 전송하지 않고 30일간 보관합니다.`;
   const toggleKind = (kind: ContentKind, checked: boolean) =>
     setKinds(current => checked ? [...current.filter(k => k !== kind), kind] : current.filter(k => k !== kind));
   const managedBlocked = mode === "managed-content" && (!acknowledged || kinds.length === 0);
@@ -144,7 +137,7 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
           contentKinds: CONTENT_KINDS.filter(kind => kinds.includes(kind)) };
       if (consent !== undefined && managedBlocked) return;
       await approvePending(code, consent);
-      if (!cancelled.current) setPhase({ kind: "done" });
+      if (!cancelled.current) setPhase({ kind: "done", uploads: consent?.mode === "managed-content" });
     } catch (error) {
       if (!cancelled.current) setPhase({ kind: "failed", message: describeFailure(error, "연결 승인") });
     } finally {
@@ -197,6 +190,7 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
             ))}
             {mode === "managed-content" && (
               <>
+                <p className="note">{DIRECT_ACTIVITY_COPY}</p>
                 {CONTENT_KINDS.map(kind => (
                   <label className="choice" key={kind}>
                     <input type="checkbox" checked={kinds.includes(kind)}

@@ -79,6 +79,9 @@ test("two consent writers cannot overwrite each other and local-only revokes the
   });
   assert.deepEqual(await revoke.json(), { version: 2, consent: { mode: "local-only" } });
   assert.equal(f.db.prepare("SELECT count(*) n FROM device_consents").get().n, 2);
+  assert.deepEqual(await (await f.request(path, user)).json(), {
+    version: 2, consent: { mode: "local-only" }, previousContentKinds: ["prompt"],
+  });
 });
 
 test("foreign users and revoked browser sessions cannot read or replace device consent", async t => {

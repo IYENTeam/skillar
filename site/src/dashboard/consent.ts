@@ -136,19 +136,19 @@ export function buildConsent(draft: ConsentDraft, deviceId: string, baseVersion:
   return { ok: true, consent: parsed.data };
 }
 
-/** One-click "upload on" from the device row: metadata only, default retention, no backfill. */
-export function buildMetadataConsent(deviceId: string, baseVersion: number, nowMs: number): Consent {
-  return consentSchema.parse({
-    mode: "metadata", version: baseVersion + 1, grantedAtMs: nowMs,
-    scope: { deviceId, projectIds: [projectIdFor(deviceId)], rootIds: [] },
-    retention: { contentDays: DEFAULT_RETENTION_DAYS, projectionDays: DEFAULT_RETENTION_DAYS, backupDays: MAX_BACKUP_DAYS },
-  });
+export const DIRECT_ACTIVITY_COPY = "앞으로의 활동은 검색과 스킬 읽기만 올라가요. 질문, 도구 입력, 오류 같은 나머지는 올라가지 않아요.";
+export const CONSENT_POLL_COPY = "저장 후 30초쯤 뒤부터의 활동이 올라가요. 기기가 동의를 확인하기 전의 활동은 올라가지 않아요.";
+export const METADATA_UNAVAILABLE_COPY = "이 기기 앱은 메타데이터만으로는 업로드하지 않아요. 활동을 올리려면 내용 업로드를 선택하세요.";
+
+export function reactivationDraft(previousContentKinds: readonly ContentKind[] = []): ConsentDraft {
+  return { ...emptyDraft(), mode: "managed-content", kinds: previousContentKinds,
+    serverProcessing: previousContentKinds.length > 0 };
 }
 
 export function describeConsent(consent: Consent): string {
   switch (consent.mode) {
     case "local-only": return "로컬 전용. 아무것도 업로드하지 않습니다.";
-    case "metadata": return `메타데이터만, ${consent.retention.contentDays}일 보존.`;
+    case "metadata": return "메타데이터만 동의됨. 기기 업로드는 꺼져 있습니다.";
     case "managed-content": {
       const count = consent.contentKinds.length;
       const coverage = count === CONTENT_KINDS.length ? "일곱 가지 내용 범주 전체" : `내용 범주 ${CONTENT_KINDS.length}개 중 ${count}개`;
