@@ -242,10 +242,39 @@ test("the unclassified-error log line carries only an event tag, the route and t
     'JSON.stringify({ event: "activity_unclassified_error", route: url.pathname, name: error.name })');
 });
 
-test("selected event detail releases only the matching retained CDC field", async t => {
+test("retained events distinguish a repeat read from first-read aggregates, but a receipt head does not close a time window", async t => {
+  const f = await fixture(t);
+  const fromMs = 20, toMs = 40;
+  const rows = [
+    ev("first", "load", 10, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("start", "load", fromMs, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("duplicate", "load", 35, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("end", "load", toMs, "codex", { revision: 1, sessionId: "excluded", uri: SKILL }),
+    ev("other", "load", 30, "codex", { revision: 1, sessionId: "other", uri: SKILL2 }),
+  ];
+  const begin = await publish(f, [{ schemaVersion: 2, rows }]);
+  const exported = await f.send("export", { ...ref(begin), page: 0 });
+  assert.equal(exported.status, 200);
+  const eligible = exported.body.document.rows.filter(({ values }) =>
+    values.kind === "load" && values.skill_uri === SKILL && fromMs <= values.ts && values.ts < toMs);
+  assert.deepEqual(eligible.map(({ values }) => values.ts).sort((a, b) => a - b), [20, 35]);
+  assert.deepEqual([...new Set(eligible.map(({ values }) => values.session_id))], ["repeat"]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  const firstReadQuery = { skillId: "00000000-0000-4000-8000-000000000001", firstReadFromMs: fromMs };
+  const firstReads = await read(f, "/v1/activity/skills/reads", begin, firstReadQuery);
+  assert.equal(firstReads.status, 200);
+  assert.equal(firstReads.body.totalSessions, 1, "only the end-boundary session first read after the lower bound");
+  const late = await ingest(f, begin, [ev("late", "load", 30, "codex", { sessionId: "arrived-later", uri: SKILL })]);
+  assert.equal(late.status, 200);
+  const updated = await read(f, "/v1/activity/skills/reads", begin, firstReadQuery);
+  assert.equal(updated.body.totalSessions, 2);
+});
+
+test("selected event detail releases only the matching retained snapshot or CDC field", async t => {
   const f = await fixture(t, { lifecycle: true });
   const begin = await publish(f, [{ schemaVersion: 2, rows: [
     ev("snapshot-search", "search", START, "codex", { revision: 1, sessionId: "target", data: { query: "snapshot-only" } }),
+    ev("snapshot-file", "read_file", START, "codex", { revision: 0, sessionId: "target", data: { uri: "synthetic-snapshot-file" } }),
   ] }]);
   const search = { sessionId: "target", entityKey: "selected-search", timestampMs: START + 1, kind: "search" };
   const file = { ...search, entityKey: "selected-file", timestampMs: START + 2, kind: "read_file" };
@@ -258,18 +287,26 @@ test("selected event detail releases only the matching retained CDC field", asyn
   const detail = selection => read(f, "/v1/activity/sessions/event-detail", begin, selection);
   assert.deepEqual(await detail(search), { status: 200, body: { detail: { kind: "search", value: query } } });
   assert.deepEqual(await detail(file), { status: 200, body: { detail: { kind: "read_file", value: path } } });
+  const snapshotSearch = { ...search, entityKey: "snapshot-search", timestampMs: START };
+  const snapshotFile = { ...file, entityKey: "snapshot-file", timestampMs: START };
+  await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin)).then(r => assert.equal(r.status, 200));
+  assert.deepEqual(await detail(snapshotSearch), { status: 200, body: { detail: { kind: "search", value: "snapshot-only" } } });
+  assert.deepEqual(await detail(snapshotFile), { status: 200, body: { detail: { kind: "read_file", value: "synthetic-snapshot-file" } } });
   for (const selection of [{ ...search, sessionId: "another-session" }, { ...search, timestampMs: file.timestampMs },
-    { ...search, kind: file.kind }, { ...search, entityKey: "snapshot-search", timestampMs: START }]) {
+    { ...search, kind: file.kind }, { ...snapshotSearch, sessionId: "another-session" }]) {
     assert.deepEqual(await detail(selection), { status: 200, body: { detail: null } });
   }
   assert.equal((await f.send("clock", { nowMs: START + 100 * DAY })).status, 200);
   const expired = await detail(file);
   assert.equal(expired.status, 409);
   assert.equal(expired.body.error, "content_expired");
+  assert.deepEqual(await detail(snapshotSearch), { status: 200, body: { detail: null } });
+  assert.deepEqual(await detail(snapshotFile), { status: 200, body: { detail: null } });
   assert.equal((await f.send("clock", { nowMs: START })).status, 200);
   await f.consent(begin, { scope: { deviceId: "device-a", projectIds: [begin.projectId], rootIds: [] }, contentKinds: ["query"] });
   assert.deepEqual(await detail(file), { status: 403, body: { error: "content_not_allowed" } });
   await f.accounts.prepare("UPDATE device_consents SET consent_json=? WHERE device_id='device-a'")
     .bind(JSON.stringify({ mode: "local-only" })).run();
   assert.deepEqual(await detail(search), { status: 403, body: { error: "consent_required" } });
+  assert.deepEqual(await detail(snapshotSearch), { status: 403, body: { error: "consent_required" } });
 });
