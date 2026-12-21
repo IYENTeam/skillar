@@ -209,7 +209,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     onUnauthorized,
   };
   return h("div", null,
-    h("h2", { id: "connections-title", className: "connections-list-title" }, iconEl("list"), "연결 목록",
+    h("h2", { id: "connections-title", className: "connections-list-title" }, "연결 목록",
       countKnown && h("span", { className: "connections-count", title: `${filtered.length}개` }, filtered.length, h("span", { className: "sr-only" }, "개"))),
     assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
       h("h2", null, "스킬을 배정할 연결"),

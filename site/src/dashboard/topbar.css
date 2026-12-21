@@ -358,16 +358,18 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-connections-main .dashboard-heading.dashboard-body-hero { justify-content: flex-start; }
 .dashboard-connections-main #open-pat-form { min-height: 48px; background: var(--dash-ink); color: var(--dash-paper); border-color: transparent; }
 .dashboard-connections-main :is(.connections-consent-note,.connection-row,.connections-command button) { display: inline-flex; align-items: center; gap: 8px; }
-.dashboard-connections-main :is(.connection-command-icon, .connections-command button svg, .connections-consent-note svg, .connections-list-title svg) { flex: none; color: var(--dash-ink); }
+.dashboard-connections-main :is(.connection-command-icon, .connections-command button svg, .connections-consent-note svg) { flex: none; color: var(--dash-ink); }
 .dashboard-connections-main .connection-command-icon { width: 24px; height: 18px; }
 .dashboard-connections-main .connections-command button svg { width: 17px; height: 16px; }
 .dashboard-connections-main .connections-consent-note svg { width: 16px; height: 18px; }
-.dashboard-connections-main .connections-list-title svg { width: 18px; height: 16px; }
 .dashboard-connections-main .connection-row { font-family: var(--dash-font); }
 .dashboard-connections-main .connection-row .icon { flex: none; color: var(--dash-ink); }
 .dashboard-connections-main :is(.connections-token-intro, .connections-consent-note) { color: var(--dash-ink); }
 @media (max-width: 767px) {
   .dashboard-profile__initials { width: 28px; height: 28px; font-size: 13px; }
+}
+@media (min-width: 1200px) {
+  .dashboard-connections-main .connections-desktop-list .connection-row .icon { width: 23px; height: 20px; }
 }
 @media (min-width: 768px) {
   body.dashboard-top-tabs > header.app-topbar.shell { grid-template-columns: 144px auto minmax(44px, 1fr) auto; min-height: 94px; }
@@ -375,7 +377,6 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-connections-main .connection-command-icon { width: 36px; height: 26px; }
   .dashboard-connections-main .connections-command button svg { width: 23px; height: 22px; }
   .dashboard-connections-main .connections-consent-note svg { width: 21px; height: 24px; }
-  .dashboard-connections-main .connections-list-title svg { width: 23px; height: 20px; }
   .dashboard-connections-main .connections-token-intro { font-size: 19px; line-height: 1.4; }
   .dashboard-sessions-main .hs-list .dashboard-body-hero { margin-block-end: 34px; }
   .dashboard-sessions-main .hs-list .session-toolbar { padding-block-end: 20px; }
