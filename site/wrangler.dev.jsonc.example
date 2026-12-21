@@ -6,7 +6,7 @@
   "vars": {
     "PUBLIC_ORIGIN": "https://dev.skillar.sh",
     "ACTIVITY_ENABLED": "true",
-    "ACTIVITY_INGEST_ENABLED": "false",
+    "ACTIVITY_INGEST_ENABLED": "true",
     "PRIVATE_SKILLS_ENABLED": "true",
     "MCP_ENABLED": "true"
   },
