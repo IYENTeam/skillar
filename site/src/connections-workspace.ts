@@ -260,7 +260,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
           h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
           h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
           h("a", { href: "/#connect" }, "재연결 안내 보기"))
-        : h(ConnectionAssignments, { key: `${current.id}:${assignmentRefresh}`, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
+        : h(ConnectionAssignments, { key: current.id, refreshRevision: assignmentRefresh, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
           ...(beginRemoval && { beginRemoval }), ...(settleRemoval && { settleRemoval }),
           blockedRemoval: inPanel && blockedRemoval?.kind === "assignment" ? blockedRemoval : null })),
       current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },

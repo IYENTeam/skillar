@@ -26,8 +26,9 @@ async function shelfRequest(path: string, signal: AbortSignal, method = "GET", b
   return response.json() as Promise<unknown>;
 }
 
-export function ConnectionAssignments({ connection, onUnauthorized, onExpired, beginRemoval, settleRemoval, blockedRemoval }: {
+export function ConnectionAssignments({ connection, onUnauthorized, onExpired, beginRemoval, settleRemoval, blockedRemoval, refreshRevision = 0 }: {
   connection: McpConnectionSummary; onUnauthorized: () => void; onExpired: () => void;
+  refreshRevision?: number;
   blockedRemoval?: Extract<RemovalTarget, { kind: "assignment" }> | null;
   beginRemoval?: (target: RemovalTarget) => string;
   settleRemoval?: (id: string, error?: unknown) => void;
@@ -35,6 +36,8 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired, b
   const title = useId();
   const controller = useRef<AbortController | null>(null);
   const locked = useRef(false);
+  const seenRevision = useRef(refreshRevision);
+  const loadSequence = useRef(0);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -52,18 +55,20 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired, b
 
   async function load(afterChange = false) {
     const signal = controller.current!.signal;
+    const sequence = ++loadSequence.current;
+    const isCurrent = () => !signal.aborted && sequence === loadSequence.current;
     setBusy(true);
     setError("");
     try {
       const [shelf, catalog] = await Promise.all([
         shelfRequest(agentShelfPath, signal).then(value => agentShelfSchema.parse(value)), readCatalog(signal),
       ]);
-      if (!signal.aborted) setSnapshot({ shelf, skills: catalog.skills });
+      if (isCurrent()) setSnapshot({ shelf, skills: catalog.skills });
     } catch (cause) {
-      handleError(cause, afterChange
+      if (isCurrent()) handleError(cause, afterChange
         ? "저장은 완료됐지만 최신 배정 목록을 불러오지 못했습니다. 목록만 다시 불러오세요."
         : "배정 목록을 불러오지 못했습니다. 다시 시도하세요.", signal);
-    } finally { if (!signal.aborted) setBusy(false); }
+    } finally { if (isCurrent()) setBusy(false); }
   }
 
   useEffect(() => {
@@ -72,6 +77,13 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired, b
     void load();
     return () => request.abort();
   }, []);
+
+  useEffect(() => {
+    if (seenRevision.current === refreshRevision) return;
+    seenRevision.current = refreshRevision;
+    // A write holds the panel busy and reloads its own snapshot on success.
+    if (!locked.current) void load();
+  }, [refreshRevision]);
 
   useEffect(() => {
     if (!skillId) return;

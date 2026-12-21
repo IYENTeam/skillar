@@ -20,6 +20,7 @@ async function scenario(kind, exit) {
   const received = Promise.withResolvers(), release = Promise.withResolvers();
   let applied = false, deletes = 0, reads = 0;
   const rejected = exit === "rejected";
+  const stay = exit === "stay";
   try {
     await context.route(`${origin}/**`, async route => {
       const path = new URL(route.request().url()).pathname;
@@ -44,6 +45,10 @@ async function scenario(kind, exit) {
     });
     let page = await context.newPage();
     page.setDefaultTimeout(15000);
+    const deleteFailures = [];
+    page.on("requestfailed", request => {
+      if (request.method() === "DELETE") deleteFailures.push(request.failure()?.errorText);
+    });
     await page.goto(home);
     await page.locator("[data-assignment-connection]").click();
     if (kind === "oauth") {
@@ -57,11 +62,11 @@ async function scenario(kind, exit) {
         assert.ok(page.isClosed());
         page = await context.newPage();
         page.setDefaultTimeout(15000);
-      } else {
+      } else if (!stay) {
         await page.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link", { name: "스킬", exact: true }).click();
         await page.waitForURL(`${origin}/skills/`);
       }
-      await page.goto(home);
+      if (!stay) await page.goto(home);
     } else {
       await page.getByText(/요청이 끝났지만 해제가 반영되지 않았습니다/).waitFor();
       await page.goto(home);
@@ -69,14 +74,30 @@ async function scenario(kind, exit) {
     const result = page.getByRole("region", { name: "직전 해제 요청" });
     const expected = rejected ? /요청이 끝났지만 해제가 반영되지 않았습니다/ : /해제 결과를 아직 확인하지 못했습니다/;
     const state = kind === "oauth" ? /현재 상태: 활성/ : /현재 상태: 이 버전이 배정되어 있습니다/;
-    await result.getByText(state).waitFor();
+    if (!stay) await result.getByText(state).waitFor();
     await result.getByText(expected).waitFor();
-    const before = reads;
-    await result.getByRole("button", { name: "상태 다시 확인" }).click();
-    await result.getByText(state).waitFor();
-    assert.ok(reads > before);
-    assert.equal(deletes, 1);
-    if (!rejected) {
+    const panel = stay ? await page.getByRole("region", { name: "스킬 배정 관리" }).elementHandle() : null;
+    for (let check = 0; check < (stay ? 2 : 1); check++) {
+      const before = reads;
+      await result.getByRole("button", { name: "상태 다시 확인" }).click();
+      await result.getByText(state).waitFor();
+      await result.getByText(expected).waitFor();
+      assert.ok(reads > before);
+      assert.equal(deletes, 1);
+      if (panel) assert.ok(await panel.evaluate(node => node.isConnected), "Status check remounted the assignment panel");
+    }
+    if (stay) {
+      const finished = page.waitForEvent("requestfinished", request => request.method() === "DELETE");
+      applied = true;
+      release.resolve();
+      await Promise.all([
+        finished,
+        page.getByText("스킬 배정을 해제했습니다.", { exact: false }).waitFor(),
+        result.getByText("직전 결과: 해제 완료").waitFor(),
+      ]);
+      assert.deepEqual(deleteFailures, []);
+      assert.equal(deletes, 1);
+    } else if (!rejected) {
       applied = true;
       await result.getByRole("button", { name: "상태 다시 확인" }).click();
       await result.getByText("직전 결과: 해제 완료").waitFor();
@@ -87,6 +108,7 @@ async function scenario(kind, exit) {
 }
 
 try {
+  await scenario("assignment", "stay");
   for (const kind of ["oauth", "assignment"]) {
     for (const exit of ["navigate", "close", "rejected"]) await scenario(kind, exit);
   }
