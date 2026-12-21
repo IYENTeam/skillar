@@ -35,6 +35,12 @@ const relative = (seconds: number) => {
 };
 const statusText = { active: "활성", expired: "만료", revoked: "해제됨" } as const;
 
+const method = (row: Row) => row.mcp?.kind === "oauth" ? "브라우저 승인" : row.mcp ? "토큰" : "기기";
+const activity = (row: Row) => (row.mcp?.recordActivity ?? (row.device && !row.localOnly)) ? "허용" : "꺼짐";
+const expiryFormat = new Intl.DateTimeFormat("ko-KR", {
+  year: "numeric", month: "2-digit", day: "2-digit", timeZone: KST_TIME_ZONE,
+});
+
 export function connectionRows(model: Model, devices: readonly DeviceState[], now: number): readonly Row[] {
   return [
     ...devices.map(device => ({
@@ -160,49 +166,32 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         onClick: (event: MouseEvent) => {
           if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
           select(row.id);
-        } }, iconEl("key-round"), row.name) },
-    { id: "kind", label: "종류", value: row => row.kind, render: row =>
-      h("span", { className: "kind-badge" },
-        iconEl(row.kind === "개인 토큰" ? "key-round" : row.kind === "OAuth" ? "shield-check" : "monitor"),
-        h("span", { className: "kind-badge__text" }, row.kind)) },
+        } }, iconEl("key-round"), h("span", { className: "connection-row-name", title: row.name }, row.name)) },
+    { id: "kind", label: "연결 방식", value: method },
     { id: "status", label: "상태", value: row => row.status, render: row =>
       row.status === "활성" || row.status === "해제됨"
         ? h("span", { className: `status-badge status-badge--${row.status === "활성" ? "active" : "revoked"}` },
             iconEl(row.status === "활성" ? "circle-check" : "circle-x"), h("span", { className: "status-badge__text" }, row.status))
         : h(Pill, null, row.status) },
-    { id: "scope", label: "권한", value: row => row.scope, render: row =>
-      // 로컬 전용은 문장 대신 아이콘 하나(툴팁에 설명). 다른 동의는 기존 문장 유지.
-      row.localOnly
-        ? h("span", { className: "scope-local", title: "로컬 전용. 아무것도 업로드하지 않습니다." },
-            iconEl("cloud-off"), h("span", { className: "sr-only" }, "로컬 전용. 아무것도 업로드하지 않습니다."))
-        : row.scope },
-    // 좁은 상대 시각 열("방금/12일 전"). 아직 기록이 없으면 미측정을 명시한다.
-    { id: "activity", label: "활동 기록", value: row => row.mcp
-      ? (row.mcp.recordActivity ? "허용" : "꺼짐")
-      : row.device ? describeConsent(row.device.consent) : "—",
-      render: row => {
-        if (row.mcp) return row.mcp.recordActivity ? "허용" : "꺼짐";
-        if (!row.device) return "—";
-        const summary = describeConsent(row.device.consent);
-        const retention = /\d+일 보존\.?/.exec(summary);
-        if (!retention) return summary;
-        return h("span", null, summary.slice(0, retention.index),
-          h("span", { className: "connection-retention" }, retention[0]),
-          summary.slice(retention.index + retention[0].length));
-      } },
+    { id: "scope", label: "권한", value: row => row.mcp?.scopes.includes("skills:read") ? "스킬 읽기" : "—" },
+    { id: "activity", label: "활동 기록", value: activity, render: row => h("span", {
+      title: row.device ? describeConsent(row.device.consent)
+        : row.mcp?.recordActivity ? "검색과 스킬 읽기 활동을 기록합니다." : "검색과 스킬 읽기 활동을 기록하지 않습니다.",
+    }, activity(row)) },
     { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
-      render: row => row.mcp ? date(row.mcp.expiresAt) : "—" },
+      render: row => row.mcp?.expiresAt == null ? "—" : expiryFormat.format(row.mcp.expiresAt * 1000) },
     { id: "lastUsed", label: "최근 사용", value: row => row.lastUsedAt ?? 0, render: row =>
       row.kind === "기기"
         ? h("span", { className: "last-used", title: row.lastUsedAt ? date(row.lastUsedAt) : "아직 사용 기록이 없습니다" },
             row.lastUsedAt ? relative(row.lastUsedAt) : "미측정")
         : "-" },
     { id: "created", label: "생성일", value: row => row.created, render: row => date(row.created) },
-    { id: "actions", label: "관리", hideLabel: true, sortable: false, value: () => "", render: rowActions },
+    { id: "assignment", label: "스킬 배정 관리", hideLabel: true, sortable: false, value: () => "", render: assignmentAction },
+    { id: "actions", label: "해제", hideLabel: true, sortable: false, value: () => "", render: revokeAction },
   ];
   const filterTarget = document.getElementById("connections-filter-tools");
   const deviceTarget = document.getElementById("connections-device-tools");
-  const extraColumns = ["kind", "status", "lastUsed", "created"];
+  const extraColumns = ["status", "lastUsed", "created"];
   const filters = h("details", { className: "connections-filters", open: view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성" || undefined },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "검색 및 필터"),
       h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
@@ -220,6 +209,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
     onUnauthorized,
   };
   return h("div", null,
+    h("h2", { id: "connections-title", className: "connections-list-title" }, "연결 목록",
+      countKnown && h("span", { className: "connections-count" }, `${filtered.length}개`)),
     assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
       h("h2", null, "스킬을 배정할 연결"),
       assignable.length === 0 ? h("p", null, "활성 OAuth 연결이 없습니다. ",
@@ -238,12 +229,12 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null }, "연결 해제 확인"))),
     !busy && h("div", { className: "connections-grid" },
       h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
-        caption: "읽기 전용 연결", hideCaption: true,
+        caption: "연결 목록", hideCaption: true,
         rows: filtered, columns, controls: false, hidden: extraColumns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
       h("div", { className: "connections-mobile-list" },
         filtered.map(row => h("article", { className: "connection-card", key: row.id },
           h("h3", null, columns[0]?.render?.(row)),
-          h("dl", null, columns.filter(column => ["scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
+          h("dl", null, columns.filter(column => ["kind", "scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
             h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
       "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
