@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         sha:
-          - 437d84cd03bb6f0cf9a11e7738b91394dd8bae5c
-          - 7117e02bc2029b6c9093e25bcf779c1eae99bd22
+          - 9e1152325b07b9827264550359be4b2e6d7af7c5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
