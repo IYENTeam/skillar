@@ -166,7 +166,13 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   min-height: 40px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--dash-line); border-radius: 8px; background: var(--dash-panel); color: var(--dash-ink);
 }
 .dashboard-connections-main #connections-app > .panel { background: transparent; border: 0; box-shadow: none; padding-inline: 0; }
-.dashboard-connections-main .connections-command { padding: 12px; border: 1px solid var(--dash-line); border-radius: 10px; background: var(--dash-panel); }
+.dashboard-connections-main .connections-command { min-height: 64px; padding: 8px 16px; border-radius: 10px; background: color-mix(in srgb, var(--dash-ink) 7%, var(--dash-paper)); }
+.dashboard-connections-main .connections-command #mcp-command { margin: 0; padding: 0; border: 0; background: transparent; color: var(--dash-ink); }
+.dashboard-connections-main .connections-command .button.secondary { border: 0; background: transparent; color: var(--dash-ink); }
+.dashboard-connections-main .panel__head > #mcp-agent { border: 0; background: transparent; padding-inline-start: 0; }
+.dashboard-connections-main [aria-labelledby="endpoint-title"] > p:first-of-type,
+.dashboard-connections-main .connections-token-intro { margin-block-start: 16px; }
+.dashboard-connections-main :is(.connections-token-section, .connections-list-section) { border-block-start: 1px solid var(--dash-line); padding-block-start: 28px; }
 @media (max-width: 767px) {
   .dashboard-top-tabs .dashboard-body-hero, .dashboard-top-tabs .dashboard-heading.dashboard-body-hero { gap: 10px; margin-bottom: 14px; }
   .dashboard-body-hero > img { width: 78px; height: 68px; }
@@ -176,7 +182,7 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-top-tabs .skill-reads-stat + .skill-reads-stat { padding-top: 8px; border-top: 1px solid var(--dash-line); }
 }
 
-.dashboard-connections-main .connections-location { display: flex; gap: 0; padding: 0; border: 0; }
+.dashboard-connections-main .connections-location { display: flex; gap: 0; min-inline-size: 0; padding: 0; border: 0; box-shadow: inset 0 -1px var(--dash-line); }
 .dashboard-connections-main .connections-location label { position: relative; cursor: pointer; }
 .dashboard-connections-main .connections-location input { position: absolute; opacity: 0; }
 .dashboard-connections-main .connections-location span { display: grid; place-items: center; min-height: 44px; padding-inline: 20px; border-bottom: 2px solid var(--dash-line); }
@@ -348,8 +354,8 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-skills-main .skill--full :is(.version-metrics__table,.skill-title-meta,.skill-reads-period) { font-size: 18px; }
   .dashboard-connections-main :is(#endpoint-title,#connections-token-title,#connections-title) { font-size: 26px; font-weight: 750; }
   .dashboard-connections-main .connections-location { margin-block: 48px 30px; }
-  .dashboard-connections-main .connections-token-section { margin-top: 48px; }
-  .dashboard-connections-main .connections-list-section { margin-top: 52px; }
+  .dashboard-connections-main .connections-token-section { margin-top: 24px; }
+  .dashboard-connections-main .connections-list-section { margin-top: 24px; }
   .dashboard-connections-main :is(.connections-command,.connections-location,.connections-list-section .ui-table) { font-size: 18px; }
 }
 @media (max-width: 767px) {
@@ -378,8 +384,7 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-skills-main .skills-library-toolbar .search__row > button {
     inset-block: auto; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
   }
-  .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 6px; background: color-mix(in srgb, var(--dash-accent) 10%, var(--dash-panel)); }
-  .dashboard-connections-main .connections-command #mcp-command { margin-block: 0; }
+  .dashboard-connections-main .connections-command { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-height: 0; padding-block: 6px; }
   .dashboard-connections-main .connections-command button { align-self: center; }
   .dashboard-connections-main #connections-app > .panel { padding: 4px 0 0; }
   .dashboard-connections-main .connections-token-section { margin-top: 36px; }
@@ -485,10 +490,14 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-connections-main .connections-desktop-list .connection-row { display: flex; min-width: 0; }
   .dashboard-connections-main .connections-desktop-list .connection-row-name { overflow: hidden; text-overflow: ellipsis; }
   .dashboard-connections-main .connections-grid .ui-table :is(th,td)[data-column="scope"] { white-space: nowrap; }
-  .dashboard-connections-main .connections-grid .ui-table td { vertical-align: middle; }
+  .dashboard-connections-main .connections-grid .ui-table th { background: transparent; }
+  .dashboard-connections-main .connections-grid .ui-table td { vertical-align: middle; height: 51px; }
   .dashboard-connections-main .connections-grid .ui-table :is(th,td)[data-column="expires"] { white-space: nowrap; }
   .dashboard-connections-main .connections-grid .ui-table td:is([data-column="scope"],[data-column="activity"]) { word-break: keep-all; }
 }
 @media (min-width: 1200px) {
+  body.dashboard-top-tabs > main.dashboard-connections-main.shell { max-width: 1224px; }
+  .dashboard-connections-main .connections-command { margin-block-start: 12px; }
+  .dashboard-connections-main :is(.connections-token-section, .connections-list-section) { padding-block-start: 36px; }
   .dashboard-connections-main .connections-grid .ui-table td[data-column="activity"] { white-space: nowrap; }
 }

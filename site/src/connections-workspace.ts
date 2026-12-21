@@ -166,7 +166,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
         onClick: (event: MouseEvent) => {
           if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
           select(row.id);
-        } }, iconEl("key-round"), h("span", { className: "connection-row-name", title: row.name }, row.name)) },
+        } }, iconEl(!row.mcp || row.mcp.kind === "oauth" ? "monitor" : "key-round"), h("span", { className: "connection-row-name", title: row.name }, row.name)) },
     { id: "kind", label: "연결 방식", value: method },
     { id: "status", label: "상태", value: row => row.status, render: row =>
       row.status === "활성" || row.status === "해제됨"
@@ -210,7 +210,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized }
   };
   return h("div", null,
     h("h2", { id: "connections-title", className: "connections-list-title" }, "연결 목록",
-      countKnown && h("span", { className: "connections-count" }, `${filtered.length}개`)),
+      countKnown && h("span", { className: "connections-count", title: `${filtered.length}개` }, filtered.length, h("span", { className: "sr-only" }, "개"))),
     assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
       h("h2", null, "스킬을 배정할 연결"),
       assignable.length === 0 ? h("p", null, "활성 OAuth 연결이 없습니다. ",
