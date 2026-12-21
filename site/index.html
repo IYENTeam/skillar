@@ -45,7 +45,10 @@
     <header id="homeBar" class="home-bar">
       <nav class="landing-nav" aria-label="주 메뉴">
         <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
-        <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
+        <div class="home-nav-actions">
+          <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
+          <a class="factory-button home-account" id="homeAccount" href="/login/">로그인</a>
+        </div>
       </nav>
     </header>
     <main id="content" tabindex="-1">
@@ -385,7 +388,7 @@
         <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
         <a class="home-jump" id="backToTop" href="#homeBar">맨 위로 <span aria-hidden="true">↑</span></a>
         <nav class="guide-footer-links" id="guideFooterLinks" aria-label="관련 링크" hidden>
-          <a href="/login/">로그인</a> · <a href="/skills/">스킬</a> ·
+          <a href="/skills/">스킬</a> ·
           <a href="https://github.com/IYENTeam/skillar">GitHub</a>
         </nav>
       </div>
