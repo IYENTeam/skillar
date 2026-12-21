@@ -400,6 +400,7 @@ code,
 
 /* Public landing, separate from the hosted setup and receipt styles above. */
 :root {
+  --home-header-height: clamp(72px, 14.1svh, 140px);
   --factory-paper: light-dark(#fcf7f4, #25201e);
   --factory-ink: light-dark(#282625, #f7ebe6);
   --factory-muted: light-dark(#56504e, #dac8c0);
@@ -416,10 +417,11 @@ code,
   background: var(--factory-paper);
   color: var(--factory-ink);
 }
+#connect { scroll-margin-block-start: var(--home-header-height); }
 .landing-nav {
   width: min(1252px, calc(100% - 56px), 79%);
   margin-inline: auto;
-  min-height: clamp(72px, 14.1svh, 140px);
+  min-height: var(--home-header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -438,7 +440,7 @@ code,
 .home-guide, .home-jump { font-size: 16px; font-weight: 500; }
 .home-guide:hover, .home-jump:hover, .home-wordmark:hover { text-decoration: underline; }
 .factory-hero {
-  min-height: calc(100svh - clamp(72px, 14.1svh, 140px));
+  min-height: calc(100svh - var(--home-header-height));
   display: grid;
   grid-template-rows: 1fr auto;
   justify-items: center;
@@ -480,6 +482,14 @@ code,
   text-decoration: none;
 }
 .factory-button:hover { text-decoration: underline; }
+.home-nav-actions { display: flex; align-items: center; gap: clamp(8px, 1.6vw, 24px); }
+.home-nav-actions a { white-space: nowrap; }
+.home-nav-actions .home-account {
+  width: 104px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 15px;
+}
 .hero-cta-arrow { flex: none; }
 .factory-hero .factory-button { margin-top: clamp(30px, 5.2svh, 52px); min-height: 62px; min-width: min(279px, 100%); font-size: 20px; border-radius: 12px; }
 .factory-wrap { width: min(800px, calc(100% - 48px)); margin-inline: auto; }
@@ -565,10 +575,10 @@ code,
 }
 @media (max-width: 740px) {
   .landing-nav, .factory-wrap { width: calc(100% - 40px); }
-  .landing-nav { min-height: 72px; }
+  :root { --home-header-height: 72px; }
   .home-guide, .home-jump { font-size: 15px; }
   .home-wordmark { font-size: 27px; }
-  .factory-hero { min-height: calc(100svh - 72px); padding-inline: 20px; }
+  .factory-hero { padding-inline: 20px; }
   .factory-hero .factory-button { min-height: 56px; min-width: min(252px, 100%); font-size: 17px; }
   .hero-copy { margin-bottom: 0; }
   .factory-hero h1 { max-width: 12em; line-height: 1.22; }

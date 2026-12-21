@@ -6,12 +6,57 @@ const url = process.env.PRODUCT_URL || 'http://localhost:4173';
 const out = process.env.CAPTURE_DIR;
 if (out) await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
+const fixtureUser = {
+  sub: 'test-user', email: 'test@example.test', name: 'Test User',
+  picture: '', createdAt: 1, lastLogin: 1,
+};
+
+async function checkAccountLink(context, viewport, mobile, colorScheme) {
+  let user = null;
+  await context.route('**/auth/session', route => route.fulfill({ json: { user } }));
+  const page = await context.newPage();
+  try {
+    for (const signedIn of [false, true]) {
+      user = signedIn ? fixtureUser : null;
+      const label = signedIn ? '대시보드' : '로그인';
+      const destination = signedIn ? '/dashboard/' : '/login/';
+      for (const hash of ['', '#connect']) {
+        const session = page.waitForResponse(response => new URL(response.url()).pathname === '/auth/session');
+        await page.goto(new URL(`/${hash}`, url).href);
+        await session;
+        if (hash) await page.getByRole('heading', { name: '에이전트에 연결', exact: true }).waitFor();
+        const nav = page.getByRole('navigation', { name: '주 메뉴' });
+        const link = nav.getByRole('link', { name: label, exact: true });
+        await link.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await nav.getByRole('link', { name: signedIn ? '로그인' : '대시보드', exact: true }).count(), 0);
+        assert.equal(await link.evaluate(el => {
+          const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
+          const guide = el.previousElementSibling.getBoundingClientRect();
+          return Math.abs(width - 104) < 0.1 && height >= 44 && guide.right <= left &&
+            top >= 0 && bottom <= innerHeight && right <= innerWidth &&
+            el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        }), true, `account button is in the initial viewport: ${viewport.width} ${hash || '/'} ${label}`);
+        if (out) await page.screenshot({ path: `${out}/${viewport.width}-${colorScheme}-${hash ? 'connect' : 'home'}-${signedIn ? 'dashboard' : 'login'}.png` });
+        await Promise.all([
+          page.waitForURL(target => target.pathname === destination),
+          mobile ? link.tap() : link.click(),
+        ]);
+        console.log('account link', viewport.width, colorScheme, hash || '/', label, 'PASS (mock session)');
+      }
+    }
+  } finally {
+    await page.close();
+    await context.unroute('**/auth/session');
+  }
+}
 try {
   for (const mobile of [false, true]) for (const colorScheme of ['light', 'dark']) {
-    const device = mobile ? '375x812' : '1440x900';
-    const viewport = mobile ? { width: 375, height: 812 } : { width: 1440, height: 900 };
+    const device = mobile ? '390x844' : '1440x900';
+    const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
     const context = await browser.newContext({ viewport, colorScheme, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', permissions: ['clipboard-read', 'clipboard-write'] });
     try {
+      await checkAccountLink(context, viewport, mobile, colorScheme);
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -33,7 +78,7 @@ try {
       const headerLink = page.getByRole('link', { name: '연결 안내', exact: true });
       assert.equal(await headerLink.evaluate(el => el === document.activeElement && getComputedStyle(el).outlineStyle === 'solid'), true);
       await page.keyboard.press('Enter');
-      await q('connectTitle').waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'connectTitle');
       assert.equal(new URL(page.url()).hash, '#connect');
       await page.goto(url);
       await page.emulateMedia({ reducedMotion: 'reduce' });
