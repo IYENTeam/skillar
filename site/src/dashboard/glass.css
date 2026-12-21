@@ -20,7 +20,7 @@
     --glass-rim: #8f9685;
   }
 }
-body.app-glass.app-shell > .app-topbar.shell,
+body.app-glass.app-shell:not(.dashboard-top-tabs) > .app-topbar.shell,
 .app-glass .dashboard-quick-nav {
   background: var(--glass-opaque);
   border-color: var(--glass-rim);
