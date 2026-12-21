@@ -5,14 +5,16 @@ import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
 import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection } from "./cloud-connection.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
+import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
 import { bindSource } from "./cloud-prepare.js";
-import { consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
+import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
 import { ActivityContractError, authorizeUpload, parseContentBatch } from "./cloud-wire.js";
+import type { CloudConnection } from "./cloud-connection.js";
 import type { Consent, UploadScope } from "./cloud-wire.js";
 
 export const cloudProgressSchema = z.strictObject({
@@ -51,6 +53,30 @@ function validatePending(consent: Consent, payload: string): void {
     contentKinds: consent.contentKinds, backfill: common.backfill,
   };
   authorizeUpload(consent, scope);
+}
+
+async function readCommittedCursor(
+  blobs: CloudBlobs, http: CloudHttp, connection: CloudConnection, sourceDomain: string,
+  consent: Consent, sequence: number,
+) {
+  if (consent.mode !== "managed-content" || consent.backfill !== undefined) {
+    throw new CloudSyncError("consent_pending_boundary_unverified");
+  }
+  const scope = cloudScope(connection, consent, false);
+  // An empty export reads the committed cursor without requesting old content.
+  blobs.renew();
+  const page = exportPageSchema.parse(await http.request("/v1/activity/export", { body: JSON.stringify({
+    deviceId: connection.deviceId, sourceDomain, generation: connection.generation,
+    consentVersion: scope.consentVersion, projectId: scope.projectId, rootId: scope.rootId,
+    range: { fromMs: scope.fromMs, toMs: scope.toMs }, backfill: null,
+    afterSequence: sequence, throughSequence: sequence,
+  }) }));
+  blobs.renew();
+  if (page.deviceId !== connection.deviceId || page.generation !== connection.generation ||
+      page.sourceDomain !== sourceDomain || page.batches.length !== 0) {
+    throw new CloudSyncError("consent_pending_boundary_unverified");
+  }
+  return page;
 }
 
 /** One bounded background step. Network backoff is persisted, never slept through. */
@@ -96,7 +122,48 @@ export async function runCloudStep(
       const streamId = blobs.liveStreamFor(connection.deviceId, head.sourceDomain)
         ?? liveStream(connection.instanceId, head.sourceDomain);
       let migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
-      const cursor = blobs.cursor(streamId);
+      let cursor = blobs.cursor(streamId);
+      const http = new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0);
+      const pending = blobs.pending(streamId);
+      if (pending !== null && cursor !== null) {
+        const job = requireJob(pending.payload);
+        if (job.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
+        const old = parseContentBatch(JSON.parse(job.body));
+        if (old.consentVersion < self.consent.version) {
+          const page = await readCommittedCursor(blobs, http, connection, head.sourceDomain, self.consent, cursor.ack_sequence);
+          const remote = page.head;
+          if (page.start?.sequence !== cursor.ack_sequence || page.start.journalThrough !== cursor.ack_cut ||
+              remote === null || !((remote.sequence === cursor.ack_sequence && remote.journalThrough === cursor.ack_cut) ||
+                (remote.sequence === pending.sequence && remote.journalThrough === pending.journal_through))) {
+            throw new CloudSyncError("consent_pending_boundary_unverified");
+          }
+          blobs.discardPendingLive(streamId, pending.sequence, remote);
+          cursor = blobs.cursor(streamId);
+          blobs.prune();
+        }
+      }
+      if (cursor === null && migration !== null) {
+        const staged = requireJob(migration.payload);
+        if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
+            staged.begin.consentVersion < self.consent.version) {
+          const { head: remote, start } = await readCommittedCursor(blobs, http, connection, head.sourceDomain, self.consent, 0);
+          if (remote !== null) {
+            if (remote.sequence !== 0 || start?.sequence !== 0 ||
+                start.journalThrough !== staged.begin.cut || remote.journalThrough !== staged.begin.cut ||
+                remote.journalThrough > boundary.cut) {
+              throw new CloudSyncError("consent_pending_boundary_unverified");
+            }
+            blobs.initialize({ streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
+              sequence: remote.sequence, cut: remote.journalThrough });
+            cursor = blobs.cursor(streamId);
+          } else if (start !== null) {
+            throw new CloudSyncError("consent_pending_boundary_unverified");
+          }
+          blobs.discardStream(migration.stream_id);
+          migration = null;
+          blobs.prune();
+        }
+      }
       if (cursor !== null && migration !== null) {
         const staged = requireJob(migration.payload);
         const stagedCursor = blobs.cursor(migration.stream_id);
@@ -132,7 +199,6 @@ export async function runCloudStep(
         ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
       if (isPaused(home)) return save("paused");
-      validatePending(self.consent, batch.payload);
       const job = requireJob(batch.payload);
       if (job.boundary?.instanceId !== boundary.instanceId || job.boundary.cut !== boundary.cut ||
           (job.kind === "cdc" && job.selection !== liveSelection(self.consent))) {
@@ -140,8 +206,8 @@ export async function runCloudStep(
         // its chunks or replace its sequence without reconciling that receipt.
         throw new CloudSyncError("consent_pending_boundary_unverified");
       }
-      const result = await deliverCloudJob(blobs,
-        new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0), batch);
+      validatePending(self.consent, batch.payload);
+      const result = await deliverCloudJob(blobs, http, batch);
       if (result.accepted) {
         if (result.kind === "migration" && job.kind === "migration" && job.begin.purpose === "initial") {
           blobs.initialize({

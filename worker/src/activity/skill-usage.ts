@@ -206,7 +206,7 @@ const sessionIndexSessionSchema = z.looseObject({
   id: z.string(), runtime: z.string(), started_at: z.number(),
 });
 const sessionIndexEventSchema = z.looseObject({
-  id: z.string(), session_id: z.string(), kind: z.string(), ts: z.number(),
+  id: z.string(), session_id: z.string(), kind: z.string(), ts: z.number(), runtime: z.string().optional(),
 });
 
 /** 수집/백필에서 복호화한 콘텐츠 행으로 session_facts·event_facts를 채운다(현재 클라이언트는 메타데이터
@@ -244,7 +244,7 @@ export function sessionIndexStatements(
     } else {
       const parsed = sessionIndexEventSchema.safeParse(row.values);
       if (parsed.success) put(events, parsed.data.id, { revision: row.revision, sql: "upsert",
-        values: [parsed.data.session_id, parsed.data.kind, parsed.data.ts] });
+        values: [parsed.data.session_id, parsed.data.kind, parsed.data.ts, parsed.data.runtime ?? "unknown"] });
     }
   }
   const statements: D1PreparedStatement[] = [];
@@ -281,6 +281,15 @@ export function sessionIndexStatements(
         WHERE excluded.revision>event_facts.revision`)
         .bind(...identity, key, item.revision, item.values[2], item.values[0], item.values[1],
           ...guardArgs, ...identity, key, item.revision));
+    const [sessionId, kind, , runtime] = item.values;
+    if (item.sql === "upsert" && (kind === "search" || kind === "load") && runtime && runtime !== "unknown") {
+      statements.push(db.prepare(`UPDATE session_activity SET runtime=?
+        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND session_id=?
+          AND runtime IS NULL AND ${guard}
+          AND EXISTS (SELECT 1 FROM event_facts WHERE account_id=? AND generation=? AND device_id=?
+            AND source_domain=? AND entity_key=? AND session_id=? AND revision=?)`)
+        .bind(runtime, ...identity, sessionId, ...guardArgs, ...identity, key, sessionId, item.revision));
+    }
   }
   return statements;
 }

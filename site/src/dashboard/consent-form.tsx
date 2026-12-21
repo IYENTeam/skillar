@@ -51,6 +51,7 @@ export function ConsentForm({ deviceId, version, consent, signal, onSaved, onUna
   }));
   const id = (name: string) => `consent-${deviceId}-${name}`;
   const uploads = draft.mode !== "local-only";
+  const fullHistory = draft.backfill.enabled && draft.backfill.allHistory;
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -93,7 +94,9 @@ export function ConsentForm({ deviceId, version, consent, signal, onSaved, onUna
       {draft.mode === "managed-content" && (
         <fieldset className="consent__group" disabled={busy}>
           <legend>내용 범주</legend>
-          <p className="note">여기에서 체크한 범주만 업로드됩니다. 저장된 동의가 있으면 해당 선택을 표시합니다.</p>
+          {!fullHistory && <p className="note">앞으로의 활동은 검색과 스킬 읽기만 올라가요. 질문, 도구 입력, 오류 같은 나머지는 올라가지 않아요.</p>}
+          {draft.backfill.enabled && !fullHistory && <p className="note">아래에서 고른 종류는 정한 기간의 과거 기록에만 적용돼요.</p>}
+          {fullHistory && <p className="note">여기에서 체크한 범주만 업로드됩니다. 저장된 동의가 있으면 해당 선택을 표시합니다.</p>}
           {CONTENT_KINDS.map(kind => (
             <label className="choice" key={kind}>
               <input type="checkbox" checked={draft.kinds.includes(kind)}

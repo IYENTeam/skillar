@@ -161,8 +161,11 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
         </div>
       )}
       {!revoked && (
-        <details className="device__consent">
+        <details className="device__consent" open={new URLSearchParams(location.search).get("reapprove") === device.deviceId ? true : undefined}>
           <summary>세부 설정</summary>
+          {new URLSearchParams(location.search).get("reapprove") === device.deviceId && <p className="note">
+            업데이트 뒤 다시 승인이 필요해요. 승인하면 새 활동부터 올라가요. 과거 스냅샷을 포함하지 않고 동의를 저장한 뒤 기기에서 <code>skillar sync run --resume</code>을 실행하세요.
+          </p>}
           <ConsentForm key={device.version} deviceId={device.deviceId} version={device.version} consent={device.consent}
             signal={signal} onUnauthorized={onUnauthorized}
             onSaved={saved => {

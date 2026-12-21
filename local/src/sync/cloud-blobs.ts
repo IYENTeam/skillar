@@ -191,6 +191,17 @@ export class CloudBlobs {
       this.#db.prepare("DELETE FROM sync_streams WHERE stream_id=?").run(streamId);
     });
   }
+  discardPendingLive(streamId: string, sequence: number, cursor: { sequence: number; journalThrough: number }): void {
+    this.#transaction(() => {
+      this.assertLease();
+      const pending = this.#db.prepare(`SELECT 1 FROM sync_outbox WHERE stream_id=? AND sequence=?`)
+        .get(streamId, sequence);
+      if (pending === null) throw new CloudSyncError("spool_sequence_gap");
+      this.#db.prepare("DELETE FROM sync_outbox WHERE stream_id=?").run(streamId);
+      this.#db.prepare("UPDATE sync_streams SET next_sequence=?,ack_sequence=?,ack_cut=?,ack_hash=NULL WHERE stream_id=?")
+        .run(cursor.sequence + 1, cursor.sequence, cursor.journalThrough, streamId);
+    });
+  }
   acknowledge(receipt: Parameters<typeof acknowledgeBatch>[1]): void {
     acknowledgeBatch(this.#db, receipt, () => this.assertLease());
   }

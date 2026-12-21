@@ -283,7 +283,7 @@ test("two direct batches preserve known session starts and keep unknown starts d
   // Model a real session fact indexed under an earlier approval.
   await f.remote.db.prepare(`INSERT INTO session_facts
     (account_id,generation,device_id,source_domain,entity_key,revision,facts_json,runtime,started_ms)
-    VALUES ('account-a',1,'device-a',?,?,1,'{}','codex',500)`).bind(sourceDomain, known).run();
+    VALUES ('account-a',1,'device-a',?,?,1,'{}','claude',500)`).bind(sourceDomain, known).run();
   const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
   assert.equal((await step()).phase, "queued");
   assert.equal((await step()).phase, "queued");
@@ -307,6 +307,7 @@ test("two direct batches preserve known session starts and keep unknown starts d
       const session = sessions.find(row => row.sessionId === sessionId);
       assert.ok(session, sessionId);
       assert.equal(session.startedMs, startedMs);
+      assert.equal(session.runtime, startedMs === null ? 'codex' : 'claude');
       assert.equal(session.firstEventMs, 2000);
       assert.equal(session.lastEventMs, ts);
       assert.equal(session.events, events);
@@ -342,6 +343,90 @@ test("upgrade holds a legacy pending batch without sending chunks or moving the 
   assert.equal(saved.cursor(stream).ack_cut, baseline.acknowledgedCut);
   saved.close();
   assert.deepEqual(await f.remote.rows("SELECT * FROM content_uploads WHERE batch_id NOT LIKE '%:page:%'"), []);
+});
+
+for (const committed of [false, true]) test(`reapproval resumes after legacy spool (committed=${committed})`, async t => {
+  const f = await fixture(t);
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  await f.setConsent(grant(null));
+  await step();
+  await step();
+  const store = createStore(f.db);
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'reapprove' }, 1000);
+  const append = (id, ts) => assert.equal(store.append({ id, ts, kind: 'search', source: 'mcp',
+    ref: { runtime: 'codex' }, data: {} }, { sessionId, method: 'runtime_id' }, store.directActivityGrant()), true);
+  append('legacy-search', 2000);
+  if (committed) f.loseNextReceipt('/v1/activity/batches');
+  const offline = (url, init) => new URL(url).pathname === '/v1/activity/chunks'
+    ? Promise.reject(new TypeError('offline')) : f.fetcher(url, init);
+  assert.equal((await step(committed ? {} : { fetcher: offline })).phase, 'retry');
+  const spoolPath = join(f.home, 'cloud', 'spool.sqlite');
+  const spool = new Database(spoolPath);
+  const { batch_id: oldBatch } = spool.query('SELECT batch_id FROM sync_outbox').get();
+  spool.exec("DROP TRIGGER sync_outbox_immutable; UPDATE sync_outbox SET payload=json_remove(payload,'$.boundary')");
+  spool.close();
+  assert.equal((await step({ resume: true })).code, 'consent_pending_boundary_unverified');
+  {
+    using held = new Database(spoolPath);
+    assert.equal(held.query('SELECT batch_id FROM sync_outbox').get().batch_id, oldBatch);
+  }
+  await f.setConsent(grant(null, { version: 2, grantedAtMs: 2500 }));
+  const before = f.calls.length;
+  assert.equal((await step({ resume: true })).phase, committed ? 'caught-up' : 'queued');
+  append('new-search', 3000);
+  assert.equal((await step()).phase, 'queued');
+  assert.equal((await step()).phase, 'caught-up');
+  assert.equal(f.calls.slice(before).some(call => call.body?.includes(oldBatch)), false);
+  assert.deepEqual((await f.remote.rows('SELECT entity_key FROM event_facts ORDER BY entity_key')).map(r => r.entity_key),
+    committed ? ['legacy-search', 'new-search'] : ['new-search']);
+  assert.deepEqual(f.db.query('SELECT id FROM events ORDER BY id').all().map(r => r.id), ['legacy-search', 'new-search']);
+});
+
+for (const committed of [false, true]) test(`reapproval reconciles pending initial baseline (committed=${committed})`, async t => {
+  const f = await fixture(t);
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  const store = createStore(f.db);
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'initial-reapproval' }, 500);
+  const append = (id, ts) => assert.equal(store.append({ id, ts, kind: 'search', source: 'mcp',
+    ref: { runtime: 'codex' }, data: {} }, { sessionId, method: 'runtime_id' }, store.directActivityGrant()), true);
+  await f.setConsent(grant(null));
+  assert.equal((await step()).phase, 'queued');
+  append('old-search', 2000);
+  if (committed) f.loseNextReceipt('/v1/activity/migrations/complete');
+  const offline = (url, init) => new URL(url).pathname === '/v1/activity/migrations/complete'
+    ? Promise.reject(new TypeError('offline')) : f.fetcher(url, init);
+  assert.equal((await step(committed ? {} : { fetcher: offline })).phase, 'retry');
+  assert.equal((await f.remote.rows('SELECT * FROM device_streams')).length, committed ? 1 : 0);
+  const spoolPath = join(f.home, 'cloud', 'spool.sqlite');
+  let oldSnapshot;
+  {
+    using spool = new Database(spoolPath);
+    oldSnapshot = spool.query('SELECT batch_id FROM sync_outbox').get().batch_id;
+    assert.ok(oldSnapshot);
+  }
+  await f.setConsent(grant(null, { version: 2, grantedAtMs: 2500 }));
+  const before = f.calls.length;
+  const unavailable = (url, init) => new URL(url).pathname === '/v1/activity/export'
+    ? Promise.reject(new TypeError('offline')) : f.fetcher(url, init);
+  assert.equal((await step({ resume: true, fetcher: unavailable })).phase, 'retry');
+  {
+    using spool = new Database(spoolPath);
+    assert.equal(spool.query('SELECT batch_id FROM sync_outbox').get().batch_id, oldSnapshot);
+  }
+  assert.equal((await step({ resume: true })).phase, 'queued');
+  append('new-search', 3000);
+  let progress;
+  for (let i = 0; i < 4; i++) {
+    progress = await step();
+    if (progress.phase !== 'queued') break;
+  }
+  assert.equal(progress.phase, 'caught-up');
+  assert.equal(f.calls.slice(before).some(call => call.body?.includes(oldSnapshot)), false);
+  const reads = f.calls.slice(before).filter(call => call.path === '/v1/activity/export');
+  assert.equal(reads.length, 1);
+  assert.equal(JSON.parse(reads[0].body).throughSequence, 0);
+  assert.deepEqual((await f.remote.rows('SELECT entity_key FROM event_facts')).map(row => row.entity_key), ['new-search']);
+  assert.deepEqual(f.db.query('SELECT id FROM events ORDER BY id').all().map(r => r.id), ['new-search', 'old-search']);
 });
 
 test("10,001 events drain in bounded batches across a lost receipt", { timeout: 90_000 }, async t => {
