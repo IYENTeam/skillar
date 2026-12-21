@@ -39,7 +39,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
         h("div", { className: "skill-reads-stats" },
           big("검색 노출", known ? mine?.exposures ?? 0 : dash),
           big("읽기", known ? mine?.reads ?? 0 : dash),
-          big("읽은 세션", h("span", { className: "pe-muted", title: "선택 기간에 읽은 고유 세션 수를 집계할 수 없어요." }, "—")),
+          big("읽은 세션", h("span", { className: "pe-muted", title: "선택 기간에 읽은 고유 세션 수를 집계할 수 없어요." }, "미확인")),
           big("읽은 에이전트", !known || agents.length === 0 ? dash :
             h("details", { className: "skill-read-agents" },
               h("summary", { "aria-label": `읽은 에이전트 ${agents.length}개 보기` }, agents.length),

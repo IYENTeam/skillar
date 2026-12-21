@@ -241,3 +241,35 @@ test("the unclassified-error log line carries only an event tag, the route and t
   assert.equal(calls[0][2].replace(/\s+/g, " "),
     'JSON.stringify({ event: "activity_unclassified_error", route: url.pathname, name: error.name })');
 });
+
+test("selected event detail releases only the matching retained CDC field", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [
+    ev("snapshot-search", "search", START, "codex", { revision: 1, sessionId: "target", data: { query: "snapshot-only" } }),
+  ] }]);
+  const search = { sessionId: "target", entityKey: "selected-search", timestampMs: START + 1, kind: "search" };
+  const file = { ...search, entityKey: "selected-file", timestampMs: START + 2, kind: "read_file" };
+  const query = "synthetic-query", path = "skill://fixtures/synthetic.md";
+  const accepted = await ingest(f, begin, [
+    ev(search.entityKey, search.kind, search.timestampMs, "codex", { sessionId: search.sessionId, data: { query, other: "not exported" } }),
+    ev(file.entityKey, file.kind, file.timestampMs, "codex", { sessionId: file.sessionId, data: { uri: path } }),
+  ]);
+  assert.equal(accepted.status, 200);
+  const detail = selection => read(f, "/v1/activity/sessions/event-detail", begin, selection);
+  assert.deepEqual(await detail(search), { status: 200, body: { detail: { kind: "search", value: query } } });
+  assert.deepEqual(await detail(file), { status: 200, body: { detail: { kind: "read_file", value: path } } });
+  for (const selection of [{ ...search, sessionId: "another-session" }, { ...search, timestampMs: file.timestampMs },
+    { ...search, kind: file.kind }, { ...search, entityKey: "snapshot-search", timestampMs: START }]) {
+    assert.deepEqual(await detail(selection), { status: 200, body: { detail: null } });
+  }
+  assert.equal((await f.send("clock", { nowMs: START + 100 * DAY })).status, 200);
+  const expired = await detail(file);
+  assert.equal(expired.status, 409);
+  assert.equal(expired.body.error, "content_expired");
+  assert.equal((await f.send("clock", { nowMs: START })).status, 200);
+  await f.consent(begin, { scope: { deviceId: "device-a", projectIds: [begin.projectId], rootIds: [] }, contentKinds: ["query"] });
+  assert.deepEqual(await detail(file), { status: 403, body: { error: "content_not_allowed" } });
+  await f.accounts.prepare("UPDATE device_consents SET consent_json=? WHERE device_id='device-a'")
+    .bind(JSON.stringify({ mode: "local-only" })).run();
+  assert.deepEqual(await detail(search), { status: 403, body: { error: "consent_required" } });
+});

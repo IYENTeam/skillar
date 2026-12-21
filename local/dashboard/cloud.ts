@@ -3,6 +3,7 @@ import {
   dashboardPaths, dashboardSourceSchema, dashboardReportStatusSchema, dashboardEvalReceiptSchema,
   dashboardSessionListResultSchema, dashboardSessionCountResultSchema, dashboardSessionFilterOptionsResultSchema,
   dashboardSessionMetricsResultSchema, dashboardSessionEventsResultSchema, dashboardOverviewResultSchema,
+  dashboardSessionEventDetailResultSchema, type sessionEventSelectionSchema,
   type DashboardSource, type DashboardReportStatus,
 } from "../../shared/activity-dashboard";
 import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activity-events";
@@ -38,7 +39,10 @@ export type SessionIndexCount = z.infer<typeof dashboardSessionCountResultSchema
 export type SessionIndexFilterOptions = z.infer<typeof dashboardSessionFilterOptionsResultSchema>;
 export type SessionIndexMetrics = z.infer<typeof dashboardSessionMetricsResultSchema>;
 export type SessionIndexEvents = z.infer<typeof dashboardSessionEventsResultSchema>;
+export type EventSelection = z.infer<typeof sessionEventSelectionSchema>;
+export type EventDetailResult = z.infer<typeof dashboardSessionEventDetailResultSchema>;
 export type SessionIndexApi = {
+  eventDetail(selection: EventSelection, signal?: AbortSignal): Promise<EventDetailResult>;
   list(filter: SessionIndexFilter, page?: { limit?: number; cursor?: SessionIndexList["nextCursor"] }, signal?: AbortSignal): Promise<SessionIndexList>;
   count(filter: SessionIndexFilter, signal?: AbortSignal): Promise<SessionIndexCount>;
   filterOptions(signal?: AbortSignal): Promise<SessionIndexFilterOptions>;
@@ -195,6 +199,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   const indexRead = <S extends z.ZodType>(path: string, schema: S, body: object, extra?: AbortSignal): Promise<z.infer<S>> =>
     run(async (post) => schema.parse(await post(path, { profile: source, requestId: crypto.randomUUID(), ...body })), extra);
   const sessionIndex: SessionIndexApi = {
+    eventDetail: (selection, signal) => indexRead(dashboardPaths.sessionEventDetail, dashboardSessionEventDetailResultSchema, selection, signal),
     list: (filter, page = {}, signal) => indexRead(dashboardPaths.sessions, dashboardSessionListResultSchema, {
       ...indexFilter(filter), ...(page.limit === undefined ? {} : { limit: page.limit }),
       ...(page.cursor == null ? {} : { cursor: page.cursor }),
