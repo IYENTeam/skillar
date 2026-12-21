@@ -125,70 +125,53 @@ export async function runCloudStep(
       let cursor = blobs.cursor(streamId);
       const http = new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0);
       const pending = blobs.pending(streamId);
-      if (pending !== null && cursor !== null) {
-        const job = requireJob(pending.payload);
-        if (job.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
-        const old = parseContentBatch(JSON.parse(job.body));
-        if (old.consentVersion < self.consent.version) {
-          const page = await readCommittedCursor(blobs, http, connection, head.sourceDomain, self.consent, cursor.ack_sequence);
-          const remote = page.head;
-          if (page.start?.sequence !== cursor.ack_sequence || page.start.journalThrough !== cursor.ack_cut ||
-              remote === null || !((remote.sequence === cursor.ack_sequence && remote.journalThrough === cursor.ack_cut) ||
-                (remote.sequence === pending.sequence && remote.journalThrough === pending.journal_through))) {
+      const pendingJob = pending === null ? null : requireJob(pending.payload);
+      if (pendingJob !== null && pendingJob.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
+      const staged = migration === null ? null : requireJob(migration.payload);
+      const oldLive = pendingJob !== null &&
+        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version;
+      const oldSnapshot = staged?.kind === "migration" && staged.begin.consentVersion < self.consent.version;
+      if (oldLive || oldSnapshot) {
+        const { head: remote, start } = await readCommittedCursor(
+          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0);
+        if (cursor === null) {
+          if (oldLive || !oldSnapshot || staged.begin.purpose !== "initial" ||
+              (remote === null ? start !== null : remote.sequence !== 0 || start?.sequence !== 0 ||
+                start.journalThrough !== staged.begin.cut || remote.journalThrough !== staged.begin.cut ||
+                remote.journalThrough > boundary.cut)) {
             throw new CloudSyncError("consent_pending_boundary_unverified");
           }
-          blobs.discardPendingLive(streamId, pending.sequence, remote);
-          cursor = blobs.cursor(streamId);
-          blobs.prune();
-        }
-      }
-      if (cursor === null && migration !== null) {
-        const staged = requireJob(migration.payload);
-        if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
-            staged.begin.consentVersion < self.consent.version) {
-          const { head: remote, start } = await readCommittedCursor(blobs, http, connection, head.sourceDomain, self.consent, 0);
           if (remote !== null) {
-            if (remote.sequence !== 0 || start?.sequence !== 0 ||
-                start.journalThrough !== staged.begin.cut || remote.journalThrough !== staged.begin.cut ||
-                remote.journalThrough > boundary.cut) {
-              throw new CloudSyncError("consent_pending_boundary_unverified");
-            }
             blobs.initialize({ streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
               sequence: remote.sequence, cut: remote.journalThrough });
             cursor = blobs.cursor(streamId);
-          } else if (start !== null) {
-            throw new CloudSyncError("consent_pending_boundary_unverified");
           }
-          blobs.discardStream(migration.stream_id);
-          migration = null;
-          blobs.prune();
-        }
-      }
-      if (cursor !== null && migration !== null) {
-        const staged = requireJob(migration.payload);
-        const stagedCursor = blobs.cursor(migration.stream_id);
-        if (staged.kind === "migration" && staged.begin.purpose === "backfill" &&
-            staged.begin.consentVersion < self.consent.version) {
-          // Unlike an initial snapshot, a backfill cannot create or move the live
-          // cursor, even if its completion response was lost. Verify that the
-          // live stream can resume before discarding the obsolete spool copy.
-          const { head: remote, start } = await readCommittedCursor(
-            blobs, http, connection, head.sourceDomain, self.consent, cursor.ack_sequence);
+        } else {
+          // A backfill never moves the live cursor. Only the known pending live
+          // batch can explain a server position ahead of our last receipt.
           if (start?.sequence !== cursor.ack_sequence || start.journalThrough !== cursor.ack_cut ||
-              remote?.sequence !== cursor.ack_sequence || remote.journalThrough !== cursor.ack_cut) {
+              remote === null || !((remote.sequence === cursor.ack_sequence && remote.journalThrough === cursor.ack_cut) ||
+                (oldLive && pending !== null && remote.sequence === pending.sequence &&
+                  remote.journalThrough === pending.journal_through))) {
             throw new CloudSyncError("consent_pending_boundary_unverified");
           }
-          blobs.discardStream(migration.stream_id);
-          migration = null;
-          blobs.prune();
-        } else if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
-            (stagedCursor?.ack_sequence ?? 0) === 0) {
-          // Staged by an earlier reconnect of this same device; the server must
-          // reject a second initial epoch (migration_epoch_required). It was
-          // never accepted, so drop the local spool entry and resume live.
+          if (oldLive && pending !== null) {
+            blobs.discardPendingLive(streamId, pending.sequence, remote);
+            cursor = blobs.cursor(streamId);
+          }
+        }
+        if (oldSnapshot && migration !== null) {
           blobs.discardStream(migration.stream_id);
           migration = null;
         }
+        blobs.prune();
+      }
+      if (cursor !== null && migration !== null && staged?.kind === "migration" &&
+          staged.begin.purpose === "initial" && (blobs.cursor(migration.stream_id)?.ack_sequence ?? 0) === 0) {
+        // A second initial epoch for a stream already initialized by this device
+        // cannot be accepted. This also handles a reconnect without reapproval.
+        blobs.discardStream(migration.stream_id);
+        migration = null;
       }
       const historical = self.consent.backfill;
       const backfillDone = historical !== undefined &&
