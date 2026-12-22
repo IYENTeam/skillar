@@ -44,6 +44,10 @@ test("OmO preserves other servers and discovers guidance; reruns do not rewrite 
   const previous = '{ "settings": { "searchThreshold": 7 }, "mcpServers": { "mine": { "command": "private-command", "env": { "TOKEN": "fixture-secret" } } } }\n';
   await writeFile(configPath, previous);
   const installed = await installOmo({ agentDir });
+  const loader = await readFile(join(agentDir, "skills/skillar/SKILL.md"), "utf8");
+  assert.match(loader, /one search returns a read plan.*corresponding step/);
+  assert.match(loader, /full project-specific skill before starting project behavior analysis/);
+  assert.match(loader, /full `uml-modeling` skill before choosing a UML diagram type/);
   const config = JSON.parse(await readFile(configPath, "utf8"));
   assert.deepEqual(config.mcpServers.mine, JSON.parse(previous).mcpServers.mine);
   assert.equal(config.settings.searchThreshold, 7);

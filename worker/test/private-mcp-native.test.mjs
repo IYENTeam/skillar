@@ -215,6 +215,9 @@ test("the actual OAuth resource wrapper supports the SDK legacy transport", asyn
     protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "legacy", version: "1" },
   }, { legacy: true }));
   assert.equal(initialized.protocolVersion, "2025-11-25");
+  assert.match(initialized.instructions, /one search returns a read plan.*corresponding step/);
+  assert.match(initialized.instructions, /full project-specific skill before starting project behavior analysis/);
+  assert.match(initialized.instructions, /full uml-modeling skill before choosing a UML diagram type/);
   const result = completed(await f.mcp(issued.token, "skills/list", {}, { legacy: true }));
   assert.equal(result.skills[0].uri, wire(value));
 });

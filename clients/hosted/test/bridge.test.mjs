@@ -53,7 +53,7 @@ before(async () => {
     if (method === 'resources/read' && params.uri === refs[2].uri) {
       return json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Fixture read failure' } });
     }
-    const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'skillar-fixture', version: '1' } }
+    const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'skillar-fixture', version: '1' }, instructions: 'Fixture server instructions' }
       : method === 'tools/list' ? { tools: [{ name: 'search_skills', inputSchema: { type: 'object' } }] }
       : method === 'tools/call' && params._meta?.fixture === true ? { content: [{ type: 'text', text: JSON.stringify(params._meta) }] }
       : method === 'tools/call' && params.arguments?.plan === true ? { content: [{ type: 'text', text: JSON.stringify(plan) }], structuredContent: plan }
@@ -105,12 +105,13 @@ test('0600 file fallback, injected priority, and separate recovery paths', async
   if (process.platform !== 'darwin') await assert.rejects(invoke(home, '', 'keychain'), /Keychain storage requires macOS/);
 });
 
-test('pi bridge forwards tool discovery and resource reads', async () => {
+test('pi bridge forwards server instructions, tool discovery, and resource reads', async () => {
   const home = await mkdtemp(join(root, 'resource-'));
   const client = new Client({ name: 'fixture-client', version: '1' });
   const transport = new StdioClientTransport({ command: 'bun', args: ['--no-env-file', entrypoint, 'pi', url, 'file'], env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected' } });
   try {
     await client.connect(transport, { timeout: 10000 });
+    assert.equal(client.getInstructions(), 'Fixture server instructions');
     assert.ok(client.getServerCapabilities().resources);
     assert.equal((await client.listTools()).tools[0].name, 'search_skills');
     const uri = 'skill://fixture/readable';
