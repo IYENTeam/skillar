@@ -4,7 +4,7 @@
 // 이 색인에 없으므로 열 자체를 두지 않는다(값을 지어내지 않는다). 본문은 리포트 화면 링크로만 연다.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../api";
-import type { SessionIndexEvents, SessionIndexList } from "../cloud";
+import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "../cloud";
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
 import { Icon } from "../components/icons";
 import { installStyles } from "../charts/sankey";
@@ -307,7 +307,6 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   readonly row?: Row; readonly peek: string; readonly index: ReturnType<typeof createMergedSessionIndex>;
   readonly label: (key: string) => string; readonly select: (key: string) => void;
 }) {
-  const skillNames = useSkillNames();
   const now = Date.now();
   const { source, sessionId } = splitPeek(peek);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -345,19 +344,19 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   const report = buildHash({ ...route, view: "trace", sessionId, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
-  const detailKind = active?.kind === "search" || active?.kind === "read_file" ? active.kind : null;
+  const detailKind = active?.kind === "search" || active?.kind === "read_file" || active?.kind === "load" ? active.kind : null;
   const eventKey = active?.entityKey;
   const eventTime = active?.timestampMs;
-  const [detail, setDetail] = useState<{ key: string; time: number; kind: string; value: string | null }>();
+  const [detail, setDetail] = useState<{ key: string; time: number; kind: string; result: EventDetailResult }>();
   useEffect(() => {
     if (eventKey === undefined || eventTime === undefined || detailKind === null) return;
     const controller = new AbortController();
     setDetail(undefined);
-    const publish = (value: string | null) => {
-      if (!controller.signal.aborted) setDetail({ key: eventKey, time: eventTime, kind: detailKind, value });
+    const publish = (result: EventDetailResult) => {
+      if (!controller.signal.aborted) setDetail({ key: eventKey, time: eventTime, kind: detailKind, result });
     };
     index.eventDetail(source, { sessionId, entityKey: eventKey, timestampMs: eventTime, kind: detailKind }, controller.signal)
-      .then(result => publish(result.detail?.kind === detailKind ? result.detail.value : null), () => publish(null));
+      .then(result => publish(result.detail?.kind === detailKind ? result : { detail: null }), () => publish({ detail: null }));
     return () => controller.abort();
   }, [index, source, sessionId, eventKey, eventTime, detailKind]);
   const activeDetail = detail?.key === eventKey && detail?.time === eventTime && detail?.kind === detailKind ? detail : undefined;
@@ -403,7 +402,8 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
         {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
-          {detailKind !== null && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.value ?? "미확인"}</dd></>}</dl></>}
+          {activeDetail?.result.skillName !== undefined && <><dt>스킬 이름</dt><dd>{activeDetail.result.skillName}</dd></>}
+          {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
       <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>

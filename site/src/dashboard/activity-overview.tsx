@@ -184,8 +184,10 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
 
 function ActivityTrend({ trend }: { trend: TrendDay[] }) {
   const peak = Math.max(1, ...trend.flatMap(day => [day.searches, day.reads]));
-  const step = 5 * Math.max(1, Math.ceil(peak / 20));
-  const unit = step * 4;
+  const step = Math.ceil(peak / 4);
+  const tickCount = Math.ceil(peak / step);
+  const ticks = Array.from({ length: tickCount + 1 }, (_, level) => level * step);
+  const unit = tickCount * step;
   const left = 5;
   const right = 97;
   const bottom = 100;
@@ -208,13 +210,13 @@ function ActivityTrend({ trend }: { trend: TrendDay[] }) {
     <p className="activity-overview__legend"><span>검색</span><span>읽기</span></p>
     <div className="activity-overview__plot" aria-hidden="true">
       <svg viewBox="0 0 100 105" preserveAspectRatio="none">
-        {[0, 1, 2, 3, 4].map(level => <line key={level} x1={left} x2={right} y1={y(level * step)} y2={y(level * step)} />)}
+        {ticks.map(tick => <line key={tick} x1={left} x2={right} y1={y(tick)} y2={y(tick)} />)}
         {series.map(({ key, path }) => <path key={key} className={`trend-area trend-${key}`} d={`${path} L ${x(trend.length - 1)} ${bottom} H ${x(0)} Z`} />)}
         {series.map(({ key, path }) => <path key={key} className={`trend-line trend-${key}`} d={path} vectorEffect="non-scaling-stroke" />)}
       </svg>
       {trend.length <= 7 && series.flatMap(({ key, points }) => points.map((point, index) =>
         <span key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y / 1.05}%` }} />))}
-      {[0, 1, 2, 3, 4].map(level => <span key={level} className="trend-value" style={{ top: `${y(level * step) / 1.05}%` }}>{level * step}</span>)}
+      {ticks.map(tick => <span key={tick} className="trend-value" style={{ top: `${y(tick) / 1.05}%` }}>{tick}</span>)}
       {labels.map(({ index, date }) => <span key={date} className="trend-date" style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "")}</span>)}
     </div>
     <details className="activity-overview__chart-data"><summary aria-label="일별 활동 수 보기">표 보기</summary>

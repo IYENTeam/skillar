@@ -317,7 +317,9 @@ test("session routes forward a worker-parseable scope plus only their own filter
     const call = f.calls[before];
     assert.equal(call.request.url, `https://activity.internal${servicePath}`, path);
     assert.deepEqual(call.identity.scopes, ["activity:read"]);
-    const scope = { ...call.input }; for (const key of Object.keys(extra)) delete scope[key];
+    const { includeSkillId, ...scope } = call.input;
+    assert.equal(includeSkillId, path.endsWith("/event-detail") ? true : undefined);
+    for (const key of Object.keys(extra)) delete scope[key];
     reportScopeSchema.parse(scope);
     assert.equal(call.input.requestId, undefined, path);
     assert.equal(call.input.projectId, `device:${profile.deviceId}`);
@@ -362,4 +364,40 @@ test("skill usage request accepts only the 7/30/90 day windows", async () => {
   assert.equal(dashboardSkillUsageSchema.safeParse(base).success, true);
   for (const days of [7, 30, 90]) assert.equal(dashboardSkillUsageSchema.safeParse({ ...base, days }).success, true);
   for (const days of [1, 45, "30"]) assert.equal(dashboardSkillUsageSchema.safeParse({ ...base, days }).success, false);
+});
+
+test("read detail only releases a name from the current account's authorized skill lookup", async t => {
+  const f = await fixture(t);
+  await f.consent();
+  f.env.PRIVATE_SKILLS_ENABLED = "true";
+  const skillId = "00000000-0000-4000-8000-000000000001";
+  const name = "Authorized name";
+  const detail = { kind: "read_file", value: "references/example.md" };
+  let status = 200, recorded = true;
+  f.env.ACTIVITY_SERVICE = { async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/v1/activity/sessions/event-detail") {
+      return Response.json({ detail, ...(recorded ? { skillId } : {}) });
+    }
+    assert.equal(path, `/v1/private-skills/${skillId}`);
+    const identity = JSON.parse(request.headers.get("x-skillar-principal"));
+    assert.equal(identity.accountId, f.accountId);
+    assert.equal(identity.kind, "browser");
+    assert.equal(request.headers.get("cookie"), null);
+    if (status !== 200) return Response.json({ error: status === 403 ? "forbidden" : "not_found" }, { status });
+    return Response.json({ skill: { skillId, name, description: "A fixture", updatedAt: 1,
+      head: { digest: "a".repeat(64), revision: 1 } }, versions: [] });
+  } };
+  const read = async () => {
+    const response = await f.request("/api/dashboard/sessions/event-detail", {
+      profile, requestId: crypto.randomUUID(), sessionId: "s1", entityKey: "read", timestampMs: 5, kind: "read_file",
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await read(), { detail, skillName: name });
+  for (status of [403, 404, 503]) assert.deepEqual(await read(), { detail });
+  status = 200;
+  recorded = false;
+  assert.deepEqual(await read(), { detail });
 });
