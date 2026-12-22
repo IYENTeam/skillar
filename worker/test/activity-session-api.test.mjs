@@ -285,15 +285,20 @@ test("selected event detail releases only the matching retained snapshot or CDC 
   ] }]);
   const search = { sessionId: "target", entityKey: "selected-search", timestampMs: START + 1, kind: "search" };
   const file = { ...search, entityKey: "selected-file", timestampMs: START + 2, kind: "read_file" };
+  const load = { ...search, entityKey: "selected-load", timestampMs: START + 3, kind: "load" };
   const query = "synthetic-query", path = "skill://fixtures/synthetic.md";
+  const skillId = "00000000-0000-4000-8000-000000000001";
   const accepted = await ingest(f, begin, [
     ev(search.entityKey, search.kind, search.timestampMs, "codex", { sessionId: search.sessionId, data: { query, other: "not exported" } }),
-    ev(file.entityKey, file.kind, file.timestampMs, "codex", { sessionId: file.sessionId, data: { uri: path } }),
+    ev(file.entityKey, file.kind, file.timestampMs, "codex", { sessionId: file.sessionId, uri: SKILL, data: { uri: path } }),
+    ev(load.entityKey, load.kind, load.timestampMs, "codex", { sessionId: load.sessionId, uri: SKILL.replace("skill:", "skillar:") }),
   ]);
   assert.equal(accepted.status, 200);
-  const detail = selection => read(f, "/v1/activity/sessions/event-detail", begin, selection);
+  const detail = selection => read(f, "/v1/activity/sessions/event-detail", begin, { includeSkillId: true, ...selection });
   assert.deepEqual(await detail(search), { status: 200, body: { detail: { kind: "search", value: query } } });
-  assert.deepEqual(await detail(file), { status: 200, body: { detail: { kind: "read_file", value: path } } });
+  assert.deepEqual(await detail(file), { status: 200, body: { detail: { kind: "read_file", value: path }, skillId } });
+  assert.deepEqual(await detail({ ...file, includeSkillId: undefined }), { status: 200, body: { detail: { kind: "read_file", value: path } } });
+  assert.deepEqual(await detail(load), { status: 200, body: { detail: { kind: "load", value: null }, skillId } });
   const snapshotSearch = { ...search, entityKey: "snapshot-search", timestampMs: START };
   const snapshotFile = { ...file, entityKey: "snapshot-file", timestampMs: START };
   await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin)).then(r => assert.equal(r.status, 200));

@@ -148,13 +148,21 @@ export const dashboardSessionEventsRequestSchema = z.strictObject({
 }).readonly();
 export const sessionEventSelectionSchema = z.strictObject({
   sessionId: z.string().min(1).max(256), entityKey: z.string().min(1).max(512),
-  timestampMs: timestamp, kind: z.enum(["search", "read_file"]),
+  timestampMs: timestamp, kind: z.enum(["search", "read_file", "load"]),
 });
 export const dashboardSessionEventDetailRequestSchema = sessionEventSelectionSchema.extend({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
 });
+const sessionEventDetailSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("search"), value: z.string().min(1).max(16_384) }),
+  z.strictObject({ kind: z.literal("read_file"), value: z.string().min(1).max(16_384).nullable() }),
+  z.strictObject({ kind: z.literal("load"), value: z.null() }),
+]);
+export const serviceSessionEventDetailResultSchema = z.strictObject({
+  detail: sessionEventDetailSchema.nullable(), skillId: z.uuid().optional(),
+});
 export const dashboardSessionEventDetailResultSchema = z.strictObject({
-  detail: z.strictObject({ kind: sessionEventSelectionSchema.shape.kind, value: z.string().min(1).max(16_384) }).nullable(),
+  detail: sessionEventDetailSchema.nullable(), skillName: z.string().min(1).max(128).optional(),
 });
 /** rowsRead: 요청이 D1에서 읽은 행 수(D1 meta.rows_read 합). 값이 없으면 null(지어내지 않는다). */
 const rowsReadField = z.number().int().nonnegative().nullable();
