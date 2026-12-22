@@ -10,6 +10,7 @@ import {
 import { browserPrincipal } from '../../lib/activity-auth.ts';
 import type { ActivityEnv } from '../../lib/activity-auth.ts';
 import { revokeEventSession } from '../../lib/activity-events.ts';
+import { DEV_QA_LOGIN_PATH, devQaLogin } from '../../lib/dev-qa-login.ts';
 
 interface Env extends ActivityEnv {
   readonly ACCOUNTS: D1Database;
@@ -173,6 +174,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // This boundary returns a safe error without exposing upstream or D1 details.
   try {
+    if (new URL(request.url).pathname === DEV_QA_LOGIN_PATH) return await devQaLogin(request, env);
     return await handle(request, env);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
