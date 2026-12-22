@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -7,7 +10,7 @@ import { test } from "node:test";
 import { distImport } from "./_helpers.mjs";
 import { cliSandbox, runCli } from "./helpers/cli.mjs";
 
-const { openDb } = await distImport("store/db.js");
+const { migrate, openDb } = await distImport("store/db.js");
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 async function listen(handler) {
@@ -125,6 +128,95 @@ test("doctor lists sibling skill families in text and --json", async (t) => {
   const text = await runCli(["doctor"], sb.env);
   assert.match(text.stdout, /skill_families: re0: re0, re0-loop, re0-work/);
 });
+
+for (const [label, json, release] of [
+  ["text succeeds after release", false, true],
+  ["JSON succeeds after release", true, true],
+  ["JSON reports a timeout while still locked", true, false],
+]) {
+  test(`doctor lock: ${label}`, { timeout: 15000 }, async (t) => {
+    const sb = cliSandbox({ runtimes: [] });
+    const daemon = await fakeSkillar();
+    const path = join(sb.env.SKILLAR_HOME, "skillar.db");
+    const socketPath = join(sb.home, "herdr.sock");
+    sb.env.SKILLAR_HERDR_SOCKET = socketPath;
+    mkdirSync(sb.env.SKILLAR_HOME, { recursive: true, mode: 0o700 });
+    writeFileSync(join(sb.env.SKILLAR_HOME, "config.json"), JSON.stringify({ port: daemon.port }));
+    const db = new Database(path);
+    try {
+      migrate(db);
+    } finally {
+      db.close();
+    }
+    const locker = spawn(process.execPath, ["-e", `
+      import { Database } from "bun:sqlite";
+      const db = new Database(process.argv.at(-1));
+      // A normal WAL write does not block readers.
+      db.exec("BEGIN EXCLUSIVE");
+      console.log("locked");
+      for await (const _ of process.stdin) {}
+      db.exec("ROLLBACK");
+      db.close();
+    `, "--", path], { stdio: ["pipe", "pipe", "inherit"] });
+    const closed = once(locker, "close");
+    let diagnosticStartedAt;
+    let releaseTimer;
+    const herdr = await listenHerdr(socketPath, (socket) => socket.once("data", () => {
+      diagnosticStartedAt = performance.now();
+      if (release) releaseTimer = setTimeout(() => locker.stdin.end(), 750);
+      socket.end('{"id":"1","result":{"type":"pong","protocol":"1"}}\n');
+    }));
+    t.after(async () => {
+      clearTimeout(releaseTimer);
+      if (locker.exitCode === null) locker.stdin.end();
+      await closed;
+      await daemon.close();
+      await herdr.close();
+      sb.cleanup();
+    });
+    const [ready] = await Promise.race([once(locker.stdout, "data", { signal: AbortSignal.timeout(5000) }), closed]);
+    assert.equal(String(ready).trim(), "locked");
+    const probe = new Database(path, { readonly: true });
+    try {
+      assert.throws(() => probe.prepare("SELECT uri, manifest_digest FROM skills WHERE removed_at IS NULL").all(), { code: "SQLITE_BUSY" });
+    } finally {
+      probe.close();
+    }
+
+    const started = performance.now();
+    const r = await runCli(json ? ["doctor", "--json"] : ["doctor"], sb.env, { timeout: 9000 });
+    const now = performance.now();
+    const elapsedMs = Math.round(now - started);
+    const diagnosticMs = Math.round(now - diagnosticStartedAt);
+    t.diagnostic(JSON.stringify({ code: r.code, stdout: r.stdout, stderr: r.stderr, elapsedMs, diagnosticMs }));
+
+    if (release) {
+      assert.equal(r.code, 0, r.output);
+      assert.ok(diagnosticMs >= 700 && diagnosticMs < 4900, `unexpected lock release timing: ${diagnosticMs}ms`);
+      assert.deepEqual(await closed, [0, null]);
+      if (json) {
+        const report = JSON.parse(r.stdout);
+        assertSchema(report);
+        assert.equal(report.ok, true);
+        assert.equal(check(report, "index_freshness").status, "ok");
+      } else {
+        assert.match(r.stdout, /\[ok\] index_freshness:/);
+        assert.match(r.stdout, /doctor: all checks passed/);
+      }
+    } else {
+      assert.equal(locker.exitCode, null, "lock holder must outlive doctor");
+      assert.equal(r.code, 1, r.output);
+      const report = JSON.parse(r.stdout);
+      assertSchema(report);
+      assert.equal(report.ok, false);
+      const freshness = check(report, "index_freshness");
+      assert.equal(freshness.status, "fail");
+      assert.equal(freshness.code, "index_lock_timeout");
+      assert.match(freshness.detail, /locked.*5000 ms/);
+      assert.ok(diagnosticMs >= 4900 && diagnosticMs <= 7000, `unexpected lock timeout: ${diagnosticMs}ms`);
+    }
+  });
+}
 
 test("doctor reports a listener that is not skillar", async (t) => {
   const sb = cliSandbox({ runtimes: [] });

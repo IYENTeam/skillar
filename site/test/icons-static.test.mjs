@@ -13,17 +13,14 @@ const expectIcon = (html, name, context) => {
 
 test("connections page static icons come from the shared icon map", () => {
   const html = page("connections/index.html");
-  expectIcon(html, "clock", "사이드바 세션");
-  expectIcon(html, "layout-grid", "사이드바 스킬");
-  expectIcon(html, "plug", "사이드바 연결");
-  expectIcon(html, "search", "이동 버튼");
-  expectIcon(html, "copy", "명령 복사");
-  expectIcon(html, "log-out", "로그아웃");
-  expectIcon(html, "key-round", "개인 액세스 토큰 만들기");
-  expectIcon(html, "chevron-right", "공개 화살표");
-  expectIcon(html, "monitor", "테마 시스템");
-  expectIcon(html, "sun", "테마 라이트");
-  expectIcon(html, "moon", "테마 다크");
+  expectIcon(html.match(/<button id="app-jump"[\s\S]*?<\/button>/)?.[0] ?? "", "search", "검색 버튼");
+  expectIcon(html.match(/<button[^>]+data-copy-command="[^"]+"[\s\S]*?<\/button>/)?.[0] ?? "", "copy", "명령 복사");
+  expectIcon(html.match(/<form[^>]+action="\/auth\/logout"[\s\S]*?<\/form>/)?.[0] ?? "", "log-out", "로그아웃");
+  expectIcon(html.match(/<summary><svg class="disclosure"[\s\S]*?<\/summary>/)?.[0] ?? "", "chevron-right", "OAuth 안내 화살표");
+  for (const [theme, icon] of [["system", "monitor"], ["light", "sun"], ["dark", "moon"]]) {
+    const button = html.match(new RegExp(`<button[^>]+data-theme-value="${theme}"[\\s\\S]*?</button>`))?.[0] ?? "";
+    expectIcon(button, icon, `테마 ${theme}`);
+  }
 });
 
 test("icon-only controls keep an accessible name and matching tooltip", () => {
@@ -36,16 +33,11 @@ test("icon-only controls keep an accessible name and matching tooltip", () => {
     assert.equal(title, label, `툴팁이 aria-label과 다릅니다: ${tag}`);
   }
   const jump = /(<button id="app-jump"[^>]*>)/.exec(html)?.[1] ?? "";
-  assert.match(jump, /aria-label="이동…"/);
-  assert.match(jump, /title="이동…"/);
+  assert.match(jump, /aria-label="검색"/);
+  assert.match(jump, /title="검색"/);
 });
 
-test("landing, login and 404 static icons come from the shared icon map", () => {
-  const landing = page("index.html");
-  expectIcon(landing, "user", "예시 카드 세션 요청");
-  expectIcon(landing, "book-open", "예시 카드 검색/읽기");
-  expectIcon(landing, "file-text", "예시 카드 기록");
-  expectIcon(landing, "arrow-up-right", "소스/문서 링크");
+test("login and 404 static icons come from the shared icon map", () => {
   const login = page("login/index.html");
   expectIcon(login, "arrow-left", "skillar로 돌아가기");
   expectIcon(login, "arrow-up-right", "문서 링크");

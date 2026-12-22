@@ -7,7 +7,7 @@ import { installJournalTriggers } from "../sync/triggers.js";
 
 export type Db = Database;
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** migrations[i] upgrades user_version i -> i + 1. */
 function migrations(): string[] {
@@ -20,6 +20,7 @@ function migrations(): string[] {
     readFileSync(distAsset("store", "migrations/006_recording_order.sql"), "utf8"),
     readFileSync(distAsset("store", "migrations/007_sync.sql"), "utf8"),
     readFileSync(distAsset("store", "migrations/008_connector_commands.sql"), "utf8"),
+    readFileSync(distAsset("store", "migrations/009_direct_activity.sql"), "utf8"),
   ];
 }
 

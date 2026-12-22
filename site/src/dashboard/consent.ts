@@ -136,24 +136,54 @@ export function buildConsent(draft: ConsentDraft, deviceId: string, baseVersion:
   return { ok: true, consent: parsed.data };
 }
 
-/** One-click "upload on" from the device row: metadata only, default retention, no backfill. */
-export function buildMetadataConsent(deviceId: string, baseVersion: number, nowMs: number): Consent {
-  return consentSchema.parse({
-    mode: "metadata", version: baseVersion + 1, grantedAtMs: nowMs,
-    scope: { deviceId, projectIds: [projectIdFor(deviceId)], rootIds: [] },
-    retention: { contentDays: DEFAULT_RETENTION_DAYS, projectionDays: DEFAULT_RETENTION_DAYS, backupDays: MAX_BACKUP_DAYS },
-  });
+const DEVICE_STATUS_COPY = "모든 항목을 허용하면 기기 상태도 함께 보내요: 시간대, 기록 처리 건수, 진행 중인 요청, 마지막 오류의 시각과 코드, 상태를 확인한 시각.";
+export const DIRECT_ACTIVITY_COPY = `앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요. 기록에 포함되는 내용은 선택한 항목에 따라 달라져요. 동의 확인 뒤 오프라인에서 한 활동은 다시 연결되면 올라갈 수 있어요. ${DEVICE_STATUS_COPY}`;
+export const ALL_HISTORY_COPY = "이 스냅샷의 모든 날짜와 앞으로의 기록에 선택한 내용 범주를 적용해요";
+export const CONSENT_POLL_COPY = "기기가 새 동의를 확인한 뒤의 활동부터 올라가요. 기기가 연결돼 있으면 확인까지 약 30초 걸릴 수 있어요";
+
+function managedActivityCopy(range?: { readonly fromMs: number | undefined; readonly toMs: number | undefined }): string {
+  // The client selects the broader live stream when the approved end is the maximum timestamp.
+  if (range?.toMs === MAX_HISTORY_MS) {
+    const scopeCopy = range.fromMs === -MAX_HISTORY_MS ? ALL_HISTORY_COPY
+      : "이 스냅샷에서 지정한 기간의 기록과 앞으로의 기록에 선택한 내용 범주를 적용해요";
+    return `${scopeCopy}. ${DEVICE_STATUS_COPY}`;
+  }
+  return range === undefined ? DIRECT_ACTIVITY_COPY
+    : `이 스냅샷에서 지정한 기간의 과거 기록에 선택한 내용 범주를 적용해요. ${DIRECT_ACTIVITY_COPY}`;
+}
+
+export function draftActivityCopy(backfill: BackfillDraft): string {
+  if (!backfill.enabled) return DIRECT_ACTIVITY_COPY;
+  return managedActivityCopy(backfill.allHistory ? { fromMs: -MAX_HISTORY_MS, toMs: MAX_HISTORY_MS }
+    : { fromMs: instant(backfill.from), toMs: instant(backfill.to) });
+}
+export const METADATA_UNAVAILABLE_COPY = "이 기기 앱은 메타데이터만으로는 업로드하지 않아요. 활동을 올리려면 내용 업로드를 선택하세요.";
+
+export function reactivationDraft(
+  previousContentKinds: readonly ContentKind[] = [],
+  previousRetention?: Extract<Consent, { mode: "managed-content" }>["retention"],
+): ConsentDraft {
+  const defaults = emptyDraft();
+  return {
+    ...defaults, mode: "managed-content", kinds: previousContentKinds,
+    serverProcessing: previousContentKinds.length > 0,
+    ...(previousRetention === undefined ? {} : {
+      contentDays: String(previousRetention.contentDays),
+      projectionDays: String(previousRetention.projectionDays),
+      backupDays: String(previousRetention.backupDays),
+    }),
+  };
 }
 
 export function describeConsent(consent: Consent): string {
   switch (consent.mode) {
     case "local-only": return "로컬 전용. 아무것도 업로드하지 않습니다.";
-    case "metadata": return `메타데이터만, ${consent.retention.contentDays}일 보존.`;
+    case "metadata": return "메타데이터만 동의됨. 기기 업로드는 꺼져 있습니다.";
     case "managed-content": {
       const count = consent.contentKinds.length;
       const coverage = count === CONTENT_KINDS.length ? "일곱 가지 내용 범주 전체" : `내용 범주 ${CONTENT_KINDS.length}개 중 ${count}개`;
       const history = consent.backfill === undefined ? "" : ", 준비된 과거 스냅샷 1개 포함";
-      return `메타데이터와 ${coverage}, ${consent.retention.contentDays}일 보존${history}.`;
+      return `메타데이터와 ${coverage}, ${consent.retention.contentDays}일 보존${history}. ${managedActivityCopy(consent.backfill?.range)}`;
     }
     default: {
       const exhaustive: never = consent;

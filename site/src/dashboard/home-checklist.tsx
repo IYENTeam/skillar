@@ -1,3 +1,5 @@
+import { ACTIVITY_DISABLED_MESSAGE } from "./api";
+
 export type ReadState<T> = {
   readonly status: "loading" | "ready" | "failed";
   readonly data: T | null;
@@ -6,7 +8,7 @@ export type ReadState<T> = {
 };
 
 type Props = {
-  readonly state: "loading" | "failed" | "choose";
+  readonly state: "loading" | "failed" | "disabled" | "choose";
   readonly message: string;
   readonly technical: string;
   readonly onRetry: () => void;
@@ -20,6 +22,7 @@ export function HomeChecklist({ state, message, technical, onRetry, stale = fals
   switch (state) {
     case "loading": heading = "출처 확인 중"; break;
     case "failed": heading = "출처를 확인할 수 없습니다"; break;
+    case "disabled": heading = ACTIVITY_DISABLED_MESSAGE; break;
     case "choose": heading = "확인할 출처를 선택하세요"; break;
     default: { const exhaustive: never = state; return exhaustive; }
   }
@@ -41,7 +44,7 @@ export function HomeChecklist({ state, message, technical, onRetry, stale = fals
         <p>조회할 수 있는 출처에서 '기록 보기'를 선택하면 최근 세션과 검색·읽기 기록이 열립니다.</p>
         <p className="note">아직 기록을 선택하지 않았습니다.</p>
       </>}
-      <p className="note">읽기 기록은 작업 성공을 뜻하지 않습니다.</p>
+      {state !== "disabled" && <p className="note">읽기 기록은 작업 성공을 뜻하지 않습니다.</p>}
     </section>
   );
 }

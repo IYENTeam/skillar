@@ -51,7 +51,7 @@
           "PUBLIC_ORIGIN": "https://dev.skillar.sh",
           "ALLOW_UNPUBLISHED_PUBLIC_CATALOG": "true",
           "MCP_SEARCH_PROVIDER_DIAGNOSTICS": "1",
-          "ACTIVITY_INGEST_ENABLED": "false",
+          "ACTIVITY_INGEST_ENABLED": "true",
           "PRIVATE_SKILLS_ENABLED": "true"
         },
         "r2_buckets": [

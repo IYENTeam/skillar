@@ -4,7 +4,7 @@ import { consentSchema } from "../../shared/dist/activity-consent.js";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { createGrant, GRANT_SCOPES, routes } from "../src/dashboard/api.ts";
 import { readFile } from "node:fs/promises";
-import { buildConsent, buildMetadataConsent, draftFromConsent, emptyDraft, projectIdFor } from "../src/dashboard/consent.ts";
+import { buildConsent, describeConsent, draftActivityCopy, draftFromConsent, emptyDraft, projectIdFor, reactivationDraft } from "../src/dashboard/consent.ts";
 import { connectSteps, grantFileName, grantFileText } from "../src/dashboard/grant.ts";
 import { AVAILABILITY_COPY, mergeReports, snapshotLines } from "../src/dashboard/status.ts";
 
@@ -105,6 +105,26 @@ test("explicit all-history consent covers the prepared snapshot without date inp
   });
 });
 
+test("the device summary and settings describe the same approved live and snapshot scope", () => {
+  const direct = "앞으로는 이 기기에서 직접 한 검색과 스킬 읽기 기록을 보내요.";
+  const deviceStatus = "모든 항목을 허용하면 기기 상태도 함께 보내요: 시간대, 기록 처리 건수, 진행 중인 요청, 마지막 오류의 시각과 코드, 상태를 확인한 시각.";
+  const snapshot = { ...fullDraft.backfill, enabled: true, snapshotId: "snap", journalCut: "7", from: "1000", to: "2000" };
+  const cases = [
+    [fullDraft.backfill, direct],
+    [snapshot, `이 스냅샷에서 지정한 기간의 과거 기록에 선택한 내용 범주를 적용해요. ${direct}`],
+    [{ ...snapshot, allHistory: true }, "이 스냅샷의 모든 날짜와 앞으로의 기록에 선택한 내용 범주를 적용해요"],
+    [{ ...snapshot, to: "8640000000000000" }, "이 스냅샷에서 지정한 기간의 기록과 앞으로의 기록에 선택한 내용 범주를 적용해요"],
+  ];
+  for (const [backfill, expected] of cases) {
+    const built = buildConsent({ ...fullDraft, backfill }, deviceId, 0, now);
+    assert.equal(built.ok, true);
+    const settingsCopy = draftActivityCopy(draftFromConsent(built.consent).backfill);
+    assert.ok(settingsCopy.startsWith(expected), settingsCopy);
+    assert.ok(settingsCopy.endsWith(deviceStatus), settingsCopy);
+    assert.ok(describeConsent(built.consent).endsWith(settingsCopy));
+  }
+});
+
 test("saved historical consent preserves sub-minute bounds when submitted again", () => {
   const saved = { ...buildConsent(fullDraft, deviceId, 0, now).consent, backfill: {
     version: 1, snapshotId: "snap", journalCut: 7,
@@ -191,30 +211,27 @@ test("snapshot lines report pending, stale and failed states separately from emp
   assert.equal(failed.at(-1)?.term, "요청 실패");
 });
 
-test("device row one-click on writes a metadata-only consent with defaults and no backfill", () => {
-  const consent = buildMetadataConsent(deviceId, 2, now);
-  assert.deepEqual(consentSchema.parse(consent), consent);
-  assert.equal(consent.mode, "metadata");
-  assert.equal(consent.version, 3);
-  assert.equal(consent.grantedAtMs, now);
-  assert.deepEqual(consent.scope, { deviceId, projectIds: [projectIdFor(deviceId)], rootIds: [] });
-  assert.deepEqual(consent.retention, { contentDays: 30, projectionDays: 30, backupDays: 30 });
-  assert.equal(consent.backfill, undefined);
-});
-
-test("device row has one upload toggle wired to writeConsent, and the standalone withdraw button is gone", async () => {
-  const source = await readFile(new URL("../src/dashboard/devices.tsx", import.meta.url), "utf8");
-  assert.equal(source.includes("aria-pressed={device.consent.mode !== \"local-only\"}"), true);
-  assert.equal(source.includes("buildMetadataConsent(device.deviceId, device.version"), true);
-  assert.equal(source.includes("writeConsent(device.deviceId, device.version, consent, signal)"), true);
-  assert.equal(source.includes("동의 철회"), false);
-  assert.equal(source.includes("<summary>세부 설정</summary>"), true);
+test("reactivation preserves selected categories and never defaults to all content", () => {
+  const defaults = reactivationDraft();
+  assert.deepEqual(defaults.kinds, []);
+  assert.equal(defaults.serverProcessing, false);
+  assert.deepEqual([defaults.contentDays, defaults.projectionDays, defaults.backupDays], ["30", "30", "30"]);
+  assert.equal(defaults.backfill.enabled, false);
+  const previous = reactivationDraft(["query"], { contentDays: 7, projectionDays: 14, backupDays: 0 });
+  assert.deepEqual([previous.contentDays, previous.projectionDays, previous.backupDays], ["7", "14", "0"]);
+  const built = buildConsent(reactivationDraft(["query"]), deviceId, 2, now);
+  assert.equal(built.ok, true);
+  assert.equal(built.consent.mode, "managed-content");
+  assert.deepEqual(built.consent.contentKinds, ["query"]);
+  assert.equal(built.consent.backfill, undefined);
 });
 
 test("connections page no longer carries a separate upload-consent step", async () => {
   const html = await readFile(new URL("../connections/index.html", import.meta.url), "utf8");
   assert.equal(html.includes("업로드 동의"), false);
-  assert.equal((html.match(/connections-steps/g) ?? []).length > 0, true);
+  assert.match(html, /id="execution-location"/);
+  assert.match(html, /id="mcp-command"/);
+  assert.match(html, /id="connection-list"/);
 });
 
 test("pending approval sends only the code unless the user explicitly chose upload consent", async t => {

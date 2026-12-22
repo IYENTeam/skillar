@@ -734,16 +734,21 @@ test("RECOVERY boundary: bounded replay resumes across calls, writes per batch, 
   assert.equal((await f.rows("SELECT * FROM session_index_batches WHERE batch_id LIKE 'snapshot:%'")).length, 1, "snapshot page committed durably");
   assert.equal((await f.rows("SELECT * FROM skill_usage_backfills")).length, 0, "not complete yet");
   assert.equal((await readUsage(f, begin)).body.coverage, "pending_backfill");
+  // Live ingestion continues while the existing source's rebuild is incomplete.
+  const beforeLive = (await readUsage(f, begin)).body.rows.reduce((sum, row) => sum + row.reads, 0);
+  assert.equal((await ingest(f, begin, [evLoad("e10", now, "s2", { uri: PRIV(D2), revision: 4 })],
+    { sequence: 3, from: 3, through: 4 })).status, 200);
   const second = await run({});
+  assert.equal((await readUsage(f, begin)).body.rows.reduce((sum, row) => sum + row.reads, 0), beforeLive + 1);
   assert.equal(second.status, 200);
   assert.equal(second.body.partial, undefined);
-  assert.equal((await f.rows("SELECT * FROM session_index_batches")).length, 3);
+  assert.equal((await f.rows("SELECT * FROM session_index_batches")).length, 4);
   assert.equal((await f.rows("SELECT * FROM session_facts")).length, 2);
-  assert.deepEqual((await bfReads(f)).map(r => [r.session_id, r.reads]), [["s1", 1], ["s2", 1]]);
+  assert.deepEqual((await bfReads(f)).map(r => [r.session_id, r.reads]), [["s1", 1], ["s2", 2]]);
   assert.equal((await readUsage(f, begin)).body.coverage, "current");
   // 재실행은 같은 상태(이미 영수증이 있는 배치는 다시 세지 않는다)
   assert.equal((await run({})).status, 200);
-  assert.deepEqual((await bfReads(f)).map(r => [r.session_id, r.reads]), [["s1", 1], ["s2", 1]]);
+  assert.deepEqual((await bfReads(f)).map(r => [r.session_id, r.reads]), [["s1", 1], ["s2", 2]]);
 });
 
 test("RECOVERY boundary: after a tombstone, replay does not resurrect the session/event index rows; read relations are rebuilt from retained content (existing rebuild design)", async t => {

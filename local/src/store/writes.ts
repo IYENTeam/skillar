@@ -77,7 +77,7 @@ export function writeAliasesOverrides(db: Db, value: Record<string, string[]>): 
   setMeta(db, "aliases_overrides", JSON.stringify(value));
 }
 
-type Writes = Pick<Store, "append" | "hasSourceKey" | "openSessions" | "reattribute" | "findEventByToolUseId" | "upsertSession" | "putLoad" | "getLoad"
+type Writes = Pick<Store, "append" | "directActivityGrant" | "hasSourceKey" | "openSessions" | "reattribute" | "findEventByToolUseId" | "upsertSession" | "putLoad" | "getLoad"
   | "latestLoad" | "traceSession" | "upsertSkills" | "markRemoved" | "countIngest" | "addEvalCase" | "evalCases" | "retention" | "putSpans" | "reconcileLoads">;
 
 export function createWrites(ctx: StoreCtx): Writes {
@@ -227,16 +227,33 @@ export function createWrites(ctx: StoreCtx): Writes {
       }) };
     },
 
-    append(event: CanonicalEvent, attribution: Attribution): boolean {
-      const text = event.text ?? null;
-      const result = insertEvent.run(event.id, event.ts, event.kind, event.source, attribution.sessionId, attribution.method, attribution.reason ?? null,
-        event.ref.runtime, event.traceId ?? null, event.loadId ?? null, event.skillUri ?? null, event.toolUseId ?? null, text,
-        event.textDigest ?? null, event.textLength ?? null, JSON.stringify(event.data ?? {}),
-        event.sourceKey ?? null, event.turnKey ?? null, event.callId ?? null, event.spanId ?? null);
-      const inserted = Number(result.changes) > 0;
-      // A record the agent re-sent must not reopen its session or replace the first prompt it already set.
-      if (inserted) sessionSideEffects(attribution.sessionId, event.kind, event.ts, text);
-      return inserted;
+    directActivityGrant(): string | undefined {
+      return db.prepare<{ value: string }, []>("SELECT value FROM meta WHERE key='cloud.directGrant'").get()?.value;
+    },
+
+    append(event: CanonicalEvent, attribution: Attribution, directGrant?: string): boolean {
+      const write = () => {
+        const text = event.text ?? null;
+        const result = insertEvent.run(event.id, event.ts, event.kind, event.source, attribution.sessionId, attribution.method, attribution.reason ?? null,
+          event.ref.runtime, event.traceId ?? null, event.loadId ?? null, event.skillUri ?? null, event.toolUseId ?? null, text,
+          event.textDigest ?? null, event.textLength ?? null, JSON.stringify(event.data ?? {}),
+          event.sourceKey ?? null, event.turnKey ?? null, event.callId ?? null, event.spanId ?? null);
+        const inserted = Number(result.changes) > 0;
+        // A record the agent re-sent must not reopen its session or replace the first prompt it already set.
+        if (inserted) {
+          if (directGrant !== undefined && event.source === "mcp" &&
+              (event.kind === "search" || event.kind === "load" || event.kind === "read_file")) {
+            db.prepare(`INSERT INTO direct_activity(event_id,journal_seq,grant_key)
+              SELECT ?, j.seq, m.value FROM meta m JOIN sync_journal j
+              WHERE m.key='cloud.directGrant' AND m.value=? AND j.table_name='events'
+                AND j.entity_key=json_array(?) AND j.operation='upsert' ORDER BY j.seq DESC LIMIT 1`)
+              .run(event.id, directGrant, event.id);
+          }
+          sessionSideEffects(attribution.sessionId, event.kind, event.ts, text);
+        }
+        return inserted;
+      };
+      return directGrant === undefined ? write() : db.transaction(write).immediate();
     },
 
     hasSourceKey(sourceKey: string): boolean {

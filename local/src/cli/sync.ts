@@ -10,6 +10,15 @@ import { cloudStatus, pauseCloud, runCloudStep } from "../sync/cloud.js";
 import { approveSourceCommands, sourceCommandsEnabled } from "../sync/command-control.js";
 import type { Io } from "./serve.js";
 
+function showReapproval(io: Io, home: string, progress: ReturnType<typeof cloudStatus>) {
+  const connection = readConnection(home);
+  if (connection === null || progress?.instanceId !== connection.instanceId ||
+      progress.code !== "consent_pending_boundary_unverified") return;
+  const url = new URL("/dashboard/?view=settings#dashboard-management", connection.origin);
+  url.searchParams.set("reapprove", connection.deviceId);
+  io.out(`업데이트 뒤 다시 승인이 필요해요. 승인하면 새 활동부터 올라가요.\n${url.href}에서 해당 기기의 세부 설정을 열고, 과거 스냅샷을 포함하지 않은 채 동의 저장을 누르세요. 기기에서 skillar sync run --resume을 실행하세요.\n`);
+}
+
 export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): Promise<number> {
   const [command, ...args] = argv;
   const home = resolveSkillarHome(env), source = dbPath(home);
@@ -47,11 +56,13 @@ export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): P
         if (notice !== null) io.out(`이 기기의 업로드 동의는 웹에서 관리합니다(기본은 로컬 전용): ${notice}
 `);
       }
+      const progress = cloudStatus(home);
+      showReapproval(io, home, progress);
       out({
         connected: connection !== null,
         deviceId: connection?.deviceId ?? null,
         commandsEnabled: sourceCommandsEnabled(home),
-        progress: cloudStatus(home),
+        progress,
       });
       return 0;
     }
@@ -81,9 +92,11 @@ export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): P
 `);
         }
       }
-      out(await runCloudStep(home, source, {
+      const progress = await runCloudStep(home, source, {
         resume: values.resume, backfill: command === "backfill",
-      }));
+      });
+      showReapproval(io, home, progress);
+      out(progress);
       return 0;
     }
     case "rollback":

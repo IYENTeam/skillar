@@ -1,5 +1,5 @@
 // AGPL-3.0-only. 세션 읽기 API의 SQL 빌더(의존성 없음: 테스트가 노드에서 직접 불러 EXPLAIN을 확인한다).
-export type SessionFilter = { activeFromMs?: number; activeToMs?: number; runtimes?: string[]; searchWithoutRead?: boolean; skillId?: string };
+export type SessionFilter = { activityWindow?: { fromMs: number; toMs: number }; activeFromMs?: number; activeToMs?: number; runtimes?: string[]; searchWithoutRead?: boolean; skillId?: string };
 const WHERE_SCOPE = "account_id=? AND generation=? AND device_id=? AND source_domain=?";
 export function filterSql(f: SessionFilter) {
   const clauses: string[] = [];
@@ -11,6 +11,14 @@ export function filterSql(f: SessionFilter) {
   }
   // 부분 인덱스(session_activity_search_no_read)와 같은 술어여야 플래너가 쓴다.
   if (f.searchWithoutRead === true) clauses.push("searches > 0 AND reads = 0");
+  if (f.activityWindow !== undefined) {
+    clauses.push(`EXISTS (SELECT 1 FROM event_facts e
+      WHERE e.account_id=session_activity.account_id AND e.generation=session_activity.generation
+      AND e.device_id=session_activity.device_id AND e.source_domain=session_activity.source_domain
+      AND e.session_id=session_activity.session_id AND e.timestamp_ms BETWEEN ? AND ?
+      ${f.searchWithoutRead === true ? "AND e.kind='search'" : ""})`);
+    args.push(f.activityWindow.fromMs, f.activityWindow.toMs);
+  }
   // 스킬 필터: 세션이 이 스킬(skill:// 와 skillar:// 두 저장 URI 형태)을 읽은 적이 있는가. 수집 표와 백필 표 어느 쪽이든 된다.
   // 두 표의 기본키 앞부분(스코프+session_id)으로 찾고 skill_id 접두 범위로 거른다.
   if (f.skillId !== undefined) {
@@ -66,3 +74,22 @@ export const chipsSql = (table: (typeof chipTables)[number], count: number) =>
   `SELECT session_id AS sessionId, skill_id AS skillId, digest, first_read_ms AS firstReadMs, reads
    FROM ${table} WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
      AND session_id IN (${Array.from({ length: count }, () => "?").join(",")})`;
+
+/** Aggregate timestamped events, not lifetime counters; the lifetime read guard is shared with the list. */
+export const overviewSql = `WITH window_sessions AS (
+  SELECT session_id, COUNT(CASE WHEN kind='search' THEN 1 END) AS searches,
+    COUNT(CASE WHEN kind='load' THEN 1 END) AS reads
+  FROM event_facts WHERE ${WHERE_SCOPE} AND timestamp_ms BETWEEN ? AND ? AND session_id IS NOT NULL
+  GROUP BY session_id
+)
+SELECT COUNT(*) AS sessions, COALESCE(SUM(w.searches),0) AS searches, COALESCE(SUM(w.reads),0) AS reads,
+  COUNT(CASE WHEN w.searches>0 AND a.reads=0 THEN 1 END) AS searchWithoutRead
+FROM window_sessions w JOIN session_activity a ON a.session_id=w.session_id
+  AND a.account_id=? AND a.generation=? AND a.device_id=? AND a.source_domain=?`;
+
+export const overviewTrendSql = `SELECT CAST((timestamp_ms-?)/86400000 AS INTEGER) AS day,
+  COUNT(CASE WHEN kind='search' THEN 1 END) AS searches,
+  COUNT(CASE WHEN kind='load' THEN 1 END) AS reads
+  FROM event_facts WHERE ${WHERE_SCOPE} AND timestamp_ms BETWEEN ? AND ?
+    AND session_id IS NOT NULL AND kind IN ('search', 'load')
+  GROUP BY day ORDER BY day`;

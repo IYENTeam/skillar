@@ -1,3 +1,6 @@
+import { agentShelfPath, agentShelfSchema } from "../../shared/dist/agent-shelf.js";
+import { removalOutcome, storedRemoval, storeRemoval } from "./removal-result.ts";
+import type { RemovalTarget, RemovalView } from "./removal-result.ts";
 import { z } from "zod";
 import { mcpConnectionsSchema, mcpPatRequestSchema, mcpPatResponseSchema } from "../../shared/dist/mcp-auth.js";
 import type { McpConnectionSummary } from "../../shared/dist/mcp-auth.js";
@@ -181,17 +184,41 @@ async function mount(): Promise<void> {
   const tokenPanel = q<HTMLElement>("#token-panel"), tokenTitle = q<HTMLElement>("#token-title"), token = q<HTMLInputElement>("#token");
   const toggle = q<HTMLButtonElement>("#token-toggle"), copy = q<HTMLButtonElement>("#token-copy"), dismiss = q<HTMLButtonElement>("#token-dismiss");
   const tokenStatus = q<HTMLElement>("#token-status"), list = q<HTMLElement>("#connection-list"), empty = q<HTMLElement>("#connections-empty");
+  const toolsTrigger = q<HTMLButtonElement>("#open-connections-tools");
   const listStatus = q<HTMLElement>("#list-status");
   const skeleton = q<HTMLElement>("#connections-loading"), toast = q<HTMLElement>("#connections-toast");
+  const agent = q<HTMLSelectElement>("#mcp-agent"), command = q<HTMLElement>("#mcp-command");
   let model = initialModel;
-  let focusAfter: string | null = null;
+  let removal = storedRemoval();
+  let removalInFlight: string | null = null;
+  let present: boolean | null = null;
+  let checking = false;
+  let requestSequence = 0;
+  let assignmentRefresh = 0;
+  const removalView = (): RemovalView | null => {
+    const connection = model.connections.find(item => item.connectionId === removal?.target.connectionId);
+    if (!removal || connection?.kind !== "oauth") return null;
+    return { record: removal, connection, present, checking, outcome: removalOutcome(removal, present),
+      canDismiss: canDismissRemoval(), refresh: load, dismiss: dismissRemoval };
+  };
+  function canDismissRemoval() {
+    return removal !== null && present !== null && !checking && removalInFlight !== removal.id;
+  }
+  const renderCommand = () => {
+    command.textContent = model.resource === null ? "" : agent.value === "codex"
+      ? `codex mcp add skillar --url ${model.resource}`
+      : `claude mcp add --transport http skillar ${model.resource}`;
+  };
+  agent.addEventListener("change", renderCommand);
   const notify = (message: string) => {
     renderView(h(Toast, { message, onDismiss: () => notify("") }), toast);
   };
   const render = () => {
     const phase = model.phase;
     if (phase === "signed-out") {
-      location.replace(`/login/?next=${encodeURIComponent(location.pathname)}`);
+      const assignmentEntry = new URLSearchParams(location.search).get("assign") === "1";
+      const next = assignmentEntry ? "/connections/?assign=1" : "/connections/";
+      location.replace(`/login/?next=${encodeURIComponent(next)}`);
       return;
     }
     status.hidden = phase === "ready";
@@ -201,8 +228,10 @@ async function mount(): Promise<void> {
     signedOut.hidden = true;
     disabled.hidden = phase !== "disabled";
     app.hidden = model.resource === null;
+    toolsTrigger.hidden = app.hidden;
     renderView(phase === "checking" || phase === "loading" ? h(Skeleton, { label: "연결을 불러오는 중", rows: 4 }) : null, skeleton);
     document.querySelectorAll<HTMLElement>("[data-resource]").forEach(element => { element.textContent = model.resource ?? ""; });
+    renderCommand();
     if (name.value !== model.draft.name) name.value = model.draft.name;
     if (days.value !== model.draft.expiresInDays) days.value = model.draft.expiresInDays;
     record.checked = model.draft.recordActivity;
@@ -214,12 +243,10 @@ async function mount(): Promise<void> {
     Object.assign(toggle, { textContent: model.tokenVisible ? "토큰 숨기기" : "토큰 표시", ariaPressed: String(model.tokenVisible) });
     empty.hidden = true;
     if (model.resource !== null) renderView(h(ConnectionsWorkspace, {
-      model, operationMessage: listStatus.textContent ?? "",
+      model, removal: removalView(), beginRemoval, settleRemoval, assignmentRefresh, operationMessage: listStatus.textContent ?? "",
       onUnauthorized: () => dispatch({ type: "load-failed", failure: "signed-out" }),
     }), list);
     else renderView(null, list);
-    if (focusAfter !== null) document.querySelector<HTMLElement>(focusAfter)?.focus();
-    focusAfter = null;
   };
   const dispatch = (event: Event) => { model = update(model, event); render(); };
   const fail = (error: unknown, target: HTMLElement) => {
@@ -239,12 +266,67 @@ async function mount(): Promise<void> {
       }
     }
   };
-  const load = async () => {
+  async function load() {
+    const sequence = ++requestSequence;
+    const target = removal?.target;
+    present = null;
+    checking = target !== undefined;
     dispatch({ type: "load" });
-    try { dispatch({ type: "loaded", list: await readConnections() }); }
-    catch (error) { dispatch({ type: "load-failed", failure: classifyFailure(error) }); }
-  };
+    try {
+      const list = await readConnections();
+      if (sequence !== requestSequence) return;
+      dispatch({ type: "loaded", list });
+      const connection = list.connections.find(item => item.connectionId === target?.connectionId);
+      if (target && connection?.kind === "oauth") {
+        if (target.kind === "connection") present = connection.revokedAt === null;
+        else {
+          const shelf = await call(agentShelfPath, agentShelfSchema, { method: "GET" });
+          if (sequence !== requestSequence) return;
+          present = shelf.assignments.some(item => item.connectionId === target.connectionId &&
+            item.skillId === target.skillId && item.digest === target.digest);
+          assignmentRefresh++;
+        }
+      }
+    } catch (error) {
+      if (sequence === requestSequence && (model.phase !== "ready" || classifyFailure(error) === "signed-out")) {
+        dispatch({ type: "load-failed", failure: classifyFailure(error) });
+      }
+    } finally {
+      if (sequence === requestSequence) { checking = false; render(); }
+    }
+  }
+  function beginRemoval(target: RemovalTarget) {
+    removal = { target, id: crypto.randomUUID(), rejected: false };
+    removalInFlight = removal.id;
+    present = null;
+    ++requestSequence;
+    checking = false;
+    storeRemoval(removal);
+    render();
+    return removal.id;
+  }
+  function settleRemoval(id: string, error?: unknown) {
+    if (removalInFlight === id) removalInFlight = null;
+    if (removal?.id !== id) return;
+    // Admission throttles before dispatching either DELETE. Transport errors and upstream 5xx may hide an applied write.
+    if (error instanceof ConnectionsRequestError && error.status === 429 && error.code === "rate_limited") {
+      removal = { ...removal, rejected: true };
+      if (storedRemoval()?.id === id) storeRemoval(removal);
+    }
+    void load();
+  }
+  function dismissRemoval(id: string) {
+    if (removal?.id !== id || !canDismissRemoval()) return;
+    if (storedRemoval()?.id === id) storeRemoval(null);
+    removal = null;
+    render();
+  }
   const revoke = async (connectionId: string) => {
+    if (model.phase !== "ready" || model.confirming !== connectionId || model.revoking !== null) return;
+    const oauth = model.connections.some(c => c.connectionId === connectionId && c.kind === "oauth");
+    if (oauth && removal?.target.kind === "connection" && removal.target.connectionId === connectionId &&
+      removalOutcome(removal, present) === "unknown") return;
+    const id = oauth ? beginRemoval({ kind: "connection", connectionId }) : null;
     dispatch({ type: "revoke" });
     listStatus.textContent = "연결을 해제하는 중…";
     render();
@@ -252,11 +334,15 @@ async function mount(): Promise<void> {
     try {
       await revokeConnection(connectionId);
       dispatch({ type: "revoked", connectionId, at: Math.floor(Date.now() / 1000) });
-      listStatus.textContent = "연결을 해제했습니다. 해당 에이전트의 접근이 중단되었습니다.";
+      listStatus.textContent = id ? "" : "연결을 해제했습니다. 해당 에이전트의 접근이 중단되었습니다.";
+      if (id) settleRemoval(id);
       render();
     } catch (error) {
       dispatch({ type: "revoke-failed" });
-      fail(error, listStatus);
+      if (id && classifyFailure(error) !== "signed-out") {
+        listStatus.textContent = "";
+        settleRemoval(id, error);
+      } else fail(error, listStatus);
       render();
     }
   };
@@ -319,10 +405,31 @@ async function mount(): Promise<void> {
     }
   });
   dismiss.addEventListener("click", () => { dispatch({ type: "token-dismissed" }); patStatus.textContent = tokenStatus.textContent = ""; name.focus(); });
-  q<HTMLSelectElement>("#execution-location").addEventListener("change", event => {
-    const remote = event.currentTarget instanceof HTMLSelectElement && event.currentTarget.value === "remote";
-    q<HTMLDetailsElement>(".connections-token-form").open = remote;
-    notify(remote ? "원격 환경에서 브라우저를 열 수 없다면 개인 액세스 토큰을 사용하세요." : "내 컴퓨터의 MCP 클라이언트에 명령을 추가하고 OAuth로 승인하세요.");
+  const patDisclosure = q<HTMLElement>("#pat-disclosure");
+  const patTrigger = q<HTMLButtonElement>("#open-pat-form");
+  function showPatForm(open: boolean) {
+    patDisclosure.hidden = !open;
+    patTrigger.setAttribute("aria-expanded", String(open));
+  }
+  patTrigger.addEventListener("click", () => {
+    showPatForm(patDisclosure.hidden);
+    if (!patDisclosure.hidden) name.focus();
+  });
+  const tools = q<HTMLElement>("#connections-tools");
+  toolsTrigger.addEventListener("click", () => {
+    tools.hidden = false;
+    q<HTMLDetailsElement>("#dashboard-profile").open = false;
+    q<HTMLElement>("#connections-tools-title").focus();
+  });
+  q<HTMLButtonElement>("#close-connections-tools").addEventListener("click", () => {
+    tools.hidden = true;
+    q<HTMLElement>("#dashboard-profile > summary").focus();
+  });
+  q<HTMLFieldSetElement>("#execution-location").addEventListener("change", event => {
+    if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
+    const remote = event.target.value === "remote";
+    showPatForm(remote);
+    notify("");
   });
   document.querySelectorAll<HTMLButtonElement>("[data-copy-command]").forEach(button => {
     button.addEventListener("click", async () => {
@@ -341,11 +448,18 @@ async function mount(): Promise<void> {
     const connectionId = button?.closest<HTMLElement>("[data-id]")?.dataset["id"];
     if (!button || connectionId === undefined) return;
     const action = button.dataset["action"];
-    if (action === "confirm") return void revoke(connectionId);
-    focusAfter = `[data-id="${connectionId}"] [data-action="${action === "revoke" ? "keep" : "revoke"}"]`;
+    if (action === "confirm" && model.confirming === connectionId && model.revoking === null) return void revoke(connectionId);
+    if (action !== "revoke" && action !== "keep") return;
+    if (action === "keep") {
+      const triggers = list.querySelectorAll<HTMLButtonElement>(`button[data-id="${CSS.escape(connectionId)}"][data-action="revoke"]`);
+      Array.from(triggers).find(trigger => trigger.getClientRects().length)?.focus();
+    }
     dispatch(action === "revoke" ? { type: "revoke-asked", connectionId } : { type: "revoke-kept" });
   });
   retry.addEventListener("click", () => void load());
+  addEventListener("pageshow", event => {
+    if (event.persisted) { removal = storedRemoval(); void load(); }
+  });
   // A restored back/forward cache page must not show a token that was on screen when the person left.
   addEventListener("pagehide", () => dispatch({ type: "token-dismissed" }));
   render();

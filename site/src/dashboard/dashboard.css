@@ -1,4 +1,13 @@
 .dashboard-header, .dashboard-page { width: min(1600px, calc(100% - 64px)); }
+@media (max-width: 640px) {
+  .hosted-screen.app-shell .app-topbar > .wordmark {
+    display: inline-flex;
+    position: static;
+    margin: 0;
+  }
+  .hosted-screen.app-shell .app-topbar > .wordmark img { width: 88px; height: auto; }
+  .hosted-screen.app-shell .app-topbar > .app-breadcrumb { display: none; }
+}
 .dashboard-page { padding-block: 24px 48px; }
 .dashboard-page .dashboard-heading { display: block; margin: 0 0 16px; }
 .dashboard-page .dashboard-heading > div { max-width: none; }

@@ -195,7 +195,7 @@ body:has(#skills-app) #skill-breadcrumb { display: none; }
 .skill-table-name > :is(strong,.skill-table-description) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .skill-table-name strong { font-weight: 500; }
 .skill-table-description { color: var(--muted); }
-.skill-table-mobile { display: none; }
+.skill-table-field { display: none; }
 .skills-list-workspace--peek { width: calc(100% - min(640px, 48vw)); padding-right: var(--s3); }
 .skills-list-workspace--peek .skills-table-layout { grid-template-columns: minmax(0, 1fr); }
 .skills-list-workspace--peek .skills-facets { display: none; }
@@ -206,9 +206,11 @@ body:has(#skills-app) #skill-breadcrumb { display: none; }
 #skill-peek > header .button { padding-inline: var(--lf-space-2); }
 .skill-peek-actions { gap: var(--s1); }
 .skill--peek .skill-title-row { display: none; }
-.skill--full .skill-title-row { justify-content: flex-end; }
+.skill--full .skill-title-row { justify-content: flex-start; align-items: flex-start; gap: var(--s2); }
+.skill--full .skill-title-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.skill--full .skill-title-meta .skill-description { margin: 0; }
 body:has(.skill--full) #skills-page-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.skill--full .skill-title-row h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skill--full .skill-title-row h2 { font-family: var(--lf-font-mono, monospace); overflow-wrap: anywhere; }
 .skill-description { margin-block: var(--s2); }
 .skill-summary { margin-block: var(--s3); border: 1px solid var(--rule); }
 .skill-summary .ui-kv { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); }
@@ -269,38 +271,42 @@ body:has(.skill--full) #skills-page-title { display: -webkit-box; -webkit-line-c
   .search--compact { flex-basis: 100%; }
   .skills-table-main .ui-density { display: flex; margin-left: auto; }
   .skills-table-main .ui-table-scroll { overflow-x: visible; }
-  .skills-table-main .ui-table table { table-layout: fixed; }
-  .skills-table-main .ui-table :is(th,td)[data-column="updated"],
-  .skills-table-main .ui-table :is(th,td)[data-column="digest"] { display: none; }
-  .skills-table-main .ui-table th[data-column="updated"], .skills-table-main .ui-table th[data-column="digest"] { display: none; }
-  .skills-table-main .ui-table :is(th,td)[data-column="agents"] { display: none; }
-  .skills-table-main .ui-table th:first-child { width: 66%; }
-  .skills-table-main .ui-table th:nth-child(2) { width: 34%; }
-  .skill-table-usage { white-space: normal; font-size: var(--small); }
-  .skill-table-description { display: none !important; }
-  .skill-table-mobile { display: block; color: var(--muted); font-size: var(--small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .skills-table-main .ui-table td { height: 64px; }
-  .skills-table-main .ui-table[data-density="normal"] td { height: 80px; }
-  .skills-table-main .ui-table[data-density="spacious"] td { height: 96px; }
-  .skill-summary .ui-kv, .skill--peek .skill-summary .ui-kv { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .diff-lines li { grid-template-columns: 48px 16px minmax(0,1fr); gap: var(--s1); }
+  .skills-table-main .ui-table tbody tr:has(td[data-column="name"]) {
+    display: grid;
+    padding: var(--s2);
+    margin-block: var(--s1);
+    border: 1px solid var(--border);
+    border-radius: var(--lf-radius-md);
+  }
+  .skills-table-main .ui-table table:has(tbody td[data-column="name"]),
+  .skills-table-main .ui-table tbody { display: block; }
+  .skills-table-main .ui-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .skills-table-main .ui-table tbody td[data-column] {
+    display: flex;
+    min-height: 0;
+    height: auto;
+    justify-content: space-between;
+    gap: var(--s1);
+    padding: var(--s1) 0;
+    border: 0;
+  }
+  .skill-table-cell { display: flex; flex: 1; justify-content: space-between; gap: var(--s2); }
+  .skill-table-field { display: inline; color: var(--muted); }
+  .skill-table-description { white-space: normal; }
+
 }
 
 /* 버전별 읽힘(digest 기준): 좁은 화면에서는 행을 카드로 쌓고 머리글은 한 줄로 유지한다. */
 .digest-reads { margin: var(--s3) 0; }
 .digest-reads .version-metrics__table th { white-space: nowrap; }
-.digest-reads .version-metrics__table td:nth-child(3), .digest-reads .version-metrics__table td:nth-child(4),
-.digest-reads .version-metrics__table th:nth-child(3), .digest-reads .version-metrics__table th:nth-child(4) { text-align: right; white-space: nowrap; }
+.digest-reads__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.digest-reads .version-metrics__table :is(th,td):not(:first-child) { text-align: end; }
 @media (max-width: 640px) {
-  .digest-reads .version-metrics__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .digest-reads .version-metrics__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .digest-reads .version-metrics__table, .digest-reads .version-metrics__table tbody { display: block; }
-  .digest-reads .version-metrics__table tr { display: grid; grid-template-columns: 1fr auto auto; gap: 2px var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
-  .digest-reads .version-metrics__table td { display: block; border: 0; padding: 0; text-align: left; }
-  .digest-reads .version-metrics__table td:nth-child(1) { grid-column: 1 / -1; font-weight: 600; overflow-wrap: anywhere; }
-  .digest-reads .version-metrics__table td:nth-child(2) { grid-column: 1 / -1; color: var(--muted); }
-  .digest-reads .version-metrics__table td:nth-child(2)::before { content: "최근 첫 읽음 "; }
-  .digest-reads .version-metrics__table td:nth-child(3)::after { content: "세션"; margin-left: 4px; color: var(--muted); }
-  .digest-reads .version-metrics__table td:nth-child(4)::after { content: "읽기"; margin-left: 4px; color: var(--muted); }
+  .digest-reads .version-metrics__table tr { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .digest-reads .version-metrics__table td { display: flex; justify-content: space-between; gap: 8px; border: 0; padding: 0; }
+  .digest-reads .version-metrics__table td::before { content: attr(data-field); color: var(--muted); }
 }
 
 .skill-table-agents { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -312,7 +318,11 @@ body:has(.skill--full) #skills-page-title { display: -webkit-box; -webkit-line-c
 @media (max-width: 640px) { .skills-table-main .ui-table th[data-column="usage"], .skills-table-main .ui-table th[data-column="usage"] * { overflow: visible; text-overflow: clip; white-space: normal; } }
 .skills-table-main .ui-table th[data-column="usage"], .skills-table-main .ui-table th[data-column="usage"] * { overflow: visible; text-overflow: clip; white-space: normal; }
 
-.skill-reads-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin: var(--s2) 0; }
+.skill-reads-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin: var(--s2) 0; }
+@media (max-width: 640px) {
+  .skill-reads-stats { grid-template-columns: minmax(0, 1fr); }
+  .skill-reads-stats .skill-reads-stat { flex-direction: row-reverse; align-items: baseline; justify-content: space-between; }
+}
 .skill-reads-stat { display: flex; flex-direction: column; gap: 2px; }
 .skill-reads-stat__value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
 .skill-reads-stat__label { color: var(--muted); font-size: var(--small); }

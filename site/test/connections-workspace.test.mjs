@@ -95,7 +95,7 @@ test("switching devices clears the previous consent draft and revoke confirmatio
   assert.deepEqual(calls, [{ path: "/api/dashboard/profiles", method: "GET" }]);
 });
 
-async function workspaceFixture(t, { query = "", response, phase = "ready" } = {}) {
+async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf } = {}) {
   const previous = Object.fromEntries(["window", "location", "history"].map(key => [key, globalThis[key]]));
   const win = new EventTarget();
   win.location = new URL(`https://skillar.sh/connections/${query}`);
@@ -104,15 +104,19 @@ async function workspaceFixture(t, { query = "", response, phase = "ready" } = {
   win.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
   Object.assign(globalThis, { window: win, location: win.location, history: win.history });
   const connections = [
-    { ...mcp, connectionId: "active", expiresAt: 4102444800 },
+    { ...mcp, connectionId: "active", expiresAt: 4102444800, ...connection },
     { ...mcp, connectionId: "revoked", revokedAt: now, expiresAt: 4102444800 },
     { ...mcp, connectionId: "expired", expiresAt: 1 },
   ];
-  t.mock.method(globalThis, "fetch", () => response ?? Promise.resolve(Response.json({
-    schemaVersion: 1, ingestEnabled: true, profiles: [],
-    devices: [{ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: null,
-      consent: device.consent, consentVersion: 1 }],
-  })));
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    if (path === "/api/mcp/skill-shelf") return shelf(path, init);
+    if (path === "/api/skills") return Response.json({ revision: 0, skills: [] });
+    assert.equal(path, "/api/dashboard/profiles");
+    return response ?? Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
+      devices: [{ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: null,
+        consent: device.consent, consentVersion: 1 }],
+    });
+  });
   const props = { model: { phase, connections }, operationMessage: "",
     onUnauthorized: () => assert.fail("unexpected unauthorized response") };
   const mounted = await mount(t, ConnectionsWorkspace, props);
@@ -125,6 +129,37 @@ async function workspaceFixture(t, { query = "", response, phase = "ready" } = {
     }),
   };
 }
+
+test("an open OAuth detail switches to expiry guidance without user input", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: now * 1000 });
+  const css = globalThis.CSS;
+  globalThis.CSS = { escape: value => value };
+  const prototype = Object.getPrototypeOf(installFakeDom().body);
+  prototype.close = function () { this.open = false; };
+  prototype.show = function () { this.open = true; };
+  t.after(() => {
+    globalThis.CSS = css;
+    delete prototype.close;
+    delete prototype.show;
+  });
+  const calls = [];
+  const skillId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const connectionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const fixture = await workspaceFixture(t, { query: `?assign=1&connection=${connectionId}`,
+    connection: { connectionId, kind: "oauth", expiresAt: now + 1 }, shelf: (_path, init) => {
+      calls.push(init.method);
+      return Response.json({ skills: [{ skillId }], assignments: [{ connectionId, skillId, digest: "a".repeat(64) }] });
+    },
+  });
+  assert.equal(buttonNamed(fixture.container, "배정 해제").length, 1);
+  await act(() => t.mock.timers.tick(1000));
+  assert.match(fixture.container.textContent, /만료되어 스킬을 배정하거나 해제할 수 없습니다/);
+  assert.equal(buttonNamed(fixture.container, "배정 해제").length, 0);
+  for (const [label, href] of [["활성 연결 목록 보기", "/connections/?assign=1"], ["재연결 안내 보기", "/#connect"]]) {
+    assert.equal(byTag(fixture.container, "a").find(node => node.textContent === label)?.getAttribute("href"), href);
+  }
+  assert.deepEqual(calls, ["GET"]);
+});
 
 test("revoked connections never appear, and there is no revoked toggle (inbox86)", async t => {
   // 해제된 기기·토큰은 화면에 보이지 않는다. 서버 응답은 그대로 두고 목록에서만 숨긴다.

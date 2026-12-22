@@ -7,7 +7,7 @@ import type { PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/p
 import { classifyFailure, describeFailure, isUnauthorized, searchSkills, technicalDetail } from "./api.ts";
 import type { SearchCandidate, SearchResult } from "./api.ts";
 import { Input } from "../../../local/dashboard/foundation/controls/fields";
-import { Button } from "../../../local/dashboard/foundation/controls/buttons";
+import { IconButton } from "../../../local/dashboard/foundation/controls/buttons";
 import { ComboboxInput } from "../../../local/dashboard/foundation/controls/combobox";
 import { Glyph } from "../../../local/dashboard/foundation/controls/icons";
 
@@ -119,7 +119,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
     }
   };
   const searchProps = { id: searchId, type: "search", autoComplete: "off", value: query, disabled: busy,
-    placeholder: "이름·설명·문서에서 검색",
+    placeholder: compact ? "스킬 검색" : "이름·설명·문서에서 검색",
     role: "combobox", "aria-label": "내 스킬 검색", "aria-autocomplete": "list",
     "aria-expanded": expanded, "aria-controls": listId,
     "aria-activedescendant": expanded && active >= 0 ? `${optionPrefix}-${active}` : undefined,
@@ -129,10 +129,10 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
   } satisfies React.InputHTMLAttributes<HTMLInputElement>;
   return h("form", { className: compact ? "search search--compact" : "search", onSubmit: submit, role: "search", "aria-label": "내 스킬 검색" },
     h("div", { className: "search__row" },
-      compact ? h(Input, { ...searchProps, inputRef: input, label: "내 스킬 검색" })
+      compact ? h(Input, { ...searchProps, inputRef: input, label: "내 스킬 검색", icon: false })
         : h("label", { id: "search-title", className: "field-label", for: searchId }, "내 스킬 검색",
           h(ComboboxInput, { ...searchProps, inputRef: input })),
-      compact ? h(Button, { text: failed ? "다시 시도" : "검색", variant: "outline", type: "submit", disabled: busy })
+      compact ? h(IconButton, { label: failed ? "다시 시도" : "검색", icon: "search", size: "sm", type: "submit", disabled: busy })
         : h("button", { className: "button secondary", type: "submit", disabled: busy }, failed ? "다시 시도" : "검색"),
       children),
     (!compact || result !== null) && h("p", { className: "note" }, "결과 선택은 ↑↓, 열기는 ", h("code", null, "Enter"), ". 정렬은 보관함에만 적용됩니다."),

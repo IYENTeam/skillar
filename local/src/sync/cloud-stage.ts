@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import { z } from "zod";
 import type { Db } from "../store/db.js";
 import { CloudSyncError } from "./cloud-blobs.js";
 import type { CloudBlobs } from "./cloud-blobs.js";
@@ -11,11 +12,18 @@ import { coveredRows, snapshotRecords } from "./cloud-documents.js";
 import { liveStream, stageCdcJob, stageMigrationJob } from "./cloud-jobs.js";
 import { preparedPath, preparedSchema } from "./cloud-prepare.js";
 import { journalHead, readJournal } from "./journal.js";
+import { readDirectActivity } from "./direct-activity.js";
 import type { Mutation } from "./tables.js";
-import { MAX_SNAPSHOT_ROWS } from "./cloud-wire.js";
-import type { Consent, UploadScope } from "./cloud-wire.js";
+import { MAX_CONTENT_BYTES, MAX_SNAPSHOT_ROWS } from "./cloud-wire.js";
+import type { Consent, ContentRow, UploadScope } from "./cloud-wire.js";
 
 export const CLOUD_TIME_END = 8_640_000_000_000_000;
+
+export function liveSelection(consent: Consent) {
+  const historical = consent.mode === "managed-content" &&
+    consent.backfill?.range.toMs === CLOUD_TIME_END;
+  return historical ? "full-history" : "direct-activity";
+}
 
 export function migrationPrefix(connection: CloudConnection, sourceDomain: string): string {
   return `cloud-migration:${connection.instanceId}:${sourceDomain}:`;
@@ -52,7 +60,8 @@ export async function stageBaseline(
   const historical = consent.mode === "managed-content" && consent.backfill !== undefined;
   const scope = cloudScope(connection, consent, historical);
   let snapshotId: string = randomUUID();
-  let cut = head.cut;
+  const boundary = consentBoundary(source, connection, consent, head);
+  let cut = historical ? 0 : boundary.cut;
   let records: readonly Mutation[] = [];
   if (historical) {
     const prepared = preparedSchema.parse(JSON.parse(
@@ -85,8 +94,22 @@ export async function stageBaseline(
       deviceId: connection.deviceId, generation: connection.generation,
       sourceDomain: head.sourceDomain, snapshotId, cut, purpose,
     },
-    consent, scope, rows: transformed.rows, excluded: transformed.excluded,
+    consent, scope, boundary, rows: transformed.rows, excluded: transformed.excluded,
   });
+}
+
+export function consentBoundary(source: Db, connection: CloudConnection, consent: Consent,
+  head: ReturnType<typeof journalHead>) {
+  if (consent.mode !== "managed-content") throw new CloudSyncError("content_consent_required");
+  const key = `cloud.consent:${connection.instanceId}:${consent.version}`;
+  const row = source.prepare<{ value: string }, [string]>("SELECT value FROM meta WHERE key=?").get(key);
+  if (row === null) throw new CloudSyncError("consent_boundary_missing");
+  const boundary = z.object({ sourceDomain: z.string(), cut: z.number().int().nonnegative() })
+    .parse(JSON.parse(row.value));
+  if (boundary.sourceDomain !== head.sourceDomain || boundary.cut > head.cut) {
+    throw new CloudSyncError("consent_boundary_mismatch");
+  }
+  return { instanceId: connection.instanceId, cut: boundary.cut };
 }
 
 export async function stageLive(
@@ -101,23 +124,43 @@ export async function stageLive(
   if (cursor === null) throw new CloudSyncError("baseline_required");
   if (head.cut < cursor.ack_cut) throw new CloudSyncError("source_history_rewound");
   if (head.cut === cursor.ack_cut) return null;
-  const rows: Mutation[] = [];
-  let after = cursor.ack_cut;
-  for (;;) {
-    const page = readJournal(source, { after, through: head.cut });
-    if (page.length === 0) break;
-    rows.push(...page);
-    if (rows.length > MAX_SNAPSHOT_ROWS) throw new CloudSyncError("journal_pressure");
-    after = page[page.length - 1]!.revision;
-  }
-  // A grant that covers history AND future can carry both in the same fixed cut.
-  const historical = consent.mode === "managed-content" && consent.backfill !== undefined &&
-    consent.backfill.range.toMs === CLOUD_TIME_END;
-  const scope = cloudScope(connection, consent, historical);
-  const transformed = await coveredRows(consent, scope, rows);
-  return stageCdcJob(blobs, {
+  const selection = liveSelection(consent);
+  const scope = cloudScope(connection, consent, selection === "full-history");
+  const boundary = consentBoundary(source, connection, consent, head);
+  const stage = (cut: number, rows: ContentRow[], excluded: number) => stageCdcJob(blobs, {
     streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
-    generation: connection.generation, consent, scope, after: cursor.ack_cut,
-    cut: head.cut, rows: transformed.rows, excluded: transformed.excluded,
+    generation: connection.generation, consent, scope, boundary, after: cursor.ack_cut,
+    selection, cut, rows, excluded,
   });
+  if (selection === "full-history") {
+    const rows: ContentRow[] = [];
+    let after = cursor.ack_cut, excluded = 0;
+    for (;;) {
+      const page = readJournal(source, { after, through: head.cut });
+      if (page.length === 0) break;
+      const covered = await coveredRows(consent, scope, page);
+      rows.push(...covered.rows);
+      excluded += covered.excluded;
+      if (rows.length > MAX_SNAPSHOT_ROWS) throw new CloudSyncError("journal_pressure");
+      after = page[page.length - 1]!.revision;
+    }
+    return stage(head.cut, rows, excluded);
+  }
+  const after = Math.max(cursor.ack_cut, boundary.cut);
+  const page = readDirectActivity(source, `cloud.consent:${connection.instanceId}:${scope.consentVersion}`, after, head.cut);
+  const rows: ContentRow[] = [];
+  let excluded = 0, cut = after, bytes = Buffer.byteLength('{"schemaVersion":2,"rows":[]}');
+  let processed = 0;
+  for (const event of page) {
+    const { rows: documents, excluded: omitted } = await coveredRows(consent, scope, [event]);
+    const size = documents.reduce((total, row) => total + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
+    if (bytes + size > MAX_CONTENT_BYTES && processed > 0) break;
+    rows.push(...documents);
+    bytes += size;
+    excluded += omitted;
+    cut = event.revision;
+    processed++;
+  }
+  if (processed === page.length && page.length < 100) cut = head.cut;
+  return stage(cut, rows, excluded);
 }

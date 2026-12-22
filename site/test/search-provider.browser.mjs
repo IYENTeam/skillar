@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 const { chromium } = await import(modulePath ? pathToFileURL(resolve(modulePath)).href : 'playwright');
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-const path = '/dashboard/#search-provider';
+const path = '/dashboard/?view=settings#search-provider';
 const key = 'browser-regression-fixture-key';
 const user = { sub: 'browser-fixture', name: 'Browser fixture', email: 'fixture@example.com', picture: '', createdAt: 1, lastLogin: 1 };
 const skill = { uri: 'skillar://public/fixture/SKILL.md', name: 'Fixture result', description: 'Fixture',
@@ -67,15 +67,15 @@ try {
         case '/api/skills/search': return route.fulfill({ json: {
           traceId: 'fixture', query: request.postDataJSON().query, mode: 'discovery', elapsedMs: 1,
           candidates: model ? [skill] : [],
-          ...(!model ? { abstained: { reason: 'no_overlap', hint: `Configure your search agent provider at https://skillar.sh${path} before searching.` } } : {}),
+          ...(!model ? { abstained: { reason: 'no_overlap', hint: `Configure your search agent provider at https://skillar.sh/dashboard/#search-provider before searching.` } } : {}),
         } });
         default: return route.fulfill({ status: 404, json: { error: 'not_found' } });
       }
     });
     const settings = page.locator('#search-provider');
     const openFromMenu = async () => {
-      if (viewport.width < 1024) await page.getByRole('button', { name: '\uBA54\uB274 \uC5F4\uAE30' }).click();
-      await page.locator('#app-navigation nav[aria-label="\uACC4\uC815 \uBA54\uB274"]').locator(`a[href="${path}"]`).click();
+      await page.locator('#dashboard-profile summary').click();
+      await page.locator('#dashboard-profile nav[aria-label="\uACC4\uC815 \uBA54\uB274"]').locator(`a[href="${path}"]`).click();
       await page.waitForURL(`${origin}${path}`);
       await settings.waitFor({ state: 'visible' });
     };

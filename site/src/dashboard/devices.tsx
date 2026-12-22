@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import { createGrant, describeFailure, isUnauthorized, revokeDevice, writeConsent } from "./api";
 import type { DeviceGrant } from "./api";
-import { buildMetadataConsent, describeConsent } from "./consent";
+import { CONSENT_POLL_COPY, describeConsent, reactivationDraft } from "./consent";
+import type { ConsentDraft } from "./consent";
 import { ConsentForm } from "./consent-form";
 import { connectSteps, downloadTextFile, grantFileName, grantFileText } from "./grant";
 import { formatSeconds, shortId } from "./status";
@@ -129,14 +130,38 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
       setConfirming(false);
     }
   };
-  // 이연 설계 결정 4: 기기 행 토글 하나가 온/오프를 맡고, 세부 범주·보존 기간·과거 범위는
-  // '세부 설정'의 기존 폼이 담당한다. 켜기는 메타데이터만(기본 보존, 과거 범위 없음)으로 기록한다.
-  const toggleUpload = () => run(device.consent.mode === "local-only" ? "업로드 켜기" : "업로드 끄기", async () => {
-    const consent = device.consent.mode === "local-only"
-      ? buildMetadataConsent(device.deviceId, device.version, Date.now())
-      : LOCAL_ONLY;
-    await writeConsent(device.deviceId, device.version, consent, signal);
+  const [reactivation, setReactivation] = useState<{ version: number; draft: ConsentDraft } | null>(null);
+  const settings = useRef<HTMLDetailsElement | null>(null);
+  const settingsSummary = useRef<HTMLElement | null>(null);
+  const canUpload = device.consent.mode === "managed-content";
+  const enableUpload = async () => {
+    setBusy(true);
+    setMessage("이전 선택을 확인하는 중…");
+    try {
+      const current = await readConsent(device.deviceId, signal);
+      if (current.version !== device.version) {
+        setMessage("동의가 바뀌었습니다. 새 동의 상태를 확인한 뒤 다시 시도하세요.");
+        onChanged();
+        return;
+      }
+      setReactivation({
+        version: current.version,
+        draft: reactivationDraft(current.previousContentKinds, current.previousRetention),
+      });
+      if (settings.current !== null) settings.current.open = true;
+      settingsSummary.current?.focus();
+      setMessage("");
+    } catch (error) {
+      if (isUnauthorized(error)) onUnauthorized();
+      else setMessage(describeFailure(error, "이전 선택 확인"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const disableUpload = () => run("업로드 끄기", async () => {
+    await writeConsent(device.deviceId, device.version, LOCAL_ONLY, signal);
   });
+  const initialDraft = reactivation?.version === device.version ? reactivation.draft : undefined;
   const revoke = () => run("기기 연결 해제", () => revokeDevice(device.deviceId, signal));
   return (
     <article className="device" aria-labelledby={titleId}>
@@ -151,22 +176,28 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
       )}
       {!revoked && (
         <div className="device__upload">
-          <button className="button secondary" type="button" aria-pressed={device.consent.mode !== "local-only"}
-            disabled={busy} onClick={toggleUpload}>
-            {device.consent.mode === "local-only" ? "업로드 켜기" : "업로드 끄기"}
+          <button className="button secondary" type="button" disabled={busy}
+            onClick={canUpload ? disableUpload : enableUpload}>
+            {canUpload ? "업로드 끄기" : "업로드 켜기"}
           </button>
-          <p className="note">{device.consent.mode === "local-only"
-            ? "켜면 메타데이터만 올라갑니다. 내용 범주·보존 기간·과거 기록은 세부 설정에서 정합니다."
-            : "끄면 즉시 로컬 전용으로 돌아갑니다. 내용 범주·보존 기간·과거 기록은 세부 설정에서 정합니다."}</p>
+          <p className="note">{canUpload
+            ? "업로드를 끄면 이 기기의 새 활동은 더 이상 올라가지 않아요. 이미 올라간 기록은 지워지지 않아요"
+            : "업로드는 세부 설정에서 동의를 저장한 뒤 시작돼요."}</p>
         </div>
       )}
       {!revoked && (
-        <details className="device__consent">
-          <summary>세부 설정</summary>
-          <ConsentForm key={device.version} deviceId={device.deviceId} version={device.version} consent={device.consent}
+        <details ref={settings} className="device__consent" open={new URLSearchParams(location.search).get("reapprove") === device.deviceId ? true : undefined}>
+          <summary ref={settingsSummary}>세부 설정</summary>
+          {new URLSearchParams(location.search).get("reapprove") === device.deviceId && <p className="note">
+            업데이트 뒤 다시 승인이 필요해요. 승인하면 새 활동부터 올라가요. 과거 스냅샷을 포함하지 않고 동의를 저장한 뒤 기기에서 <code>skillar sync run --resume</code>을 실행하세요.
+          </p>}
+          <ConsentForm key={`${device.version}:${initialDraft !== undefined}`} initialDraft={initialDraft} deviceId={device.deviceId} version={device.version} consent={device.consent}
             signal={signal} onUnauthorized={onUnauthorized}
             onSaved={saved => {
-              setMessage(`동의를 저장했습니다 (버전 ${saved.version}).`);
+              setReactivation(null);
+              setMessage(saved.consent.mode === "managed-content" && ingestEnabled
+                ? `동의를 저장했습니다. ${CONSENT_POLL_COPY}`
+                : `동의를 저장했습니다 (버전 ${saved.version}). 업로드는 꺼져 있습니다.`);
               onChanged();
             }} />
         </details>
