@@ -30,7 +30,7 @@ const HISTORY_TABLES: Record<string, string[]> = {
 // v7 adds local CDC/outbox state; v8 adds connector command receipts.
 // v9 adds local direct-activity provenance. None adds portable history tables.
 // Never import its receipts, spool, or source identity into another lineage.
-const HISTORY_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const HISTORY_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 type ExportedEvalCase = { query: string; expectedUri?: string; fromTraceId?: string };
 export type ExportDoc = { version: 1; config: Record<string, unknown>; roots: { id: string; path: string }[]; evalCases: ExportedEvalCase[];
@@ -177,7 +177,7 @@ export function createPortable(ctx: StoreCtx): Portable {
           try {
             // Source-local replay results must not enter the portable artifact,
             // including free pages. Keep the live source receipts intact.
-            portable.exec("PRAGMA secure_delete=ON; DELETE FROM connector_command_receipts; DELETE FROM direct_activity; DELETE FROM meta WHERE key='cloud.directGrant' OR key LIKE 'cloud.consent:%'; VACUUM;");
+            portable.exec("PRAGMA secure_delete=ON; DELETE FROM connector_command_receipts; DELETE FROM direct_activity; DELETE FROM direct_activity_deletions; DELETE FROM meta WHERE key='cloud.directGrant' OR key LIKE 'cloud.consent:%'; VACUUM;");
           } finally {
             portable.close();
           }

@@ -163,3 +163,36 @@ test("count index unifies full and opaque keys and applies an opaque delete dura
   assert.equal((await f.upload(same)).status, 200);
   assert.deepEqual(await active(), remaining);
 });
+
+test("count-only dashboard reads isolate source, session and tenant and persist deletion across rereads", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const owner = principal(), other = principal({ accountId: "account-b" });
+  await f.seed(other);
+  const now = Date.now(), fromMs = now - 5000, toMs = now + 5000;
+  const projectId = `device:${owner.deviceId}`;
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'),
+    '$.scope.projectIds',json_array(?),'$.grantedAtMs',?)`).bind(projectId, fromMs).run();
+  const path = "/v1/activity/dashboard/activity-counts";
+  const request = { sourceDomain: "source", activityWindow: { fromMs: fromMs - 1, toMs } };
+  const read = (who = owner, input = request) => f.send(path, input, who);
+  const sessionRef = "96182a0a-6311-4130-a630-05c6eacdb75b", key = "a".repeat(64);
+  const send = async (operation, sequence) => {
+    const row = { table: "events", key, revision: sequence, sourceOrder: null, operation,
+      ...(operation === "delete" ? { values: null } : { values: {}, counting: { kind: "search", ts: now, sessionRef, textLength: 5 } }) };
+    const p = await packet({ schemaVersion: 2, rows: [row] },
+      { projectId, range: { fromMs, toMs }, batchId: `dash-${sequence}`, sequence, through: sequence, from: sequence - 1 });
+    assert.equal((await f.upload(p)).status, 200);
+    return p;
+  };
+  const first = await send("upsert", 1);
+  const counted = await read();
+  assert.equal(counted.status, 200);
+  assert.deepEqual(counted.body, { searches: 1, reads: 0, omitted: true, moreSessions: false,
+    sessions: [{ sessionRef, lastEventMs: now, searches: 1, reads: 0 }] });
+  assert.equal((await read(other)).body.searches, 0);
+  assert.equal((await read(owner, { ...request, sourceDomain: "other" })).body.searches, 0);
+  await send("delete", 2);
+  assert.equal((await f.upload(first)).status, 200);
+  assert.deepEqual((await read()).body, { searches: 0, reads: 0, omitted: true, moreSessions: false, sessions: [] });
+});

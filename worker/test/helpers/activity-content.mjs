@@ -136,8 +136,8 @@ export async function packet(document, options = {}) {
   const common = {
     schemaVersion: 2, batchId: options.batchId ?? "batch-1",
     deviceId: options.deviceId ?? "device-a", sourceDomain: "source",
-    generation: 1, consentVersion: 1, projectId: "project", rootId: null,
-    range: { fromMs: 0, toMs: 1000 }, backfill: null,
+    generation: 1, consentVersion: 1, projectId: options.projectId ?? "project", rootId: null,
+    range: options.range ?? { fromMs: 0, toMs: 1000 }, backfill: null,
   };
   const hash = async bytes => Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
   const uploads = [];

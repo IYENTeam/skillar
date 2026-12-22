@@ -9,8 +9,12 @@ CREATE TABLE activity_count_events (
   kind TEXT CHECK (kind IN ('search', 'load')),
   session_ref TEXT,
   timestamp_ms INTEGER,
+  partial_count INTEGER NOT NULL,
   PRIMARY KEY (account_id, generation, device_id, source_domain, event_key)
 );
 
 CREATE INDEX activity_count_events_by_batch ON activity_count_events
   (account_id, generation, device_id, source_domain, batch_id);
+
+CREATE INDEX activity_count_events_by_window ON activity_count_events
+  (account_id,generation,device_id,source_domain,partial_count,timestamp_ms);

@@ -279,6 +279,13 @@ export async function transformContentRows(
         sourceOrder: null, values: {}, counting });
       continue;
     }
+    if (usesCountingTransport(consent) && row.table === "events" && row.operation === "delete") {
+      const kind = beforeValues?.kind;
+      if (scope.backfill !== null || (kind !== "search" && kind !== "load") ||
+          consent.mode !== "managed-content" || !consent.countingKinds?.includes(kind)) continue;
+      transformed.push({ ...row, key: await hashContent(encoder.encode(`events\0${row.key}`)), sourceOrder: null });
+      continue;
+    }
     const key = allowsKey(consent, scope, row.table) ? row.key :
       await hashContent(encoder.encode(`${row.table}\0${row.key}`));
     const values = row.values === null ? null : Object.fromEntries(
@@ -310,7 +317,9 @@ export function parseContentDocument(input: unknown, consent: Consent, scope: Up
       if (event.ts < scope.fromMs || event.ts >= scope.toMs) throw new ActivityContractError("range_not_allowed");
       continue;
     }
-    if (!allowsKey(consent, scope, row.table) && !plaintextHashSchema.safeParse(row.key).success) {
+    const countingDelete = usesCountingTransport(consent) && row.table === "events" && row.operation === "delete";
+    if ((countingDelete && (scope.backfill !== null || row.sourceOrder !== null)) ||
+        ((countingDelete || !allowsKey(consent, scope, row.table)) && !plaintextHashSchema.safeParse(row.key).success)) {
       throw new ActivityContractError("content_not_allowed");
     }
     if (Object.keys(row.values ?? {}).some(column => !allowsColumn(consent, scope, row.table, column))) {
