@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { classifyRead } from './read-observation.mjs';
+import { inspectRead } from './read-observation.mjs';
 import { splitNextRequired } from '../hosted/next-required.mjs';
 
 const digestOf = text => createHash('sha256').update(text, 'utf8').digest('hex');
 
 // One instance per run. The pi adapter must supply the final provider payload,
 // not a context snapshot or an intermediate before_provider_request payload.
-export function createReadObserver({ runId, expected, write, captureSearchLink = false, captureRequestCoverage = false }) {
+export function createReadObserver({ runId, expected, write, captureSearchLink = false,
+  captureRequestCoverage = false, umlSelectionBounds = false }) {
   const events = [];
   const attempts = new Map();
   const responseCalls = new Map();
@@ -138,7 +139,8 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
       if (captureSearchLink && inlineCalls.size) {
         emit('search_link', { stage: inline.size ? 'request_matched' : 'request_not_matched', requestId });
       }
-      const observed = captureRequestCoverage && searchCallId && seen.has(searchCallId);
+      const observed = captureRequestCoverage && ((searchCallId && seen.has(searchCallId)) ||
+        (umlSelectionBounds && [...seen].some(id => responseCalls.has(id))));
       if (!observed && !matched.size && !inline.size) return;
       let started = false;
       return () => {
@@ -153,6 +155,7 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
       };
     },
     action(stepId) { emit('action', { stepId }); },
+    umlMention(location) { emit('uml_mention', location); },
     gap() { emit('gap'); },
     end(normal) {
       if (closed) return;
@@ -160,14 +163,15 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
       emit('end', { normal: normal === true });
       closed = true;
       for (const { uri, digest, stepId } of expected) {
-        const summary = { runId, traceId, uri, digest, stepId, status: classifyRead(events,
-          { uri, digest, stepId, requireRequestCoverage: captureRequestCoverage }) };
+        const useBounds = umlSelectionBounds && stepId === 'uml-select';
+        const { status, fullBody } = inspectRead(events,
+          { uri, digest, stepId, requireRequestCoverage: captureRequestCoverage, umlSelectionBounds: useBounds });
+        const summary = { runId, traceId, uri, digest, stepId, status };
         if (captureRequestCoverage) {
           const boundary = events.find(event => event.type === 'action' && event.stepId === stepId)?.seq;
-          const before = events.filter(event => event.seq < boundary);
-          summary.requestEvidence = summary.status === 'on_time' ? 'full_body' :
-            normal && !events.some(event => event.type === 'gap') &&
-            before.some(event => event.type === 'model_request_observed') ? 'no_verified_full_body' : 'unobserved';
+          const observed = events.some(event => event.type === 'model_request_observed' && (useBounds || event.seq < boundary));
+          summary.requestEvidence = (useBounds ? fullBody : status === 'on_time') ? 'full_body' :
+            normal && !events.some(event => event.type === 'gap') && observed ? 'no_verified_full_body' : 'unobserved';
         }
         write(summary);
       }

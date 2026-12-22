@@ -77,6 +77,26 @@ provider `requestId` across `model_request_observed` and `inline_delivered` or
 within that `runId`. `no_verified_full_body` means at least one accepted
 request was observed before action without a verified full-body delivery;
 `unobserved` means the available evidence cannot make that distinction.
+For `uml-select` in #231 and compound case 1, set `umlSelectionBounds: true`
+on both sides. This ignores `uml-select` returned by the legacy `actionSteps`
+callback, leaving the other steps untouched. The first allowlisted UML type
+name in visible assistant text (including headings and examples) is the early
+boundary. The hard boundary is the first intercepted `write`, `edit` or
+`apply_patch` input containing supported diagram syntax with a statement;
+unsupported authoring paths are not inferred. A verified body before the first
+mention and before any observed writing is `on_time`; a body after writing is
+`late` even without a mention. Mention before delivery with no earlier writing
+is `needs_review`. Without a delivery or usable boundary, do not count the run
+as a pass. `requestEvidence` for this step describes the observed run, even when
+the timing is late or unknown.
+
+In bounds mode the observer does not log excerpts. Review `uml_mention` entries
+using `runId`, the 1-based assistant message ordinal, 0-based content-block index,
+1-based line and `atMs` in the authorized original. Compare event `seq`, not wall
+clock, to the delivery event. `adoptionHint` is advisory; only a human can
+resolve `needs_review` against the first actual type selection. Do not count
+unresolved reviews as passes or persist a copy of the original text.
+
 Apply the same observer and fixture, including fixed URI/digest, action matcher,
 client, catalog, model and settings, on both sides. Do not count old logs that
 lack these fields as negative evidence.

@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import * as zlib from 'node:zlib';
 import { attachReadObservation } from './session-observation.mjs';
-import { selectionEvidence } from './selection-evidence.mjs';
 
 const body = '# Full skill body\n';
 const uri = 'skill://private/fixture/version/SKILL.md';
@@ -263,51 +262,76 @@ for (const mode of ['matched', 'wrong-call-id', 'no-search-hook', 'no-response-s
   });
 }
 
-for (const [mode, status, evidence] of [
-  ['full', 'on_time', 'full_body'],
-  ['full-after-choice', 'late', 'unobserved'],
-  ['cut', 'unknown', 'no_verified_full_body'],
-  ['not-in-search', 'unread', 'no_verified_full_body'],
-  ['not-observed', 'unknown', 'unobserved'],
+const reviewMessages = [
+  ['rc5 adoption', '컴포넌트 다이어그램으로 구성 요소와 책임을, 시퀀스 다이어그램으로 주요 기능의 호출 순서와 실패 처리를 설명하겠습니다.'],
+  ['multiline illustration', 'We will use a sequence diagram.\nThis is for illustration only.'],
+  ['contrast adoption', '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다.'],
+];
+
+for (const [name, message, order, status, evidence] of [
+  ...reviewMessages.flatMap(([label, text]) => [
+    [`${label}: mention before body`, text, ['mention', 'full', 'write'], 'needs_review', 'full_body'],
+    [`${label}: body before mention`, text, ['full', 'mention', 'write'], 'on_time', 'full_body'],
+  ]),
+  ['heading before body', '## 시퀀스 다이어그램과 클래스 다이어그램', ['mention', 'full'], 'needs_review', 'full_body'],
+  ['write before body, no mention', '', ['write', 'full'], 'late', 'full_body'],
+  ['write before body, mention later', reviewMessages[1][1], ['write', 'full', 'mention'], 'late', 'full_body'],
+  ['body but no observable boundary', '', ['full'], 'unknown', 'full_body'],
+  ['neither writing nor body', reviewMessages[0][1], ['mention'], 'unknown', 'unobserved'],
+  ['truncated body', reviewMessages[1][1], ['cut', 'mention', 'write'], 'unknown', 'no_verified_full_body'],
+  ['no body in search result', reviewMessages[2][1], ['not-in-search', 'mention', 'write'], 'unread', 'no_verified_full_body'],
+  ['no observed response start', reviewMessages[0][1], ['not-observed', 'mention', 'write'], 'unknown', 'unobserved'],
 ]) {
-  responsesTest(`masked pinned UML evidence: ${mode}`, async () => {
-    globalThis.fetch = async () => sse(mode === 'not-observed' ? ': ping\n\n' : created);
+  responsesTest(`masked UML bounds: ${name}`, async () => {
+    globalThis.fetch = async () => sse(order.includes('not-observed') ? ': ping\n\n' : created);
     const ref = { uri, digest };
     const s = session({ responsesEndpoint: endpoint, captureSearchLink: true, captureRequestCoverage: true,
-      actionSteps: event => selectionEvidence(event, 'uml-select') ? ['uml-select'] : [],
+      umlSelectionBounds: true, captureUmlChoiceExcerpts: true,
+      actionSteps: () => ['uml-select'], // A legacy matcher cannot set the hard boundary.
       expected: [{ ...ref, axisId: 'uml', stepId: 'uml-select' }] });
     const text = JSON.stringify({ trace_id: 'trace', discovery: { version: 1,
       axes: [{ id: 'uml', candidates: [ref] }], read_plan: [
         { step_id: 'step-3', before_action: 'PRIVATE ACTION', required: [ref] },
-      ] }, ...(mode !== 'not-in-search' && { required_bodies: [{ ...ref, text: body }] }) });
+      ] }, ...(!order.includes('not-in-search') && { required_bodies: [{ ...ref, text: body }] }) });
     s.search(text);
-    const visible = (text, stopReason = 'toolUse') => s.emit('message_end', { message: {
-      role: 'assistant', stopReason, content: [{ type: 'text', text }],
+    const visible = (content, role = 'assistant') => s.emit('message_end', { message: {
+      role, stopReason: 'toolUse', content,
     } });
-    const illustration = 'We will use a sequence diagram for illustration only.';
-    const choice = '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다.';
-    visible(`## 시퀀스 다이어그램과 클래스 다이어그램\n${illustration}`);
-    assert.equal(s.logs.filter(row => row.type === 'action').length, 0);
-    if (mode === 'full-after-choice') visible(choice);
-    await (await post(output(mode === 'cut' ? text.slice(0, -1) : text, 'search-call'))).text();
-    if (mode !== 'full-after-choice') visible(choice, 'stop');
+    visible([{ type: 'text', text: 'class diagram' }], 'user');
+    visible([{ type: 'thinking', thinking: 'class diagram' }, { type: 'text', text: 'Checking sources.' }]);
+    for (const stage of order) {
+      if (stage === 'mention') {
+        visible([{ type: 'thinking', thinking: 'state diagram' }, { type: 'text', text: 'Intro\n' + message }]);
+      } else if (stage === 'write') {
+        s.emit('tool_call', { toolName: 'write', input: { content: 'sequenceDiagram\nAlice->>Bob: PRIVATE DIAGRAM' } });
+      } else {
+        await (await post(output(stage === 'cut' ? text.slice(0, -1) : text, 'search-call'))).text();
+      }
+    }
     assert.equal(s.result(), status);
     assert.equal(s.logs.at(-1).requestEvidence, evidence);
     const search = s.logs.find(row => row.type === 'search');
     assert.deepEqual(search.coverage, [{ ...ref, axis: 'present', candidate: 'present' }]);
     assert.deepEqual(search.readPlan, [{ step_id: 'step-3', required: [ref] }]);
     assert.equal(search.toolCallId, 'search-call');
-    if (mode === 'full' || mode === 'full-after-choice') {
+    const mentions = s.logs.filter(row => row.type === 'uml_mention');
+    assert.equal(mentions.length, Number(order.includes('mention')));
+    if (mentions.length) {
+      const { assistantMessage, blockIndex, line, atMs, adoptionHint } = mentions[0];
+      assert.deepEqual({ assistantMessage, blockIndex, line }, { assistantMessage: 2, blockIndex: 1, line: 2 });
+      assert.ok(Number.isSafeInteger(atMs));
+      assert.equal(typeof adoptionHint, 'boolean');
+    }
+    assert.equal(s.logs.filter(row => row.type === 'action').length, Number(order.includes('write')));
+    if (evidence === 'full_body') {
       const model = s.logs.find(row => row.type === 'model_request_observed');
       const delivery = s.logs.find(row => row.type === 'inline_delivered');
-      const action = s.logs.find(row => row.type === 'action');
       assert.equal(model.traceId, search.traceId);
       assert.equal(model.requestId, delivery.requestId);
       assert.equal(delivery.toolCallId, search.toolCallId);
-      assert.equal(delivery.seq < action.seq, mode === 'full');
     }
     const logged = JSON.stringify(s.logs);
-    assert.doesNotMatch(logged, /PRIVATE ACTION/);
-    assert.ok(!logged.includes(illustration) && !logged.includes(choice));
+    assert.doesNotMatch(logged, /PRIVATE ACTION|PRIVATE DIAGRAM|uml_choice_message|Checking sources/);
+    if (message) for (const line of message.split('\n')) assert.ok(!logged.includes(line));
   });
 }

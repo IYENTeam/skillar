@@ -1,6 +1,7 @@
 import { createReadObserver } from './provider-observation.mjs';
 import { observeResponsesFetch } from './responses-transport.mjs';
 import { umlChoiceExcerpts } from './uml-choice-excerpts.mjs';
+import { selectionEvidence, umlMentionLocation, umlWritingInput } from './selection-evidence.mjs';
 import { observedSearchRoute } from '../hosted/search-observation.mjs';
 
 function oneText(content) {
@@ -49,15 +50,18 @@ export function searchObservation(content, expected) {
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint,
   captureUmlChoiceExcerpts = false, captureSearchLink = false, captureSearchRoute = false,
-  captureRequestCoverage = false }) {
+  captureRequestCoverage = false, umlSelectionBounds = false }) {
   let observer, pending, requestSequence = 0, started = false;
+  let assistantMessage = 0;
   const executions = new Map();
   let sawSearchCall = false;
   const searchLink = (stage, fields = {}) => {
     if (captureSearchLink) write({ runId, type: 'search_link', stage, ...fields });
   };
   const action = event => {
-    for (const step of actionSteps(event)) observer.action(step);
+    for (const step of actionSteps(event)) {
+      if (!umlSelectionBounds || step !== 'uml-select') observer.action(step);
+    }
   };
   let restoreFetch = () => {};
   if (responsesEndpoint) {
@@ -73,10 +77,11 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
       return;
     }
     started = true;
-    observer = createReadObserver({ runId, expected, write, captureSearchLink, captureRequestCoverage });
+    observer = createReadObserver({ runId, expected, write, captureSearchLink, captureRequestCoverage, umlSelectionBounds });
   });
   pi.on('tool_call', event => {
     if (!observer) return;
+    if (umlSelectionBounds && umlWritingInput(event)) observer.action('uml-select');
     action(event);
     if (event.toolName === searchTool) {
       if (executions.has(event.toolCallId)) observer.gap();
@@ -125,7 +130,12 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   });
   pi.on('message_end', event => {
     if (!observer || event.message.role !== 'assistant') return;
-    if (captureUmlChoiceExcerpts) {
+    if (umlSelectionBounds) {
+      assistantMessage++;
+      const location = umlMentionLocation(event.message);
+      if (location) observer.umlMention({ assistantMessage, ...location, atMs: Date.now(),
+        adoptionHint: selectionEvidence(event, 'uml-select') });
+    } else if (captureUmlChoiceExcerpts) {
       const excerpts = umlChoiceExcerpts(event.message);
       write({ runId, type: 'uml_choice_message', stopReason: event.message.stopReason, excerpts });
     }
