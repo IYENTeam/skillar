@@ -458,3 +458,55 @@ test('direct activity deleted across consent versions keeps its zero-count sessi
     sessions: [{ ...before.sessions[0], searches: 0, reads: 0 }] });
   assert.deepEqual(await read(), after);
 });
+
+for (const partialFirst of [true, false]) test(`deletes an uploaded search after switching ${partialFirst ? 'partial to full' : 'full to partial'}`, async t => {
+  const f = await fixture(t);
+  const now = Date.now(), store = createStore(f.db);
+  const partial = { contentKinds: ['query'], countingKinds: ['search'] };
+  const consent = (isPartial, version) => grant(null, { version, grantedAtMs: version === 1 ? now - 1000 : now + version,
+    ...(isPartial ? partial : {}) });
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  await f.setConsent(consent(partialFirst, 1));
+  for (let i = 0; i < 5; i++) if ((await step()).phase === 'caught-up') break;
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'transition-session' }, now);
+  assert.ok(store.append({ id: 'shared-search', ts: now, kind: 'search', source: 'mcp', ref: { runtime: 'codex' }, data: {} },
+    { sessionId, method: 'runtime_id' }, store.directActivityGrant()));
+  assert.equal((await step()).phase, 'queued');
+  const oldBatch = f.calls.findLast(call => call.path === '/v1/activity/batches');
+  const sourceDomain = journalHead(f.db).sourceDomain, activityWindow = { fromMs: now - 500, toMs: now + 500 };
+  const read = async (path, input) => {
+    const res = await f.remote.api(`/v1/activity/${path}`, input);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const counts = async (isPartial, version) => {
+    if (isPartial) {
+      const result = await read('dashboard/activity-counts', { sourceDomain, activityWindow });
+      if (partialFirst) assert.equal(result.sessions.length, 1);
+      return [result.searches, result.sessions[0]?.searches ?? 0];
+    }
+    const scope = { deviceId: f.connection.deviceId, sourceDomain, generation: 1,
+      consentVersion: version, projectId: `device:${f.connection.deviceId}`, rootId: null,
+      range: { fromMs: consent(false, version).grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
+    return [(await read('overview', { ...scope, activityWindow })).searches,
+      (await read('sessions/metrics', { ...scope, sessionIds: [sessionId] })).rows[0]?.searches ?? 0];
+  };
+  assert.deepEqual(await counts(partialFirst, 1), [1, 1]);
+  await f.setConsent(consent(!partialFirst, 2));
+  f.db.prepare('DELETE FROM events WHERE id=?').run('shared-search');
+  const chunkCount = f.calls.filter(call => call.path === '/v1/activity/chunks').length;
+  assert.equal((await step()).phase, 'queued');
+  const uploads = f.calls.filter(call => call.path === '/v1/activity/chunks').slice(chunkCount);
+  assert.equal(uploads.length, 1);
+  const rows = JSON.parse(Buffer.from(JSON.parse(uploads[0].body).body, 'base64').toString()).rows;
+  assert.equal(rows.length, 1);
+  const [{ key, revision, ...rest }] = rows;
+  assert.match(key, /^[a-f0-9]{64}$/);
+  assert.deepEqual(rest, { table: 'events', operation: 'delete', sourceOrder: null, values: null });
+  assert.deepEqual(await counts(!partialFirst, 2), [0, 0]);
+  assert.equal((await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body))).status, 403);
+  assert.deepEqual(await counts(!partialFirst, 2), [0, 0]);
+  // Switch back to catch stale projections hidden by the other consent mode.
+  await f.setConsent(consent(partialFirst, 3));
+  assert.deepEqual(await counts(partialFirst, 3), [0, 0]);
+});

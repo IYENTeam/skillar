@@ -8,6 +8,7 @@ CREATE TABLE activity_count_events (
   batch_id TEXT NOT NULL,
   kind TEXT CHECK (kind IN ('search', 'load')),
   session_ref TEXT,
+  full_event_id TEXT,
   timestamp_ms INTEGER,
   partial_count INTEGER NOT NULL,
   deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),

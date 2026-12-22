@@ -31,7 +31,9 @@ export async function activityCountStatements(
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
   const entries = await Promise.all(rows.filter(row => row.table === "events").map(async row => {
     const fields = countFields(row);
-    return fields === null ? null : [await canonicalKey(row.key), row.revision, ...fields, row.counting === undefined ? 0 : 1] as const;
+    const fullEventId = typeof row.values?.id === "string" ? row.values.id : null;
+    return fields === null ? null : [await canonicalKey(row.key), row.revision, ...fields,
+      row.counting === undefined ? 0 : 1, fullEventId] as const;
   }));
   // Keep the number of D1 statements and bound parameters independent of batch size.
   const tombstones = await Promise.all(mutations.flatMap(mutation =>
@@ -40,23 +42,34 @@ export async function activityCountStatements(
         [key, mutation.revision, null, null, null, 0] as const),
     ] : []));
   const payload = [...entries.filter(entry => entry !== null), ...tombstones];
+  const opaqueDeletes = rows.filter(row => row.table === "events" && row.operation === "delete" &&
+    /^[a-f0-9]{64}$/.test(row.key)).map(row => [row.key, row.revision]);
   if (payload.length === 0) return [];
   return [db.prepare(`INSERT INTO activity_count_events
-    (account_id,generation,device_id,source_domain,event_key,revision,batch_id,kind,session_ref,timestamp_ms,partial_count,deleted)
+    (account_id,generation,device_id,source_domain,event_key,revision,batch_id,kind,session_ref,timestamp_ms,partial_count,full_event_id,deleted)
     SELECT ?,?,?,?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),?,
       json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
-      json_extract(value,'$[2]') IS NULL
+      json_extract(value,'$[6]'),json_extract(value,'$[2]') IS NULL
     FROM json_each(?) WHERE ${commitGuard}
     ON CONFLICT(account_id,generation,device_id,source_domain,event_key) DO UPDATE SET
       revision=excluded.revision,deleted=excluded.deleted,
       batch_id=CASE WHEN excluded.deleted=1 AND activity_count_events.kind IS NOT NULL THEN activity_count_events.batch_id ELSE excluded.batch_id END,
       kind=COALESCE(excluded.kind,activity_count_events.kind),
+      full_event_id=COALESCE(excluded.full_event_id,activity_count_events.full_event_id),
       session_ref=CASE WHEN excluded.deleted=1 THEN activity_count_events.session_ref ELSE excluded.session_ref END,
       timestamp_ms=COALESCE(excluded.timestamp_ms,activity_count_events.timestamp_ms),
       partial_count=CASE WHEN excluded.deleted=1 THEN activity_count_events.partial_count ELSE excluded.partial_count END
     WHERE excluded.revision>activity_count_events.revision OR
       (excluded.revision=activity_count_events.revision AND excluded.deleted=1)`)
-    .bind(...identity, stream.batchId, JSON.stringify(payload), stream.commitId)];
+    .bind(...identity, stream.batchId, JSON.stringify(payload), stream.commitId),
+  // A cross-grant delete sends no raw ID. Resolve it only inside this source's index.
+  ...(opaqueDeletes.length === 0 ? [] : [db.prepare(`DELETE FROM event_facts
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND ${commitGuard}
+    AND entity_key IN (SELECT a.full_event_id FROM json_each(?) d JOIN activity_count_events a
+      ON a.account_id=? AND a.generation=? AND a.device_id=? AND a.source_domain=?
+      AND a.event_key=json_extract(d.value,'$[0]')
+      WHERE a.deleted=1 AND a.revision=json_extract(d.value,'$[1]') AND event_facts.revision<=a.revision)`)
+    .bind(...identity, stream.commitId, JSON.stringify(opaqueDeletes), ...identity)])];
 }
 
 const readRequest = z.strictObject({ sourceDomain: sourceDomainSchema, activityWindow: dashboardActivityWindowSchema });

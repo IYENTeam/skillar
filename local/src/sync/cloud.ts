@@ -13,7 +13,7 @@ import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } 
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
-import { ActivityContractError, authorizeUpload, parseContentBatch } from "./cloud-wire.js";
+import { ActivityContractError, authorizeUpload, parseContentBatch, contentKinds } from "./cloud-wire.js";
 import type { CloudConnection } from "./cloud-connection.js";
 import type { Consent, UploadScope } from "./cloud-wire.js";
 
@@ -112,8 +112,11 @@ export async function runCloudStep(
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
-    bindSource(sourcePath, connection, self.consent.version, self.consent.countingKinds === undefined ? undefined : {
-      kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
+    const consent = self.consent;
+    bindSource(sourcePath, connection, consent.version, {
+      kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
+        consent.countingKinds ?? [],
+      fromMs: consent.grantedAtMs,
     });
     const source = openDb(sourcePath);
     try {
