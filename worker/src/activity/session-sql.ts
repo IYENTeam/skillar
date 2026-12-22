@@ -1,6 +1,7 @@
 // AGPL-3.0-only. 세션 읽기 API의 SQL 빌더(의존성 없음: 테스트가 노드에서 직접 불러 EXPLAIN을 확인한다).
 export type SessionFilter = { activityWindow?: { fromMs: number; toMs: number }; activeFromMs?: number; activeToMs?: number; runtimes?: string[]; searchWithoutRead?: boolean; skillId?: string };
 const WHERE_SCOPE = "account_id=? AND generation=? AND device_id=? AND source_domain=?";
+const FULL_SESSION_TOMBSTONE = "partial_count=0 AND deleted=1 AND full_event_id IS NOT NULL AND timestamp_ms IS NOT NULL";
 export function filterSql(f: SessionFilter) {
   const clauses: string[] = [];
   const args: (number | string)[] = [];
@@ -33,18 +34,70 @@ export function filterSql(f: SessionFilter) {
   }
   return { sql: clauses.length === 0 ? "" : ` AND ${clauses.join(" AND ")}`, args };
 }
-export const sessionListSql = (f: SessionFilter, withCursor: boolean) =>
-  `SELECT session_id AS sessionId, started_ms AS startedMs, first_event_ms AS firstEventMs,
-     last_event_ms AS lastEventMs, events, reads, searches, runtime
-   FROM session_activity ${f.searchWithoutRead === true ? "INDEXED BY session_activity_search_no_read" : ""}
-   WHERE ${WHERE_SCOPE}${filterSql(f).sql}
-     ${withCursor ? "AND (last_event_ms<? OR (last_event_ms=? AND session_id>?))" : ""}
-   ORDER BY last_event_ms DESC, session_id LIMIT ?`;
-export const sessionCountSql = (f: SessionFilter) =>
-  `SELECT COUNT(*) AS total FROM session_activity ${f.searchWithoutRead === true ? "INDEXED BY session_activity_search_no_read" : ""}
-   WHERE ${WHERE_SCOPE}${filterSql(f).sql}`;
+// A retained full-mode deletion can keep an empty session visible. Suppress
+// it if a live summary exists, even when that live summary fails a filter.
+function deletedSessions(f: SessionFilter = {}) {
+  if (f.searchWithoutRead || f.skillId !== undefined) return undefined;
+  const clauses: string[] = [];
+  const args: (number | string)[] = [];
+  const window = f.activityWindow;
+  if (window !== undefined) { clauses.push("d.in_window=1"); args.push(window.fromMs, window.toMs); }
+  const windowArgCount = args.length;
+  if (f.activeFromMs !== undefined) { clauses.push("d.last_event_ms>=?"); args.push(f.activeFromMs); }
+  if (f.activeToMs !== undefined) { clauses.push("d.last_event_ms<=?"); args.push(f.activeToMs); }
+  if (f.runtimes?.length) {
+    clauses.push(`s.runtime IN (${f.runtimes.map(() => "?").join(",")}) AND s.runtime<>'unknown'`);
+    args.push(...f.runtimes);
+  }
+  return {
+    sql: `FROM (SELECT d.account_id, d.generation, d.device_id, d.source_domain, d.session_ref,
+        MIN(d.timestamp_ms) AS first_event_ms, MAX(d.timestamp_ms) AS last_event_ms
+        ${window === undefined ? "" : ", MAX(d.timestamp_ms BETWEEN ? AND ?) AS in_window"}
+      FROM activity_count_events d WHERE ${WHERE_SCOPE} AND ${FULL_SESSION_TOMBSTONE} AND d.session_ref IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM session_activity a WHERE a.account_id=d.account_id AND a.generation=d.generation
+          AND a.device_id=d.device_id AND a.source_domain=d.source_domain AND a.session_id=d.session_ref)
+      GROUP BY d.session_ref) d
+    LEFT JOIN session_facts s ON s.account_id=d.account_id AND s.generation=d.generation
+      AND s.device_id=d.device_id AND s.source_domain=d.source_domain AND s.entity_key=d.session_ref
+    ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}`,
+    args, windowArgCount, hasFilters: clauses.length > 0,
+  };
+}
+
+export function sessionListFilterArgs(scope: readonly (string | number)[], f: SessionFilter, cursor: readonly (string | number)[] = []) {
+  const live = [...scope, ...filterSql(f).args, ...cursor];
+  const deleted = deletedSessions(f);
+  if (!deleted) return live;
+  const { args, windowArgCount } = deleted;
+  return [...live, ...args.slice(0, windowArgCount), ...scope, ...args.slice(windowArgCount), ...cursor];
+}
+
+export const sessionListSql = (f: SessionFilter, withCursor: boolean) => {
+  const deleted = deletedSessions(f);
+  const live = `SELECT session_id AS sessionId, started_ms AS startedMs, first_event_ms AS firstEventMs,
+      last_event_ms AS lastEventMs, events, reads, searches, runtime
+    FROM session_activity ${f.searchWithoutRead ? "INDEXED BY session_activity_search_no_read" : ""}
+    WHERE ${WHERE_SCOPE}${filterSql(f).sql}`;
+  const cursor = (ms: string, id: string) => `(${ms}<? OR (${ms}=? AND ${id}>?))`;
+  const liveCursor = withCursor ? ` AND ${cursor("last_event_ms", "session_id")}` : "";
+  const tail = "ORDER BY lastEventMs DESC, sessionId LIMIT ?";
+  if (!deleted) return `${live}${liveCursor} ${tail}`;
+  return `${live}${liveCursor} UNION ALL SELECT d.session_ref, s.started_ms, d.first_event_ms, d.last_event_ms,
+    0, 0, 0, NULLIF(s.runtime,'unknown') ${deleted.sql}
+    ${withCursor ? `${deleted.hasFilters ? "AND" : "WHERE"} ${cursor("d.last_event_ms", "d.session_ref")}` : ""}
+    ${tail}`;
+};
+export const sessionCountSql = (f: SessionFilter) => {
+  const deleted = deletedSessions(f);
+  const live = `SELECT COUNT(*) AS total FROM session_activity ${f.searchWithoutRead ? "INDEXED BY session_activity_search_no_read" : ""}
+    WHERE ${WHERE_SCOPE}${filterSql(f).sql}`;
+  return deleted ? `SELECT SUM(total) AS total FROM (${live} UNION ALL SELECT COUNT(*) ${deleted.sql})` : live;
+};
 export const filterOptionsSql =
-  `SELECT runtime, COUNT(*) AS sessions FROM session_activity WHERE ${WHERE_SCOPE} GROUP BY runtime ORDER BY runtime`;
+  `SELECT runtime, SUM(sessions) AS sessions FROM (
+    SELECT runtime, COUNT(*) AS sessions FROM session_activity WHERE ${WHERE_SCOPE} GROUP BY runtime
+    UNION ALL SELECT NULLIF(s.runtime,'unknown'), COUNT(*) ${deletedSessions()!.sql} GROUP BY NULLIF(s.runtime,'unknown')
+  ) GROUP BY runtime ORDER BY runtime`;
 
 
 export const metricsSql = (count: number) =>
@@ -61,7 +114,7 @@ export const deletedSessionMetricsSql = (count: number) =>
      MIN(timestamp_ms) AS firstEventMs, MAX(timestamp_ms) AS lastEventMs
    FROM activity_count_events
    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
-     AND partial_count=0 AND deleted=1 AND full_event_id IS NOT NULL AND timestamp_ms IS NOT NULL
+     AND ${FULL_SESSION_TOMBSTONE}
      AND session_ref IN (${Array.from({ length: count }, () => "?").join(",")})
    GROUP BY session_ref`;
 export const eventsSql = (withCursor: boolean) =>

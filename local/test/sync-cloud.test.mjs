@@ -541,3 +541,51 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
   assert.deepEqual(await indexed(), deleted);
   assert.deepEqual(await f.remote.rows("SELECT entity_key FROM event_facts WHERE entity_key='shared-search'"), []);
 });
+
+
+test('full-consent session stays in the dashboard list after its last activity is deleted', async t => {
+  const f = await fixture(t);
+  const now = Date.now(), store = createStore(f.db);
+  const grantedAtMs = now - 1000;
+  await f.setConsent(grant(null, { version: 1, grantedAtMs }));
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  for (let i = 0; i < 5; i++) if ((await step()).phase === 'caught-up') break;
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'dashboard-session' }, now);
+  for (const [id, kind] of [['dashboard-search', 'search'], ['dashboard-read', 'load']]) {
+    assert.ok(store.append({ id, ts: now, kind, source: 'mcp', ref: { runtime: 'codex' }, data: {} },
+      { sessionId, method: 'runtime_id' }, store.directActivityGrant()));
+  }
+  assert.equal((await step()).phase, 'queued');
+  const scope = { deviceId: f.connection.deviceId, sourceDomain: journalHead(f.db).sourceDomain, generation: 1,
+    consentVersion: 1, projectId: `device:${f.connection.deviceId}`, rootId: null,
+    range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
+  const activityWindow = { fromMs: now - 500, toMs: now + 500 };
+  const read = async (endpoint, filter = {}) => {
+    const res = await f.remote.api(`/v1/activity/sessions${endpoint}`, { ...scope, ...filter });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const expectedList = async (searches, reads) => {
+    for (const filter of [{}, { activityWindow }]) {
+      const { sessions } = await read('', filter);
+      assert.deepEqual(sessions.map(row => [row.sessionId, row.searches, row.reads]), [[sessionId, searches, reads]]);
+      assert.equal((await read('/count', filter)).total, 1);
+      if (searches === 0 && reads === 0) assert.deepEqual(sessions[0].skills, []);
+    }
+  };
+  await expectedList(1, 1);
+  for (const [id, searches, reads] of [['dashboard-read', 1, 0], ['dashboard-search', 0, 0]]) {
+    f.db.prepare('DELETE FROM events WHERE id=?').run(id);
+    assert.equal((await step()).phase, 'queued');
+    await expectedList(searches, reads);
+  }
+  await expectedList(0, 0);
+  const [empty] = (await read('')).sessions;
+  assert.deepEqual((await read('/filter-options')).runtimes, [{ runtime: empty.runtime, sessions: 1 }]);
+  for (const filter of [{ activityWindow: { fromMs: now + 1, toMs: now + 500 } }, { searchWithoutRead: true },
+    { skillId: '00000000-0000-4000-8000-000000000001' }]) {
+    assert.deepEqual((await read('', filter)).sessions, []);
+    assert.equal((await read('/count', filter)).total, 0);
+  }
+  assert.deepEqual((await read('', { cursor: { lastEventMs: now, sessionId } })).sessions, []);
+});
