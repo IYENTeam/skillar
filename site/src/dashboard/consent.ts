@@ -1,6 +1,7 @@
 import { contentKinds } from "../../../shared/dist/activity-schema.js";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { consentSchema } from "../../../shared/dist/activity-consent.js";
+import type { CountingKind } from "../../../shared/dist/activity-counting.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 
 export const CONTENT_KIND_COPY: Record<ContentKind, { readonly label: string; readonly detail: string }> = {
@@ -27,6 +28,7 @@ export type ConsentDraft = {
   readonly mode: ConsentMode;
   readonly kinds: readonly ContentKind[];
   readonly serverProcessing: boolean;
+  readonly countingKinds: readonly CountingKind[];
   readonly contentDays: string;
   readonly projectionDays: string;
   readonly backupDays: string;
@@ -42,7 +44,7 @@ const emptyBackfill: BackfillDraft = { enabled: false, version: "1", snapshotId:
 
 export function emptyDraft(): ConsentDraft {
   return {
-    mode: "local-only", kinds: [], serverProcessing: false,
+    mode: "local-only", kinds: [], serverProcessing: false, countingKinds: [],
     contentDays: String(DEFAULT_RETENTION_DAYS), projectionDays: String(DEFAULT_RETENTION_DAYS),
     backupDays: String(MAX_BACKUP_DAYS), backfill: emptyBackfill,
   };
@@ -72,6 +74,7 @@ export function draftFromConsent(consent: Consent): ConsentDraft {
     mode: consent.mode,
     kinds: consent.mode === "managed-content" ? consent.contentKinds : [],
     serverProcessing: consent.mode === "managed-content",
+    countingKinds: consent.mode === "managed-content" ? consent.countingKinds ?? [] : [],
     contentDays: String(consent.retention.contentDays), projectionDays: String(consent.retention.projectionDays),
     backupDays: String(consent.retention.backupDays), backfill,
   };
@@ -128,6 +131,7 @@ export function buildConsent(draft: ConsentDraft, deviceId: string, baseVersion:
   const candidate = draft.mode === "metadata" ? { ...common, mode: "metadata" } : {
     ...common, mode: "managed-content", serverProcessingAcknowledged: true,
     contentKinds: CONTENT_KINDS.filter(kind => draft.kinds.includes(kind)), externalModelTransfer: false,
+    ...(draft.countingKinds.length === 0 ? {} : { countingKinds: draft.countingKinds }),
   };
   const parsed = consentSchema.safeParse(candidate);
   if (!parsed.success) {

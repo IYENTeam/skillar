@@ -123,6 +123,21 @@ test('approval with consent writes a server-built version 1 record in the same b
   assert.equal(record.grantedAtMs, now * 1000);
 });
 
+test('approval persists only the explicitly chosen activity counting kind', async t => {
+  const f = await fixture(t);
+  const issued = await f.issue();
+  const approved = await approvePendingCode(f.principal, {
+    code: issued.userCode,
+    consent: {
+      mode: 'managed-content', contentKinds: ['query'], serverProcessingAcknowledged: true,
+      countingKinds: ['search'],
+    },
+  }, f.env);
+  assert.equal(approved.kind, 'approved');
+  const grant = JSON.parse(f.db.prepare('SELECT consent_json FROM device_consents').get().consent_json);
+  assert.deepEqual(grant.countingKinds, ['search']);
+});
+
 test('an invalid consent choice rejects before any write or counter change', async t => {
   // Given: a managed-content choice with no content kinds, rejected by the choice schema
   const f = await fixture(t);
