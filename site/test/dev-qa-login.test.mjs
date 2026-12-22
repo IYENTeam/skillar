@@ -47,6 +47,7 @@ test('the approved Access user selects stable, isolated dev accounts using the e
   const { login, env, db } = await fixture(t);
   const selector = await login({ method: 'GET' });
   assert.equal(selector.status, 200);
+  assert.equal(selector.headers.get('referrer-policy'), 'same-origin');
   assert.match(await selector.text(), /Sign in as QA A[\s\S]*Sign in as QA B/);
   assert.equal(selector.headers.has('set-cookie'), false);
   const signIn = async account => {
@@ -135,6 +136,7 @@ test('unapproved identity, invalid assertion, cross-origin submission and arbitr
     await login({ token: await assertion({ email: 'unapproved@example.test' }) }),
     await login({ token: await assertion({ type: 'org' }) }),
     await login({ origin: 'https://other.example.test' }),
+    await login({ origin: 'null' }),
   ]) {
     assert.equal(response.status, 403);
     assert.equal(response.headers.has('set-cookie'), false);
