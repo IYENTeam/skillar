@@ -46,6 +46,7 @@
   background-position: right 6px center, right 2px center;
   background-size: 4px 4px; background-repeat: no-repeat;
 }
+.hosted-screen .hs-timeline-bar > select { padding-inline-end: 26px; }
 .hosted-screen :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible {
   outline: var(--lf-focus-width) solid var(--lf-primary-accent); outline-offset: var(--lf-focus-offset);
 }
