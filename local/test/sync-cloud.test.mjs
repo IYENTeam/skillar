@@ -482,17 +482,29 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
   const counts = async (isPartial, version) => {
     if (isPartial) {
       const result = await read('dashboard/activity-counts', { sourceDomain, activityWindow });
-      if (partialFirst) assert.equal(result.sessions.length, 1);
-      return [result.searches, result.sessions[0]?.searches ?? 0];
+      return { searches: result.searches, sessions: result.sessions };
     }
     const scope = { deviceId: f.connection.deviceId, sourceDomain, generation: 1,
       consentVersion: version, projectId: `device:${f.connection.deviceId}`, rootId: null,
       range: { fromMs: consent(false, version).grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
-    return [(await read('overview', { ...scope, activityWindow })).searches,
-      (await read('sessions/metrics', { ...scope, sessionIds: [sessionId] })).rows[0]?.searches ?? 0];
+    return { searches: (await read('overview', { ...scope, activityWindow })).searches,
+      sessions: (await read('sessions/metrics', { ...scope, sessionIds: [sessionId] })).rows };
   };
-  assert.deepEqual(await counts(partialFirst, 1), [1, 1]);
+  const before = await counts(partialFirst, 1);
+  assert.equal(before.searches, 1);
+  assert.equal(before.sessions.length, 1);
+  assert.equal(before.sessions[0].searches, 1);
+  assert.equal(before.sessions[0].reads, 0);
+  if (!partialFirst) assert.equal(before.sessions[0].sessionId, sessionId);
+  const indexed = () => f.remote.rows('SELECT session_ref, deleted FROM activity_count_events');
+  const live = [{ session_ref: partialFirst ? before.sessions[0].sessionRef : sessionId, deleted: 0 }];
+  const deleted = [{ ...live[0], deleted: 1 }];
+  assert.deepEqual(await indexed(), live);
   await f.setConsent(consent(!partialFirst, 2));
+  // A change of consent can hide the old session without deleting it.
+  const hidden = { searches: 0, sessions: [] };
+  assert.deepEqual(await counts(!partialFirst, 2), hidden);
+  assert.deepEqual(await indexed(), live);
   f.db.prepare('DELETE FROM events WHERE id=?').run('shared-search');
   const chunkCount = f.calls.filter(call => call.path === '/v1/activity/chunks').length;
   assert.equal((await step()).phase, 'queued');
@@ -503,10 +515,15 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
   const [{ key, revision, ...rest }] = rows;
   assert.match(key, /^[a-f0-9]{64}$/);
   assert.deepEqual(rest, { table: 'events', operation: 'delete', sourceOrder: null, values: null });
-  assert.deepEqual(await counts(!partialFirst, 2), [0, 0]);
+  assert.deepEqual(await indexed(), deleted);
+  assert.deepEqual(await counts(!partialFirst, 2), hidden);
   assert.equal((await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body))).status, 403);
-  assert.deepEqual(await counts(!partialFirst, 2), [0, 0]);
-  // Switch back to catch stale projections hidden by the other consent mode.
+  assert.deepEqual(await indexed(), deleted);
+  assert.deepEqual(await counts(!partialFirst, 2), hidden);
   await f.setConsent(consent(partialFirst, 3));
-  assert.deepEqual(await counts(partialFirst, 3), [0, 0]);
+  const restored = partialFirst ? { searches: 0, sessions: [{ ...before.sessions[0], searches: 0, reads: 0 }] } : hidden;
+  assert.deepEqual(await counts(partialFirst, 3), restored);
+  assert.deepEqual(await counts(partialFirst, 3), restored);
+  assert.deepEqual(await indexed(), deleted);
+  assert.deepEqual(await f.remote.rows("SELECT entity_key FROM event_facts WHERE entity_key='shared-search'"), []);
 });
