@@ -31,7 +31,7 @@ test("re-approval with a new instance resumes the existing epoch and drops the s
   // Given a store bound by the previous connection (the original install).
   let db = openDb(source);
   addSession(db);
-  bindSource(source, oldConn);
+  bindSource(source, oldConn, managed.version);
   const head = journalHead(db);
 
   // And a live epoch already acked under the previous instance.
@@ -80,7 +80,7 @@ test("stale-baseline cleanup preserves every other stream and picks the furthest
   const oldConn = connection(randomUUID()), newConn = connection(randomUUID());
   let db = openDb(source);
   addSession(db);
-  bindSource(source, oldConn);
+  bindSource(source, oldConn, managed.version);
   const head = journalHead(db);
   const spool = join(home, "cloud", "spool.sqlite");
   const blobs = new CloudBlobs(spool);

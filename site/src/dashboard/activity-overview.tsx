@@ -1,0 +1,226 @@
+import { useEffect, useState } from "react";
+import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
+import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
+import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
+import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
+import { ApiError } from "../../../local/dashboard/api";
+import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
+import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
+import { formatWhen, shortId } from "./status";
+import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
+import { formatRelative } from "../time";
+import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
+import { hasLimitedActivity, LimitedActivityNotice } from "./limited-activity";
+import "./activity-overview.css";
+
+const metrics = [
+  ["sessions", "세션"], ["searches", "스킬 검색"],
+  ["reads", "스킬 읽기"], ["searchWithoutRead", "검색 후 읽기 없음"],
+] as const;
+type Overview = Awaited<ReturnType<CloudApi["overview"]>>;
+type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
+type TrendDay = { date: number; searches: number; reads: number };
+type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
+type TopSkill = { key: string; name: string; reads: number; privateId?: string };
+type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
+  | { kind: "disconnected" | "limited" | "unavailable" | "disabled" | "failed" };
+const recentLimit = 3;
+const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
+const dayMs = 86_400_000;
+const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
+type Period = "7" | "30" | "90";
+
+async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, expire: () => void): Promise<SkillRanking> {
+  try {
+    const [usage, catalog] = await Promise.all([
+      Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
+        profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
+      }, signal)))),
+      readCatalog(signal),
+    ]);
+    if (usage.some(result => result.coverage === "pending_backfill")) return { kind: "pending" };
+    const names = new Map(catalog.skills.map(skill => [skill.skillId as string, skill.name]));
+    const byKey = new Map<string, TopSkill>();
+    for (const result of usage) for (const { skillUri, reads } of result.rows) {
+      if (reads === 0) continue;
+      const key = skillKey(skillUri);
+      const row = byKey.get(key);
+      if (row) row.reads += reads;
+      else byKey.set(key, { key, reads, name: hostedSkillLabel(skillUri, names), ...(names.has(key) ? { privateId: key } : {}) });
+    }
+    return { kind: "ready", rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
+  } catch (error) {
+    if (isMetricsUnauthorized(error) || isCatalogUnauthorized(error)) expire();
+    return { kind: error instanceof VersionMetricsError && error.status === 403 ? "unavailable" : "failed" };
+  }
+}
+
+async function readTotals(profiles: DashboardProfiles, days: number, signal: AbortSignal, expire: () => void): Promise<Result> {
+  const active = profiles.profiles.filter(item => item.availability !== "revoked");
+  if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
+  if (hasLimitedActivity(profiles)) return { kind: "limited" };
+  if (!profiles.ingestEnabled || active.length === 0 || active.some(item => item.availability !== "ready")) {
+    return { kind: "unavailable" };
+  }
+  const window = kstActivityWindow(Date.now(), days);
+  const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
+  try {
+    const [result, recentPages, top] = await Promise.all([
+      Promise.all(sources.map(source => source.overview(window, signal))),
+      Promise.all(sources.map(async (source, index) => {
+        const { deviceId, sourceDomain } = active[index];
+        const key = `${deviceId}:${sourceDomain}`.replaceAll("/", "_");
+        const page = await source.sessionIndex.list({ activityWindow: window }, { limit: recentLimit }, signal);
+        return page.sessions.map(session => ({ ...session, source: key }));
+      })).catch(() => null),
+      readTopSkills(active, days, signal, expire),
+    ]);
+    const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
+    const trend = Array.from({ length: days }, (_, day) => ({ date: window.fromMs + day * dayMs, searches: 0, reads: 0 }));
+    for (const row of result) {
+      for (const [key] of metrics) totals[key] += row[key];
+      for (const day of row.trend) {
+        const bucket = trend[day.day];
+        if (bucket === undefined) continue;
+        bucket.searches += day.searches;
+        bucket.reads += day.reads;
+      }
+    }
+    const recent = recentPages?.flat().sort((a, b) => b.lastEventMs - a.lastEventMs).slice(0, recentLimit) ?? null;
+    return { kind: "ready", totals, trend, recent, top };
+  } finally {
+    for (const source of sources) source.dispose();
+  }
+}
+
+export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSignal; onUnauthorized: () => void }) {
+  const [period, setPeriod] = useState<Period>("7");
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result }>();
+  const result = loaded?.period === period && loaded.attempt === attempt ? loaded.result : undefined;
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = AbortSignal.any([signal, controller.signal]);
+    const expire = () => { if (!request.aborted) onUnauthorized(); };
+    const update = (next: Result) => { if (!request.aborted) setLoaded({ period, attempt, result: next }); };
+    readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
+      if (request.aborted) return;
+      if (isUnauthorized(error)) { expire(); return; }
+      update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
+    });
+    return () => controller.abort();
+  }, [signal, onUnauthorized, period, attempt]);
+  const periodQuery = period === "7" ? "" : `period=${period}&`;
+  const now = Date.now();
+  return <section className="activity-overview" aria-labelledby="activity-overview-title">
+    <div className="activity-overview__heading">
+      <div className="activity-overview__hero"><img src="/dashboard-art/overview.png" alt="" /><h1 id="activity-overview-title">활동 개요</h1></div>
+      <label><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
+        const next = event.currentTarget.value;
+        if (next === "7" || next === "30" || next === "90") {
+          setPeriod(next); setAttempt(value => value + 1);
+        }
+      }}>
+        <option value="7">최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option>
+      </select></label>
+    </div>
+    {result?.kind !== "limited" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
+      {metrics.map(([key, label]) => <div key={key}>
+        <dt>{label}</dt><dd>{result?.kind !== "ready" ? "—" : key !== "searchWithoutRead"
+          ? result.totals[key].toLocaleString("ko-KR")
+          : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}</a>}</dd>
+      </div>)}
+    </dl>}
+    <div className="activity-overview__status" role="status">
+      {result === undefined && "활동 지표를 불러오는 중…"}
+      {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
+      {result?.kind === "limited" && <LimitedActivityNotice />}
+      {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
+      {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
+      {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
+    </div>
+    {result?.kind === "ready" && <div className="activity-overview__lower">
+      <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
+        <h2 id="activity-trend-title">활동 추이</h2>
+        {result.totals.searches + result.totals.reads === 0 ? <p className="note">선택 기간에 검색·읽기 기록이 없습니다.</p>
+          : <ActivityTrend trend={result.trend} />}
+      </section>
+      <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
+        <div className="activity-overview__heading"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
+        {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
+          : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
+          : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
+          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">선택 기간에 스킬 읽기 기록이 없습니다.</p>
+            : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
+              <img src={skillIcons[index]} alt="" />
+              {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
+              <span>{skill.reads.toLocaleString("ko-KR")}</span>
+            </li>)}</ul>)}
+      </section>
+      <section className="activity-overview__panel activity-overview__recent" aria-labelledby="activity-recent-title">
+        <div className="activity-overview__heading">
+          <h2 id="activity-recent-title">최근 세션</h2>
+          <a href={`/sessions/#/sessions${period === "7" ? "" : `?period=${period}`}`}>전체 보기 ↗</a>
+        </div>
+        {result.recent === null ? <p className="note">최근 세션을 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
+          : result.recent.length === 0 ? <p className="note">선택 기간에 세션이 없습니다.</p>
+          : <ul>{result.recent.map(session => {
+            const skillId = session.skills[0]?.skillId;
+            const skill = result.top.kind === "ready" ? result.top.rows.find(row => row.key === skillId)?.name : undefined;
+            return <li key={JSON.stringify([session.source, session.sessionId])}>
+            <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
+              <strong>{runtimeLabel(session.runtime)}</strong>
+              <span className="activity-overview__session-meta"><code>{skill ?? shortId(session.sessionId)}</code><time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
+            </a>
+            <span className="activity-overview__recent-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 5h16v14H4zM7 9l3 3-3 3m5 0h4"/></svg>
+            </span>
+          </li>; })}</ul>}
+      </section>
+    </div>}
+  </section>;
+}
+
+function ActivityTrend({ trend }: { trend: TrendDay[] }) {
+  const peak = Math.max(1, ...trend.flatMap(day => [day.searches, day.reads]));
+  const step = 5 * Math.max(1, Math.ceil(peak / 20));
+  const unit = step * 4;
+  const left = 5;
+  const right = 97;
+  const bottom = 100;
+  const x = (index: number) => left + (right - left) * (index + .5) / trend.length;
+  const y = (value: number) => bottom - 95 * value / unit;
+  const series = (["searches", "reads"] as const).map(key => {
+    const points = trend.map((day, index) => ({ x: x(index), y: y(day[key]) }));
+    // Horizontal control handles keep the curve between adjacent measured values.
+    const path = points.map((p, i) => {
+      const prev = points[i - 1];
+      if (!prev) return `M ${p.x} ${p.y}`;
+      const middle = (prev.x + p.x) / 2;
+      return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
+    }).join(" ");
+    return { key, points, path };
+  });
+  const labels = trend.map((day, index) => ({ ...day, index }))
+    .filter(({ index }) => index % Math.ceil(trend.length / 7) === 0 || index === trend.length - 1);
+  return <div className="activity-overview__chart">
+    <p className="activity-overview__legend"><span>검색</span><span>읽기</span></p>
+    <div className="activity-overview__plot" aria-hidden="true">
+      <svg viewBox="0 0 100 105" preserveAspectRatio="none">
+        {[0, 1, 2, 3, 4].map(level => <line key={level} x1={left} x2={right} y1={y(level * step)} y2={y(level * step)} />)}
+        {series.map(({ key, path }) => <path key={key} className={`trend-area trend-${key}`} d={`${path} L ${x(trend.length - 1)} ${bottom} H ${x(0)} Z`} />)}
+        {series.map(({ key, path }) => <path key={key} className={`trend-line trend-${key}`} d={path} vectorEffect="non-scaling-stroke" />)}
+      </svg>
+      {trend.length <= 7 && series.flatMap(({ key, points }) => points.map((point, index) =>
+        <span key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y / 1.05}%` }} />))}
+      {[0, 1, 2, 3, 4].map(level => <span key={level} className="trend-value" style={{ top: `${y(level * step) / 1.05}%` }}>{level * step}</span>)}
+      {labels.map(({ index, date }) => <span key={date} className="trend-date" style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "")}</span>)}
+    </div>
+    <details className="activity-overview__chart-data"><summary aria-label="일별 활동 수 보기">표 보기</summary>
+      <table><thead><tr><th scope="col">날짜</th><th scope="col">스킬 검색</th><th scope="col">스킬 읽기</th></tr></thead>
+        <tbody>{trend.map(day => <tr key={day.date}><th scope="row">{dayFormat.format(day.date)}</th><td>{day.searches}</td><td>{day.reads}</td></tr>)}</tbody>
+      </table>
+    </details>
+  </div>;
+}

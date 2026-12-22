@@ -29,7 +29,11 @@ const deviceListSchema = z.array(z.strictObject({
 }));
 
 async function handle(request: Request, env: ActivityEnv): Promise<Response> {
-  if (env.ACTIVITY_ENABLED !== "true") return activityError(404, "not_found");
+  if (env.ACTIVITY_ENABLED !== "true") {
+    const path = new URL(request.url).pathname.replace(/\/$/, "");
+    const dashboardList = request.method === "GET" && (path === "/api/devices" || path === "/api/dashboard/profiles");
+    return activityError(404, dashboardList ? "activity_disabled" : "not_found");
+  }
   const config = activityConfig(request, env);
   if (config === null) return activityError(403, "invalid_host");
   const url = new URL(request.url);

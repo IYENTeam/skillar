@@ -53,6 +53,7 @@ export function listResources(catalog: Catalog, cursor?: string) {
 
 /** Reads are observations only: no approval state or load prerequisite is created. */
 export async function readResource(deps: ToolDeps, uri: string, ctx: McpCallContext) {
+  const directGrant = deps.ingest.store.directActivityGrant?.();
   const now = () => deps.ingest.now?.() ?? Date.now();
   const trace = ctx.meta?.[TRACE_KEY] ?? ctx.meta?.["app.gisool/traceId"];
   const ids = typeof trace === "string" ? { traceId: trace } : {};
@@ -89,10 +90,10 @@ export async function readResource(deps: ToolDeps, uri: string, ctx: McpCallCont
       deps.store.putLoad({ loadId, uri, manifestDigest: entry.manifestDigest, resources: entry.resources, ...ids });
       const event = loadEvent(ctx, { uri, loadId, manifestDigest: entry.manifestDigest, ...ids }, now());
       if (attempt) event.data.requestId = attempt.requestId;
-      ingest(event, deps.ingest);
+      ingest(event, deps.ingest, directGrant);
     } else {
       const owner = deps.catalog.list().filter((skill) => skill.resources.some((r) => r.uri === uri)).sort((a, b) => b.uri.length - a.uri.length)[0];
-      if (owner) ingest(readFileEvent(ctx, { skillUri: owner.uri, uri, bytes: file.size, ...ids }, now()), deps.ingest);
+      if (owner) ingest(readFileEvent(ctx, { skillUri: owner.uri, uri, bytes: file.size, ...ids }, now()), deps.ingest, directGrant);
     }
     const bytes = Buffer.from(file.bytes);
     const text = TEXT_EXTENSIONS.has(extensionOf(uri)) && Buffer.from(file.text, "utf8").equals(bytes);

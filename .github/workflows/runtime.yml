@@ -36,8 +36,11 @@ jobs:
         working-directory: shared
       - run: bun install --frozen-lockfile && bun run typecheck
         working-directory: server
-      - run: npm ci
+      - name: Run site tests and build with the dev deployment command
+        run: npm run ci
         working-directory: site
+        env:
+          WRANGLER_SEND_METRICS: 'false'
       - run: npm ci && npm run typecheck
         working-directory: worker
       - run: bun install --frozen-lockfile

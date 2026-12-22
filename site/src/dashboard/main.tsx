@@ -11,12 +11,25 @@ import { Dashboard } from "./app";
 const root = document.getElementById("dashboard-app");
 if (root === null) throw new Error("The dashboard page has no #dashboard-app element.");
 const mount = root;
+const target = ["#search-provider", "#dashboard-management"].includes(location.hash) ? location.hash : null;
+if (target) {
+  const scrollToSettings = () => {
+    const section = mount.querySelector(target);
+    if (!section) return;
+    observer.disconnect();
+    section.scrollIntoView();
+  };
+  const observer = new MutationObserver(scrollToSettings);
+  observer.observe(mount, { childList: true, subtree: true });
+}
 let controller: AbortController | null = null;
 
 function boot(): void {
   controller?.abort();
   controller = new AbortController();
-  render(<Dashboard signal={controller.signal} />, mount);
+  const settings = new URLSearchParams(location.search).get("view") === "settings" ||
+    ["#search-provider", "#dashboard-management"].includes(location.hash);
+  render(<Dashboard signal={controller.signal} overviewOnly={!settings} />, mount);
 }
 
 function clear(): void {

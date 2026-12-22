@@ -214,10 +214,11 @@ test("CV-012 /sessions/ with no viewable source shows the upload-off one-liner, 
   const { dom, container } = await mount(t, Dashboard, { signal, emptyView: "sessions" });
   // Then: the core-minimum A empty state shows, and the old KPI/top-skills cards never render
   await waitFor(dom, () => container.textContent.includes("업로드 꺼짐"), "upload-off empty");
-  assert.ok(buttonNamed(container, "켜기")[0]);
+  const settings = all(container, node => node.localName === "a" && node.textContent === "켜기");
+  assert.equal(settings.length, 1);
+  assert.equal(settings[0].getAttribute("href"), "/dashboard/?view=settings#dashboard-management");
   assert.equal(container.textContent.includes("많이 읽힌 스킬"), false);
-  // 켜기 클릭 → 관리 접힘 열기는 fake DOM이 HTMLDetailsElement 가드를 통과하지 못해 브라우저 검증(캡처)으로 확인한다.
-  assert.ok(all(container, node => node.id === "dashboard-management")[0]);
+  assert.equal(all(container, node => node.id === "dashboard-management").length, 0);
 });
 
 test("CV-012 /dashboard/ keeps the empty skills view for the same no-source state", async t => {

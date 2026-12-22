@@ -206,7 +206,7 @@ const sessionIndexSessionSchema = z.looseObject({
   id: z.string(), runtime: z.string(), started_at: z.number(),
 });
 const sessionIndexEventSchema = z.looseObject({
-  id: z.string(), session_id: z.string(), kind: z.string(), ts: z.number(),
+  id: z.string(), session_id: z.string(), kind: z.string(), ts: z.number(), runtime: z.string().optional(),
 });
 
 /** 수집/백필에서 복호화한 콘텐츠 행으로 session_facts·event_facts를 채운다(현재 클라이언트는 메타데이터
@@ -244,7 +244,7 @@ export function sessionIndexStatements(
     } else {
       const parsed = sessionIndexEventSchema.safeParse(row.values);
       if (parsed.success) put(events, parsed.data.id, { revision: row.revision, sql: "upsert",
-        values: [parsed.data.session_id, parsed.data.kind, parsed.data.ts] });
+        values: [parsed.data.session_id, parsed.data.kind, parsed.data.ts, parsed.data.runtime ?? "unknown"] });
     }
   }
   const statements: D1PreparedStatement[] = [];
@@ -281,6 +281,15 @@ export function sessionIndexStatements(
         WHERE excluded.revision>event_facts.revision`)
         .bind(...identity, key, item.revision, item.values[2], item.values[0], item.values[1],
           ...guardArgs, ...identity, key, item.revision));
+    const [sessionId, kind, , runtime] = item.values;
+    if (item.sql === "upsert" && (kind === "search" || kind === "load") && runtime && runtime !== "unknown") {
+      statements.push(db.prepare(`UPDATE session_activity SET runtime=?
+        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND session_id=?
+          AND runtime IS NULL AND ${guard}
+          AND EXISTS (SELECT 1 FROM event_facts WHERE account_id=? AND generation=? AND device_id=?
+            AND source_domain=? AND entity_key=? AND session_id=? AND revision=?)`)
+        .bind(runtime, ...identity, sessionId, ...guardArgs, ...identity, key, sessionId, item.revision));
+    }
   }
   return statements;
 }
@@ -444,9 +453,28 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
-  const backfilled = await env.ACTIVITY.prepare(`SELECT snapshot_cut FROM skill_usage_backfills
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?`).bind(...identity).first();
-  const hasContent = backfilled !== null ||
+  // An empty baseline cannot hide unprojected history. Require an
+  // incremental receipt for every content manifest before trusting its totals.
+  const coverage = await env.ACTIVITY.prepare(`
+    WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?,?,?,?))
+    SELECT
+      EXISTS (SELECT 1 FROM skill_usage_backfills JOIN source USING(account_id,generation,device_id,source_domain)) AS backfilled,
+      EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE state='complete' AND purpose='initial' AND json_type(begin_json,'$.backfill')='null'
+          AND json_type(begin_json,'$.counts')='object'
+          AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0))
+      AND NOT EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE state='complete' AND purpose='backfill')
+      AND NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE entity_type IN ('session','event'))
+      AND NOT EXISTS (
+        SELECT 1 FROM content_manifests m JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE NOT EXISTS (SELECT 1 FROM skill_usage_batches b
+          WHERE b.account_id=m.account_id AND b.generation=m.generation AND b.device_id=m.device_id
+            AND b.source_domain=m.source_domain AND b.batch_id=m.batch_id)
+      ) AS incremental`).bind(...identity).first<{ backfilled: number; incremental: number }>();
+  const current = coverage?.backfilled === 1 || coverage?.incremental === 1;
+  const hasContent = current ||
     (await env.ACTIVITY.prepare(`SELECT 1 AS x FROM migration_runs
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' LIMIT 1`)
       .bind(...identity).first()) !== null ||
@@ -455,7 +483,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       .bind(...identity).first()) !== null;
   return {
     schemaVersion: 1 as const,
-    coverage: backfilled !== null ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
+    coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
     rows,
   };
 }

@@ -6,6 +6,7 @@ import { distImport, makeTempDir, removeDir } from "./_helpers.mjs";
 import { fixture, grant } from "./helpers/sync-cloud.mjs";
 
 const { runCloudStep } = await distImport("sync/cloud.js");
+const { prepareCloudSnapshot } = await distImport("sync/cloud-prepare.js");
 const { scanRoot } = await distImport("catalog/scanner.js");
 
 // lstat().mtimeMs is fractional on filesystems with sub-millisecond precision (APFS).
@@ -52,7 +53,7 @@ function uploadedValues(calls, key) {
 
 test("fractional mtime_ms is rounded at the local boundary instead of quarantining", async t => {
   const f = await fixture(t);
-  await f.setConsent(grant(null));
+  await f.setConsent(grant(await prepareCloudSnapshot(f.home, f.source)));
   await beginSync(f);
   insertSkill(f.db, "skill://local/agents/frac/SKILL.md", FRACTIONAL);
   const progress = await runUntilSettled(f);
@@ -67,7 +68,7 @@ test("fractional mtime_ms is rounded at the local boundary instead of quarantini
 
 test("a delete before-image with fractional mtime_ms does not quarantine", async t => {
   const f = await fixture(t);
-  await f.setConsent(grant(null));
+  await f.setConsent(grant(await prepareCloudSnapshot(f.home, f.source)));
   await beginSync(f);
   const uri = "skill://local/agents/gone/SKILL.md";
   insertSkill(f.db, uri, FRACTIONAL);
@@ -78,7 +79,7 @@ test("a delete before-image with fractional mtime_ms does not quarantine", async
 
 test("an integer timestamp outside the contract range still quarantines", async t => {
   const f = await fixture(t);
-  await f.setConsent(grant(null));
+  await f.setConsent(grant(await prepareCloudSnapshot(f.home, f.source)));
   await beginSync(f);
   insertSkill(f.db, "skill://local/agents/far/SKILL.md", 9e15);
   const progress = await runUntilSettled(f);

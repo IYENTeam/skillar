@@ -28,6 +28,17 @@ const menu = document.querySelector<HTMLButtonElement>('#app-menu');
 const closeButton = document.querySelector<HTMLButtonElement>('#app-menu-close');
 const desktop = window.matchMedia('(min-width: 1024px)');
 
+const profile = document.querySelector<HTMLDetailsElement>('#dashboard-profile');
+const profileSummary = profile?.querySelector<HTMLElement>('summary');
+if (profile && profileSummary) {
+  profile.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !profile.open) return;
+    event.preventDefault();
+    profile.open = false;
+    profileSummary.focus();
+  });
+}
+
 if (navigation && drawer && menu && closeButton) {
   const header = navigation.parentElement;
   const links = Array.from(navigation.querySelectorAll<HTMLAnchorElement>('a[href]'));

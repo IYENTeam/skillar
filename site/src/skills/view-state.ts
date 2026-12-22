@@ -20,6 +20,8 @@ export type SkillsView = {
   readonly period: 7 | 30 | 90;
 };
 
+export const DEFAULT_SKILL_PERIOD = 7;
+
 export function readSkillsView(href: string): SkillsView {
   const url = new URL(href);
   const sort = url.searchParams.get("sort");
@@ -41,8 +43,9 @@ export function readSkillsView(href: string): SkillsView {
     hidden: [...new Set(url.searchParams.getAll("hide").filter(id => ["revision", "updated", "digest", "usage", "agents"].includes(id)))],
     density: url.searchParams.get("density") === "normal" ? "normal" : url.searchParams.get("density") === "spacious" ? "spacious" : "compact",
     digest: url.searchParams.get("version") ?? "",
-    period: url.searchParams.get("period") === "7" ? 7 : url.searchParams.get("period") === "90" ? 90 : 30,
-    tab: ["document", "versions", "reads", "compare", "files"].includes(tab) ? tab : defaultTab,
+    period: url.searchParams.get("period") === "30" ? 30 : url.searchParams.get("period") === "90" ? 90 : DEFAULT_SKILL_PERIOD,
+    tab: selected === null && tab === "packs" ? "packs" :
+      ["document", "versions", "reads", "compare", "files"].includes(tab) ? tab : defaultTab,
   };
 }
 
@@ -58,7 +61,7 @@ export function skillsViewUrl(view: SkillsView): string {
   for (const day of view.days) query.append("day", day);
   for (const column of view.hidden) query.append("hide", column);
   query.set("density", view.density);
-  if (view.period !== 30) query.set("period", String(view.period));
+  if (view.period !== DEFAULT_SKILL_PERIOD) query.set("period", String(view.period));
   if (view.digest !== "") query.set("version", view.digest);
   if (view.selected !== null || view.tab !== "document") query.set("tab", view.tab);
   return `/skills/?${query}`;

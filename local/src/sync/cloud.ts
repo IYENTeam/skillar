@@ -5,14 +5,16 @@ import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
 import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection } from "./cloud-connection.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
+import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
 import { bindSource } from "./cloud-prepare.js";
-import { stageBaseline, stageLive } from "./cloud-stage.js";
+import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
 import { ActivityContractError, authorizeUpload, parseContentBatch } from "./cloud-wire.js";
+import type { CloudConnection } from "./cloud-connection.js";
 import type { Consent, UploadScope } from "./cloud-wire.js";
 
 export const cloudProgressSchema = z.strictObject({
@@ -53,6 +55,30 @@ function validatePending(consent: Consent, payload: string): void {
   authorizeUpload(consent, scope);
 }
 
+async function readCommittedCursor(
+  blobs: CloudBlobs, http: CloudHttp, connection: CloudConnection, sourceDomain: string,
+  consent: Consent, sequence: number,
+) {
+  if (consent.mode !== "managed-content" || consent.backfill !== undefined) {
+    throw new CloudSyncError("consent_pending_boundary_unverified");
+  }
+  const scope = cloudScope(connection, consent, false);
+  // An empty export reads the committed cursor without requesting old content.
+  blobs.renew();
+  const page = exportPageSchema.parse(await http.request("/v1/activity/export", { body: JSON.stringify({
+    deviceId: connection.deviceId, sourceDomain, generation: connection.generation,
+    consentVersion: scope.consentVersion, projectId: scope.projectId, rootId: scope.rootId,
+    range: { fromMs: scope.fromMs, toMs: scope.toMs }, backfill: null,
+    afterSequence: sequence, throughSequence: sequence,
+  }) }));
+  blobs.renew();
+  if (page.deviceId !== connection.deviceId || page.generation !== connection.generation ||
+      page.sourceDomain !== sourceDomain || page.batches.length !== 0) {
+    throw new CloudSyncError("consent_pending_boundary_unverified");
+  }
+  return page;
+}
+
 /** One bounded background step. Network backoff is persisted, never slept through. */
 export async function runCloudStep(
   home: string, sourcePath: string,
@@ -86,27 +112,66 @@ export async function runCloudStep(
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
-    bindSource(sourcePath, connection);
+    bindSource(sourcePath, connection, self.consent.version);
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
+      const boundary = consentBoundary(source, connection, self.consent, head);
       // A re-approval of the same device mints a new instanceId; resolve the
       // stream by device+source so the existing epoch is resumed, not rebuilt.
       const streamId = blobs.liveStreamFor(connection.deviceId, head.sourceDomain)
         ?? liveStream(connection.instanceId, head.sourceDomain);
       let migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
-      const cursor = blobs.cursor(streamId);
-      if (cursor !== null && migration !== null) {
-        const staged = requireJob(migration.payload);
-        const stagedCursor = blobs.cursor(migration.stream_id);
-        if (staged.kind === "migration" && staged.begin.purpose === "initial" &&
-            (stagedCursor?.ack_sequence ?? 0) === 0) {
-          // Staged by an earlier reconnect of this same device; the server must
-          // reject a second initial epoch (migration_epoch_required). It was
-          // never accepted, so drop the local spool entry and resume live.
+      let cursor = blobs.cursor(streamId);
+      const http = new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0);
+      const pending = blobs.pending(streamId);
+      const pendingJob = pending === null ? null : requireJob(pending.payload);
+      if (pendingJob !== null && pendingJob.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
+      const staged = migration === null ? null : requireJob(migration.payload);
+      const oldLive = pendingJob !== null &&
+        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version;
+      const oldSnapshot = staged?.kind === "migration" && staged.begin.consentVersion < self.consent.version;
+      if (oldLive || oldSnapshot) {
+        const { head: remote, start } = await readCommittedCursor(
+          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0);
+        if (cursor === null) {
+          if (oldLive || !oldSnapshot || staged.begin.purpose !== "initial" ||
+              (remote === null ? start !== null : remote.sequence !== 0 || start?.sequence !== 0 ||
+                start.journalThrough !== staged.begin.cut || remote.journalThrough !== staged.begin.cut ||
+                remote.journalThrough > boundary.cut)) {
+            throw new CloudSyncError("consent_pending_boundary_unverified");
+          }
+          if (remote !== null) {
+            blobs.initialize({ streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
+              sequence: remote.sequence, cut: remote.journalThrough });
+            cursor = blobs.cursor(streamId);
+          }
+        } else {
+          // A backfill never moves the live cursor. Only the known pending live
+          // batch can explain a server position ahead of our last receipt.
+          if (start?.sequence !== cursor.ack_sequence || start.journalThrough !== cursor.ack_cut ||
+              remote === null || !((remote.sequence === cursor.ack_sequence && remote.journalThrough === cursor.ack_cut) ||
+                (oldLive && pending !== null && remote.sequence === pending.sequence &&
+                  remote.journalThrough === pending.journal_through))) {
+            throw new CloudSyncError("consent_pending_boundary_unverified");
+          }
+          if (oldLive && pending !== null) {
+            blobs.discardPendingLive(streamId, pending.sequence, remote);
+            cursor = blobs.cursor(streamId);
+          }
+        }
+        if (oldSnapshot && migration !== null) {
           blobs.discardStream(migration.stream_id);
           migration = null;
         }
+        blobs.prune();
+      }
+      if (cursor !== null && migration !== null && staged?.kind === "migration" &&
+          staged.begin.purpose === "initial" && (blobs.cursor(migration.stream_id)?.ack_sequence ?? 0) === 0) {
+        // A second initial epoch for a stream already initialized by this device
+        // cannot be accepted. This also handles a reconnect without reapproval.
+        blobs.discardStream(migration.stream_id);
+        migration = null;
       }
       const historical = self.consent.backfill;
       const backfillDone = historical !== undefined &&
@@ -128,12 +193,18 @@ export async function runCloudStep(
       batch = migrationTurn ? migration : batch ?? migration;
       if (batch === null) return save("caught-up", {
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,
+        ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
       if (isPaused(home)) return save("paused");
-      validatePending(self.consent, batch.payload);
       const job = requireJob(batch.payload);
-      const result = await deliverCloudJob(blobs,
-        new CloudHttp(connection.origin, connection.token, options.fetcher, 30_000, same?.attempts ?? 0), batch);
+      if (job.boundary?.instanceId !== boundary.instanceId || job.boundary.cut !== boundary.cut ||
+          (job.kind === "cdc" && job.selection !== liveSelection(self.consent))) {
+        // The server may already have committed a pending batch. Do not resend
+        // its chunks or replace its sequence without reconciling that receipt.
+        throw new CloudSyncError("consent_pending_boundary_unverified");
+      }
+      validatePending(self.consent, batch.payload);
+      const result = await deliverCloudJob(blobs, http, batch);
       if (result.accepted) {
         if (result.kind === "migration" && job.kind === "migration" && job.begin.purpose === "initial") {
           blobs.initialize({

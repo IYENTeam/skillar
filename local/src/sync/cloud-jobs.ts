@@ -10,15 +10,24 @@ import {
 } from "./cloud-wire.js";
 import type { Consent, ContentRow, MigrationBegin, UploadScope } from "./cloud-wire.js";
 
+// Optional only to decode pre-boundary spools. Delivery requires current evidence.
+const boundarySchema = z.strictObject({
+  instanceId: z.string(), cut: z.number().int().nonnegative(),
+});
+type Boundary = z.infer<typeof boundarySchema>;
+
 export const migrationJobSchema = z.strictObject({
+  boundary: boundarySchema.optional(),
   kind: z.literal("migration"), begin: migrationBeginSchema,
   pages: z.array(z.strictObject({
     page: migrationPageSchema, refs: z.array(blobReferenceSchema).min(1).max(128),
   })).min(1).max(128),
   excluded: z.number().int().nonnegative(),
 });
+const selectionSchema = z.enum(["direct-activity", "full-history"]);
 export const cdcJobSchema = z.strictObject({
-  kind: z.literal("cdc"), refs: z.array(blobReferenceSchema).min(1).max(128),
+  boundary: boundarySchema.optional(),
+  kind: z.literal("cdc"), selection: selectionSchema.optional(), refs: z.array(blobReferenceSchema).min(1).max(128),
   body: z.string().max(256 * 1024), payloadHash: z.string().regex(/^[a-f0-9]{64}$/),
   excluded: z.number().int().nonnegative(),
 });
@@ -35,7 +44,7 @@ export async function stageMigrationJob(
       readonly deviceId: string; readonly sourceDomain: string; readonly generation: number;
       readonly snapshotId: string; readonly cut: number; readonly purpose: "initial" | "backfill";
     };
-    readonly consent: Consent; readonly scope: UploadScope;
+    readonly consent: Consent; readonly scope: UploadScope; readonly boundary: Boundary;
     readonly rows: readonly ContentRow[]; readonly excluded: number;
   },
 ) {
@@ -75,7 +84,7 @@ export async function stageMigrationJob(
     journal: { from: 0, through: reference.cut },
     blobHashes: pages.flatMap(page => page.refs.map(ref => ref.hash)),
     build: () => migrationJobSchema.parse({
-      kind: "migration", begin, pages, excluded: input.excluded,
+      kind: "migration", begin, pages, boundary: input.boundary, excluded: input.excluded,
     }),
   });
 }
@@ -84,6 +93,7 @@ export function stageCdcJob(
   blobs: CloudBlobs, input: {
     readonly streamId: string; readonly deviceId: string; readonly sourceDomain: string;
     readonly generation: number; readonly consent: Consent; readonly scope: UploadScope;
+    readonly boundary: Boundary; readonly selection: z.infer<typeof selectionSchema>;
     readonly after: number; readonly cut: number;
     readonly rows: readonly ContentRow[]; readonly excluded: number;
   },
@@ -108,7 +118,8 @@ export function stageCdcJob(
         totalBytes: chunks.totalBytes, contentHash: chunks.contentHash,
       }));
       return cdcJobSchema.parse({
-        kind: "cdc", refs: chunks.refs, body, payloadHash: sha256(body), excluded: input.excluded,
+        kind: "cdc", selection: input.selection, refs: chunks.refs, body, payloadHash: sha256(body),
+        boundary: input.boundary, excluded: input.excluded,
       });
     },
   });

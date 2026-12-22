@@ -29,9 +29,23 @@ export async function readDeviceConsent(
     WHERE account_id=? AND device_id=? AND revoked_at IS NULL`)
     .bind(principal.accountId, device).first();
   if (owned === null) return activityError(404, "not_found");
-  return Response.json(await currentDeviceConsent(env, {
+  const current = await currentDeviceConsent(env, {
     accountId: principal.accountId, deviceId: device, generation: principal.generation,
-  }), { headers: noStore });
+  });
+  if (current.consent.mode === "managed-content" || current.version === 0) {
+    return Response.json(current, { headers: noStore });
+  }
+  const previous = await env.ACCOUNTS.prepare(`SELECT consent_json FROM device_consents
+    WHERE account_id=? AND device_id=? AND generation=? AND version<?
+    AND json_extract(consent_json, '$.mode')='managed-content' ORDER BY version DESC LIMIT 1`)
+    .bind(principal.accountId, device, principal.generation, current.version).first();
+  const previousConsent = previous === null ? undefined : consentSchema.parse(
+    JSON.parse(z.object({ consent_json: z.string() }).parse(previous).consent_json));
+  const previousSettings = previousConsent?.mode === "managed-content" ? {
+    previousContentKinds: previousConsent.contentKinds,
+    previousRetention: previousConsent.retention,
+  } : {};
+  return Response.json({ ...current, ...previousSettings }, { headers: noStore });
 }
 
 export async function setDeviceConsent(

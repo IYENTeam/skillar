@@ -6,10 +6,10 @@ import { TablePagination, type TablePage } from "./pagination";
 import { sortRows, type TableColumn, type TableSelection, type TableSort } from "./model";
 import { tableStyles } from "./styles";
 
-export function DataTable<Row>({ caption, rows, columns, rowId, initialSort, onSort,
+export function DataTable<Row>({ caption, hideCaption = false, compactPage = false, rows, columns, rowId, initialSort, onSort,
   sort: controlledSort, hidden: controlledHidden, density: controlledDensity, onHiddenChange, onDensityChange,
   toolbar, onRowOpen, selectedId, controls = true, selection, page, busy = false }: {
-  readonly caption: string; readonly rows: readonly Row[]; readonly columns: readonly TableColumn<Row>[];
+  readonly caption: string; readonly hideCaption?: boolean; readonly compactPage?: boolean; readonly rows: readonly Row[]; readonly columns: readonly TableColumn<Row>[];
   readonly rowId: (row: Row) => string; readonly initialSort?: TableSort; readonly sort?: TableSort;
   readonly onSort?: (sort: TableSort) => void; readonly controls?: boolean; readonly hidden?: readonly string[];
   readonly density?: string; readonly onHiddenChange?: (hidden: readonly string[]) => void;
@@ -46,7 +46,7 @@ export function DataTable<Row>({ caption, rows, columns, rowId, initialSort, onS
       <TableDensity value={density} onChange={next => { setDensity(next); onDensityChange?.(next); }} />
     </TableToolbar>}
     <div className="ui-table-scroll lf-table-scroll" tabIndex={0} role="region" aria-label={caption}>
-      <table><caption>{caption}</caption>
+      <table><caption className={hideCaption ? "sr-only" : undefined}>{caption}</caption>
         <thead><tr>
           {selection && <th scope="col" className="lf-table-select"><RowCheckbox label="현재 페이지 전체 선택"
             checked={ids.length > 0 && chosen.length === ids.length} mixed={chosen.length > 0 && chosen.length < ids.length}
@@ -54,7 +54,7 @@ export function DataTable<Row>({ caption, rows, columns, rowId, initialSort, onS
               ? [...new Set([...selection.ids, ...ids])] : selection.ids.filter(id => !ids.includes(id)))} /></th>}
           {visible.map(column => <th key={column.id} scope="col" data-column={column.id}
             aria-sort={column.sortable === false ? undefined : sort?.column === column.id ? sort.direction : "none"}>
-            {column.sortable === false ? column.label : <SortButton label={column.label}
+            {column.sortable === false ? (column.hideLabel ? <span className="sr-only">{column.label}</span> : column.label) : <SortButton label={column.label}
               {...(sort?.column === column.id ? { direction: sort.direction } : {})} onSort={() => chooseSort(column.id)} />}
           </th>)}
         </tr></thead>
@@ -77,6 +77,6 @@ export function DataTable<Row>({ caption, rows, columns, rowId, initialSort, onS
       </table>
     </div>
     {busy && <p className="lf-table-loading" role="status">받은 범위를 불러오는 중입니다.</p>}
-    {page && <TablePagination {...page} index={index} total={rows.length} busy={busy} />}
+    {page && <TablePagination {...page} index={index} total={rows.length} busy={busy} compact={compactPage} />}
   </section>;
 }

@@ -27,8 +27,16 @@ account-issued device credential exists.
    a backfill page gets a turn, so live traffic cannot starve historical work.
 
 Without historical permission, the initial cloud baseline is empty at the
-current local cut. Only subsequent changes inside the consented time range can
-be sent. Out-of-range records are counted as excluded; this is reduced coverage,
+journal position saved when the CLI confirms the managed-content grant. Changes
+between browser approval and that confirmation are deliberately not sent. An
+older connection without a saved position starts from the first confirmation
+by the new CLI; it does not replay skipped history. Pending journal uploads
+that lack the current boundary are held without resending their content or
+advancing the acknowledged cursor. They may already have reached the server,
+so do not discard them without reconciling the server receipt. Eligible changes
+must also fall inside the server's consented time range. A device clock that is behind
+can still cause a newly recorded row to fall outside that range. Such rows
+are counted as excluded; this is reduced coverage,
 not full-history parity. Selected content kinds keep only their permitted
 columns. Full-fidelity recovery requires all seven raw-content kinds and a
 complete historical snapshot. Metadata mode is explicitly reported as
