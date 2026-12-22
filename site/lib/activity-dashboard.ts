@@ -5,7 +5,7 @@ import {
   dashboardReportStatusSchema, dashboardResultPartRequestSchema, dashboardResultPartSchema,
   dashboardServicePaths, dashboardSessionCountRequestSchema, dashboardSessionCountResultSchema,
   dashboardSessionEventsRequestSchema, dashboardSessionEventsResultSchema,
-  dashboardSessionEventDetailRequestSchema, dashboardSessionEventDetailResultSchema,
+  dashboardSessionEventDetailRequestSchema, dashboardSessionEventDetailResultSchema, serviceSessionEventDetailResultSchema,
   dashboardSessionFilterOptionsRequestSchema, dashboardSessionFilterOptionsResultSchema,
   dashboardSessionListRequestSchema, dashboardSessionListResultSchema,
   dashboardSessionMetricsRequestSchema, dashboardSessionMetricsResultSchema,
@@ -22,6 +22,8 @@ import {
 import type { ActivityEnv, BrowserPrincipal } from "./activity-auth.ts";
 import { currentDeviceConsent } from "./activity-consent.ts";
 import { readBody } from "./activity-body.ts";
+import { privateSkillPagesRequest } from "./private-skills.ts";
+import { privateSkillDetailSchema } from "../../shared/dist/private-skills.js";
 import {
   sourceCommandRequestSchema, commandStatusRequestSchema, commandStatusSchema,
 } from "../../shared/dist/activity-commands.js";
@@ -40,7 +42,7 @@ const sessionRoutes = [
   { path: dashboardPaths.sessionsEvents, servicePath: "/v1/activity/sessions/events",
     request: dashboardSessionEventsRequestSchema, result: dashboardSessionEventsResultSchema },
   { path: dashboardPaths.sessionEventDetail, servicePath: "/v1/activity/sessions/event-detail",
-    request: dashboardSessionEventDetailRequestSchema, result: dashboardSessionEventDetailResultSchema },
+    request: dashboardSessionEventDetailRequestSchema, result: serviceSessionEventDetailResultSchema },
   { path: dashboardPaths.skillReads, servicePath: "/v1/activity/skills/reads",
     request: dashboardSkillReadsRequestSchema, result: dashboardSkillReadsResultSchema },
 ] as const;
@@ -66,12 +68,31 @@ async function service(
   }));
 }
 
+async function resolveEventDetail(request: Request, env: ActivityEnv, body: unknown) {
+  const { detail, skillId } = serviceSessionEventDetailResultSchema.parse(body);
+  let skillName: string | undefined;
+  if (skillId !== undefined && (detail?.kind === "load" || detail?.kind === "read_file")) {
+    const headers = new Headers();
+    const cookie = request.headers.get("cookie");
+    if (cookie !== null) headers.set("cookie", cookie);
+    // Reuse the library's current browser authority, feature gate and account-scoped lookup.
+    const skill = await privateSkillPagesRequest(new Request(new URL(`/api/skills/${skillId}`, request.url), {
+      headers, signal: request.signal,
+    }), env).then(async result => result.ok ? privateSkillDetailSchema.parse(await result.json()).skill : undefined)
+      .catch(() => undefined);
+    if (skill?.skillId === skillId) skillName = skill.name;
+  }
+  return dashboardSessionEventDetailResultSchema.parse({ detail, ...(skillName === undefined ? {} : { skillName }) });
+}
+
 /** Buffer before rechecking session/consent so logout cannot release an in-flight private result. */
 async function release(
   request: Request, env: ActivityEnv, principal: BrowserPrincipal, response: Response,
   schema: z.ZodType, profile?: DashboardSource, consentVersion?: number,
 ): Promise<Response> {
   const body: unknown = await response.json();
+  const result = response.ok && schema === serviceSessionEventDetailResultSchema
+    ? await resolveEventDetail(request, env, body) : undefined;
   const current = await browserPrincipal(request, env);
   if (current === null || current.accountId !== principal.accountId ||
       current.generation !== principal.generation || current.sessionId !== principal.sessionId) {
@@ -86,7 +107,7 @@ async function release(
     const error = z.object({ error: z.string().regex(/^[a-z][a-z0-9_]{0,99}$/) }).safeParse(body);
     return activityError(response.status, error.success ? error.data.error : "dashboard_unavailable");
   }
-  return Response.json(schema.parse(body), { status: response.status, headers: noStore });
+  return Response.json(result ?? schema.parse(body), { status: response.status, headers: noStore });
 }
 
 export async function dashboardRequest(
@@ -207,6 +228,7 @@ export async function dashboardRequest(
       const backfill = consent.backfill;
       body = {
         ...filters,
+        ...(path === dashboardPaths.sessionEventDetail ? { includeSkillId: true } : {}),
         ...profile, generation: principal.generation, consentVersion: saved.version,
         projectId: `device:${profile.deviceId}`, rootId: null,
         range: backfill?.range ?? { fromMs: consent.grantedAtMs, toMs: 8_640_000_000_000_000 },
