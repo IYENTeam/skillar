@@ -71,7 +71,7 @@ export async function browserPrincipal(request: Request, env: ActivityEnv): Prom
   const now = Math.floor(Date.now() / 1000);
   const session = await readSession(request, config, now);
   if (session === null) return null;
-  // Lazy account provisioning is guarded by the still-live Google session.
+  // Lazy account provisioning is guarded by the still-live browser session.
   await env.ACCOUNTS.prepare(`INSERT OR IGNORE INTO accounts(account_id,user_sub)
     SELECT ?, user_sub FROM sessions WHERE id=? AND user_sub=? AND expires_at>?`)
     .bind(randomToken(), session.sid, session.sub, now).run();

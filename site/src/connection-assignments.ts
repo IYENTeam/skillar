@@ -1,3 +1,4 @@
+import type { RemovalTarget } from "./removal-result";
 import { createElement as h, useEffect, useId, useRef, useState } from "react";
 import { agentShelfPath, agentShelfSchema, shelfMutationSchema } from "../../shared/dist/agent-shelf.js";
 import type { McpConnectionSummary } from "../../shared/dist/mcp-auth.js";
@@ -16,16 +17,27 @@ async function shelfRequest(path: string, signal: AbortSignal, method = "GET", b
     headers: { accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw new ConnectionsRequestError(response.status, "shelf_request_failed");
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const code = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+      ? body.error : "shelf_request_failed";
+    throw new ConnectionsRequestError(response.status, code);
+  }
   return response.json() as Promise<unknown>;
 }
 
-export function ConnectionAssignments({ connection, onUnauthorized, onExpired }: {
+export function ConnectionAssignments({ connection, onUnauthorized, onExpired, beginRemoval, settleRemoval, blockedRemoval, refreshRevision = 0 }: {
   connection: McpConnectionSummary; onUnauthorized: () => void; onExpired: () => void;
+  refreshRevision?: number;
+  blockedRemoval?: Extract<RemovalTarget, { kind: "assignment" }> | null;
+  beginRemoval?: (target: RemovalTarget) => string;
+  settleRemoval?: (id: string, error?: unknown) => void;
 }) {
   const title = useId();
   const controller = useRef<AbortController | null>(null);
   const locked = useRef(false);
+  const seenRevision = useRef(refreshRevision);
+  const loadSequence = useRef(0);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -43,18 +55,20 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired }:
 
   async function load(afterChange = false) {
     const signal = controller.current!.signal;
+    const sequence = ++loadSequence.current;
+    const isCurrent = () => !signal.aborted && sequence === loadSequence.current;
     setBusy(true);
     setError("");
     try {
       const [shelf, catalog] = await Promise.all([
         shelfRequest(agentShelfPath, signal).then(value => agentShelfSchema.parse(value)), readCatalog(signal),
       ]);
-      if (!signal.aborted) setSnapshot({ shelf, skills: catalog.skills });
+      if (isCurrent()) setSnapshot({ shelf, skills: catalog.skills });
     } catch (cause) {
-      handleError(cause, afterChange
+      if (isCurrent()) handleError(cause, afterChange
         ? "저장은 완료됐지만 최신 배정 목록을 불러오지 못했습니다. 목록만 다시 불러오세요."
         : "배정 목록을 불러오지 못했습니다. 다시 시도하세요.", signal);
-    } finally { if (!signal.aborted) setBusy(false); }
+    } finally { if (isCurrent()) setBusy(false); }
   }
 
   useEffect(() => {
@@ -63,6 +77,13 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired }:
     void load();
     return () => request.abort();
   }, []);
+
+  useEffect(() => {
+    if (seenRevision.current === refreshRevision) return;
+    seenRevision.current = refreshRevision;
+    // A write holds the panel busy and reloads its own snapshot on success.
+    if (!locked.current) void load();
+  }, [refreshRevision]);
 
   useEffect(() => {
     if (!skillId) return;
@@ -85,7 +106,12 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired }:
   async function change(id: PrivateSkillId, targetDigest?: string) {
     if (connection.expiresAt <= Date.now() / 1000) { onExpired(); return; }
     if (!snapshot || busy || error || locked.current) return;
+    const previous = assignments.find(item => item.skillId === id);
+    if (targetDigest === undefined && (!previous ||
+      (blockedRemoval?.skillId === id && blockedRemoval.digest === previous.digest))) return;
     locked.current = true;
+    const removalId = targetDigest === undefined && previous
+      ? beginRemoval?.({ ...previous, kind: "assignment" }) : undefined;
     const signal = controller.current!.signal;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -96,12 +122,14 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired }:
       shelfMutationSchema.parse(await shelfRequest(`${agentShelfPath}/assignments`, signal,
         targetDigest === undefined ? "DELETE" : "PUT",
         { connectionId, skillId: id, ...(targetDigest === undefined ? {} : { digest: targetDigest }) }));
+      if (removalId) settleRemoval?.(removalId);
       if (signal.aborted) return;
       pick("");
       setSnapshot(null);
       setNotice(targetDigest === undefined ? "스킬 배정을 해제했습니다." : "선택한 스킬 버전을 배정했습니다.");
       await load(true);
     } catch (cause) {
+      if (removalId) settleRemoval?.(removalId, cause);
       handleError(cause, "배정 변경을 확인하지 못했습니다. 다시 불러와 현재 상태를 확인하세요.", signal);
     } finally {
       locked.current = false;
@@ -119,7 +147,7 @@ export function ConnectionAssignments({ connection, onUnauthorized, onExpired }:
       assignments.length === 0 ? h("p", null, "배정된 스킬 없음") : h("ul", null, assignments.map(item => {
         const name = snapshot.skills.find(skill => skill.skillId === item.skillId)?.name ?? item.skillId;
         return h("li", { key: item.skillId }, h("strong", null, name), h("code", null, item.digest),
-          h("button", { type: "button", className: "button secondary", disabled: busy || !!error,
+          h("button", { type: "button", className: "button secondary", disabled: busy || !!error || (blockedRemoval?.skillId === item.skillId && blockedRemoval.digest === item.digest),
             "aria-label": `${name} 배정 해제`, onClick: () => void change(item.skillId) }, "배정 해제"));
       })),
       snapshot.skills.length === 0 ? h("p", null, "배정할 받은 스킬이 없습니다. ", h("a", { href: "/skills/" }, "스킬 보관함 보기")) :
