@@ -18,5 +18,9 @@ CREATE TABLE activity_count_events (
 CREATE INDEX activity_count_events_by_batch ON activity_count_events
   (account_id, generation, device_id, source_domain, batch_id);
 
+CREATE INDEX activity_count_deleted_full_sessions ON activity_count_events
+  (account_id, generation, device_id, source_domain, session_ref, timestamp_ms)
+  WHERE partial_count=0 AND deleted=1 AND full_event_id IS NOT NULL AND timestamp_ms IS NOT NULL;
+
 CREATE INDEX activity_count_events_by_window ON activity_count_events
   (account_id,generation,device_id,source_domain,partial_count,timestamp_ms);

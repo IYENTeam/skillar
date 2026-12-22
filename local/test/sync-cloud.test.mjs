@@ -479,6 +479,7 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
     assert.equal(res.status, 200);
     return res.json();
   };
+  const unknownSessionId = 'never-uploaded';
   const counts = async (isPartial, version) => {
     if (isPartial) {
       const result = await read('dashboard/activity-counts', { sourceDomain, activityWindow });
@@ -488,7 +489,7 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
       consentVersion: version, projectId: `device:${f.connection.deviceId}`, rootId: null,
       range: { fromMs: consent(false, version).grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
     return { searches: (await read('overview', { ...scope, activityWindow })).searches,
-      sessions: (await read('sessions/metrics', { ...scope, sessionIds: [sessionId] })).rows };
+      sessions: (await read('sessions/metrics', { ...scope, sessionIds: [sessionId, unknownSessionId] })).rows };
   };
   const before = await counts(partialFirst, 1);
   assert.equal(before.searches, 1);
@@ -521,9 +522,22 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
   assert.deepEqual(await indexed(), deleted);
   assert.deepEqual(await counts(!partialFirst, 2), hidden);
   await f.setConsent(consent(partialFirst, 3));
-  const restored = partialFirst ? { searches: 0, sessions: [{ ...before.sessions[0], searches: 0, reads: 0 }] } : hidden;
-  assert.deepEqual(await counts(partialFirst, 3), restored);
-  assert.deepEqual(await counts(partialFirst, 3), restored);
+  const assertRestoredEmpty = async () => {
+    const restored = await counts(partialFirst, 3);
+    assert.equal(restored.searches, 0);
+    assert.equal(restored.sessions.length, 1);
+    const [session] = restored.sessions;
+    if (partialFirst) assert.equal(session.sessionRef, before.sessions[0].sessionRef);
+    else {
+      assert.equal(session.sessionId, sessionId);
+      assert.equal(session.events, 0);
+    }
+    assert.equal(session.searches, 0);
+    assert.equal(session.reads, 0);
+  };
+  await assertRestoredEmpty();
+  assert.equal((await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body))).status, 403);
+  await assertRestoredEmpty();
   assert.deepEqual(await indexed(), deleted);
   assert.deepEqual(await f.remote.rows("SELECT entity_key FROM event_facts WHERE entity_key='shared-search'"), []);
 });

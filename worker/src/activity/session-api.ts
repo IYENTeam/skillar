@@ -1,12 +1,12 @@
 // AGPL-3.0-only. 대시보드 재디자인 2단계: 세션 단위 읽기 API(평문 인덱스만 읽는다).
 // 읽는 열은 승인된 평문(event_facts.session_id/kind/timestamp_ms)뿐이다. 본문·검색어는 복호화하지 않는다.
-// 모든 질의는 event_facts_session 인덱스 범위 읽기이며(테스트에서 EXPLAIN QUERY PLAN으로 확인),
+// 세션 지표는 event_facts와 삭제 색인의 범위 읽기를 사용하며,
 // 응답의 rowsRead는 D1 meta.rows_read의 합이다(없으면 null — 값을 지어내지 않는다).
 import { z } from "zod";
 import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
-import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
+import { CHIP_ID_CHUNK, chipTables, chipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -164,11 +164,17 @@ export async function readSessionMetrics(env: ContentEnv, principal: IngestPrinc
   const request = sessionMetricsSchema.parse(input);
   await authorize(env, principal, request);
   const ids = [...new Set(request.sessionIds)];
-  const result = await env.ACTIVITY.prepare(metricsSql(ids.length)).bind(principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...ids).all();
+  const args = [principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...ids];
+  const [live, deleted] = await env.ACTIVITY.batch([
+    env.ACTIVITY.prepare(metricsSql(ids.length)).bind(...args),
+    env.ACTIVITY.prepare(deletedSessionMetricsSql(ids.length)).bind(...args),
+  ]);
+  const rows = z.array(metricRow).parse(live.results);
+  const liveIds = new Set(rows.map(row => row.sessionId));
   return {
     schemaVersion: 1 as const,
-    rows: z.array(metricRow).parse(result.results),
-    rowsRead: rowsRead(result.meta),
+    rows: [...rows, ...z.array(metricRow).parse(deleted.results).filter(row => !liveIds.has(row.sessionId))],
+    rowsRead: sumRows([rowsRead(live.meta), rowsRead(deleted.meta)]),
   };
 }
 

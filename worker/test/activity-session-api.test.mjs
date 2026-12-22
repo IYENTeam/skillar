@@ -114,6 +114,13 @@ test("session read queries use event_facts_session, never a table scan", async t
   }
 });
 
+test("deleted full-session metrics use the scoped session index", async t => {
+  const f = await fixture(t);
+  const { deletedSessionMetricsSql } = await import("../src/activity/session-sql.ts");
+  const p = await plan(f, deletedSessionMetricsSql(2).replace(/\?/g, "'x'"));
+  assert.match(p, /SEARCH activity_count_events USING INDEX activity_count_deleted_full_sessions/, p);
+});
+
 test("session list/count/filter-options use the observed runtime without inventing a start time", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [

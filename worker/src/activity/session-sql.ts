@@ -55,6 +55,15 @@ export const metricsSql = (count: number) =>
    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
      AND session_id IN (${Array.from({ length: count }, () => "?").join(",")})
    GROUP BY session_id`;
+// Only previously observed full-mode sessions qualify for a zero row.
+export const deletedSessionMetricsSql = (count: number) =>
+  `SELECT session_ref AS sessionId, 0 AS events, 0 AS reads, 0 AS searches,
+     MIN(timestamp_ms) AS firstEventMs, MAX(timestamp_ms) AS lastEventMs
+   FROM activity_count_events
+   WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
+     AND partial_count=0 AND deleted=1 AND full_event_id IS NOT NULL AND timestamp_ms IS NOT NULL
+     AND session_ref IN (${Array.from({ length: count }, () => "?").join(",")})
+   GROUP BY session_ref`;
 export const eventsSql = (withCursor: boolean) =>
   `SELECT entity_key AS entityKey, kind, timestamp_ms AS timestampMs FROM event_facts
    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND session_id=?
