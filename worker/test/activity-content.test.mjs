@@ -119,3 +119,19 @@ test("missing or crypto-version-tampered R2 data never receives a durable batch 
   assert.equal(denied.body.error, "unsupported_version");
   assert.equal((await f.rows("SELECT count(*) n FROM ingest_receipts"))[0].n, 0);
 });
+
+test("explicit counting consent rejects other event kinds before R2 storage", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'))`).run();
+  const count = kind => ({ schemaVersion: 2, rows: [{
+    table: "events", key: "a".repeat(64), revision: 7, operation: "upsert", sourceOrder: null,
+    values: {}, counting: { kind, ts: 100, sessionRef: null, textLength: null },
+  }] });
+  const denied = await packet(count("load"));
+  assert.equal((await f.send("/v1/activity/chunks", denied.uploads[0])).status, 403);
+  assert.equal((await f.rows("SELECT count(*) n FROM content_uploads"))[0].n, 0);
+  assert.equal((await f.bucket.list()).objects.length, 0);
+  const accepted = await packet(count("search"));
+  assert.equal((await f.upload(accepted)).status, 200);
+});

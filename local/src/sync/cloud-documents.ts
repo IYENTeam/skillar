@@ -52,13 +52,15 @@ export function snapshotRecords(db: Db, cut: number): Mutation[] {
 /** A record outside explicit temporal coverage is not silently widened to all history. */
 export async function coveredRows(
   consent: Consent, scope: UploadScope, records: readonly Mutation[],
+  sessionRefFor?: (sessionId: string) => string,
 ): Promise<{ readonly rows: ContentRow[]; readonly excluded: number }> {
   const rows: ContentRow[] = [];
   let excluded = 0;
   for (const record of records) {
     try {
-      const document = await transformContentRows(consent, scope, [record]);
+      const document = await transformContentRows(consent, scope, [record], sessionRefFor);
       if (document === null) throw new CloudSyncError("local_only");
+      if (document.rows.length === 0) excluded++;
       rows.push(...contentDocumentSchema.parse(document).rows);
     } catch (error) {
       if (error instanceof ActivityContractError && error.code === "range_not_allowed") {

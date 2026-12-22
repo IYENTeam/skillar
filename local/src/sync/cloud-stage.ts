@@ -13,14 +13,15 @@ import { liveStream, stageCdcJob, stageMigrationJob } from "./cloud-jobs.js";
 import { preparedPath, preparedSchema } from "./cloud-prepare.js";
 import { journalHead, readJournal } from "./journal.js";
 import { readDirectActivity } from "./direct-activity.js";
+import { activitySessionRef } from "./activity-session-ref.js";
 import type { Mutation } from "./tables.js";
-import { MAX_CONTENT_BYTES, MAX_SNAPSHOT_ROWS } from "./cloud-wire.js";
+import { MAX_CONTENT_BYTES, MAX_SNAPSHOT_ROWS, usesCountingTransport } from "./cloud-wire.js";
 import type { Consent, ContentRow, UploadScope } from "./cloud-wire.js";
 
 export const CLOUD_TIME_END = 8_640_000_000_000_000;
 
 export function liveSelection(consent: Consent) {
-  const historical = consent.mode === "managed-content" &&
+  const historical = consent.mode === "managed-content" && !usesCountingTransport(consent) &&
     consent.backfill?.range.toMs === CLOUD_TIME_END;
   return historical ? "full-history" : "direct-activity";
 }
@@ -151,8 +152,9 @@ export async function stageLive(
   const rows: ContentRow[] = [];
   let excluded = 0, cut = after, bytes = Buffer.byteLength('{"schemaVersion":2,"rows":[]}');
   let processed = 0;
+  const sessionRefFor = (id: string) => activitySessionRef(source, connection.deviceId, head.sourceDomain, id);
   for (const event of page) {
-    const { rows: documents, excluded: omitted } = await coveredRows(consent, scope, [event]);
+    const { rows: documents, excluded: omitted } = await coveredRows(consent, scope, [event], sessionRefFor);
     const size = documents.reduce((total, row) => total + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
     if (bytes + size > MAX_CONTENT_BYTES && processed > 0) break;
     rows.push(...documents);

@@ -4,6 +4,7 @@ import {
   metadataMutationSchema, parseActivityBatch, revisionSchema, timestampSchema,
 } from "./activity-schema.js";
 import { authorizeUpload } from "./activity-consent.js";
+import { countingEventSchema, parseCountingEvent, selectCountingEvent } from "./activity-counting.js";
 import type { ContentKind } from "./activity-schema.js";
 import type { Consent, UploadScope } from "./activity-consent.js";
 
@@ -163,6 +164,7 @@ export const contentRowSchema = z.strictObject({
   revision: revisionSchema, operation: z.enum(["upsert", "delete"]),
   sourceOrder: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable(),
   values: contentValuesSchema.nullable(),
+  counting: countingEventSchema.optional(),
 }).superRefine((row, ctx) => {
   if ((row.operation === "delete") !== (row.values === null)) {
     ctx.addIssue({ code: "custom", message: "delete requires null values; upsert requires values" });
@@ -245,13 +247,15 @@ function allowsKey(consent: Consent, scope: UploadScope, table: ContentTable): b
  */
 export async function transformContentRows(
   consent: Consent, scope: UploadScope, rows: readonly unknown[],
+  sessionRefFor?: (sessionId: string) => string,
 ): Promise<ContentDocument | null> {
   if (consent.mode === "local-only") return null;
   authorizeRows(consent, scope);
   const transformed: ContentRow[] = [];
   for (const input of rows) {
     const local = localRowSchema.parse(input);
-    const { beforeValues, ...wire } = local;
+    const { beforeValues, counting: localCounting, ...wire } = local;
+    if (localCounting !== undefined) throw new ActivityContractError("content_not_allowed");
     // Check raw times too: rounding a fractional mtime must not move a
     // pre-consent value into the allowed window.
     const row = contentRowSchema.parse({ ...wire, values: normalizeTimes(local.table, wire.values) });
@@ -263,6 +267,18 @@ export async function transformContentRows(
       checkTimes({ ...before, values: beforeValues }, scope);
       checkTimes(before, scope);
     }
+    if (usesCountingTransport(consent) && row.table === "events" && row.operation === "upsert") {
+      // The ordinary content backfill grant does not authorize counting history.
+      if (scope.backfill !== null) continue;
+      if (sessionRefFor === undefined || row.values === null) throw new ActivityContractError("content_not_allowed");
+      const counting = selectCountingEvent({
+        kind: row.values.kind, ts: row.values.ts, text_length: row.values.text_length, session_id: row.values.session_id,
+      }, consent.mode === "managed-content" ? consent.countingKinds : undefined, sessionRefFor);
+      if (counting === null) continue;
+      transformed.push({ ...row, key: await hashContent(encoder.encode(`${row.table}\0${row.key}`)),
+        sourceOrder: null, values: {}, counting });
+      continue;
+    }
     const key = allowsKey(consent, scope, row.table) ? row.key :
       await hashContent(encoder.encode(`${row.table}\0${row.key}`));
     const values = row.values === null ? null : Object.fromEntries(
@@ -273,12 +289,27 @@ export async function transformContentRows(
   return contentDocumentSchema.parse({ schemaVersion: 2, rows: transformed });
 }
 
+export function usesCountingTransport(consent: Consent): boolean {
+  return consent.mode === "managed-content" && consent.countingKinds !== undefined &&
+    !contentKinds.every(kind => consent.contentKinds.includes(kind));
+}
+
 /** Server boundary after reassembly: reject, rather than strip, forbidden fields. */
 export function parseContentDocument(input: unknown, consent: Consent, scope: UploadScope): ContentDocument {
   authorizeRows(consent, scope);
   const document = contentDocumentSchema.parse(input);
   for (const row of document.rows) {
     checkTimes(row, scope);
+    const countingRequired = usesCountingTransport(consent) && row.table === "events" && row.operation === "upsert";
+    if (row.counting !== undefined || countingRequired) {
+      if (!countingRequired || scope.backfill !== null || row.counting === undefined || row.sourceOrder !== null ||
+          !plaintextHashSchema.safeParse(row.key).success || Object.keys(row.values ?? {}).length !== 0) {
+        throw new ActivityContractError("content_not_allowed");
+      }
+      const event = parseCountingEvent(row.counting, consent.mode === "managed-content" ? consent.countingKinds : undefined);
+      if (event.ts < scope.fromMs || event.ts >= scope.toMs) throw new ActivityContractError("range_not_allowed");
+      continue;
+    }
     if (!allowsKey(consent, scope, row.table) && !plaintextHashSchema.safeParse(row.key).success) {
       throw new ActivityContractError("content_not_allowed");
     }
