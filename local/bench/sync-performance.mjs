@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { join } from "node:path";
-import { distImport, makeTempDir, removeDir } from "./_helpers.mjs";
-import { openDb } from "./helpers/sync.mjs";
+import { distImport, makeTempDir, removeDir } from "../test/_helpers.mjs";
 
+const { openDb } = await distImport("store/db.js");
 const { createStore } = await distImport("store/index.js");
 const { createIngestDeps, ingestHook } = await distImport("ingest/pipeline.js");
 
-test("transactional CDC stays within the real hook latency budget without a spool or network hot path", t => {
+test("transactional CDC stays within the hook latency budgets", t => {
   const dir = makeTempDir();
   t.after(() => removeDir(dir));
   const baseline = openDb(join(dir, "baseline.db")), captured = openDb(join(dir, "captured.db"));
@@ -33,6 +33,9 @@ test("transactional CDC stays within the real hook latency budget without a spoo
   }
   const p95 = samples => [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * 0.95) - 1];
   const baselineP95 = p95(times[0]), cdcP95 = p95(times[1]);
+  assert.equal(captured.prepare("SELECT COUNT(*) n FROM events").get().n, 220);
+  assert.equal(captured.prepare("SELECT COUNT(*) n FROM sync_outbox").get().n, 0);
+  assert.equal(captured.prepare("SELECT COUNT(*) n FROM sync_streams").get().n, 0);
   t.diagnostic(JSON.stringify({ hooks: 200, baselineP95Ms: baselineP95, cdcP95Ms: cdcP95,
     addedP95Ms: cdcP95 - baselineP95, budgetMs: 10, addedBudgetMs: 2, platform: process.platform,
     storage: [baseline, captured].map(db => ({
@@ -41,7 +44,4 @@ test("transactional CDC stays within the real hook latency budget without a spoo
     })) }));
   assert.ok(cdcP95 < 10, `hook p95 ${cdcP95}ms exceeds 10ms`);
   assert.ok(cdcP95 - baselineP95 < 2, `CDC adds ${cdcP95 - baselineP95}ms to hook p95`);
-  assert.equal(captured.prepare("SELECT COUNT(*) n FROM events").get().n, 220);
-  assert.equal(captured.prepare("SELECT COUNT(*) n FROM sync_outbox").get().n, 0);
-  assert.equal(captured.prepare("SELECT COUNT(*) n FROM sync_streams").get().n, 0);
 });
