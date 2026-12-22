@@ -265,6 +265,7 @@ for (const mode of ['matched', 'wrong-call-id', 'no-search-hook', 'no-response-s
 
 for (const [mode, status, evidence] of [
   ['full', 'on_time', 'full_body'],
+  ['full-after-choice', 'late', 'unobserved'],
   ['cut', 'unknown', 'no_verified_full_body'],
   ['not-in-search', 'unread', 'no_verified_full_body'],
   ['not-observed', 'unknown', 'unobserved'],
@@ -280,27 +281,33 @@ for (const [mode, status, evidence] of [
         { step_id: 'step-3', before_action: 'PRIVATE ACTION', required: [ref] },
       ] }, ...(mode !== 'not-in-search' && { required_bodies: [{ ...ref, text: body }] }) });
     s.search(text);
-    s.emit('message_end', { message: { role: 'assistant', stopReason: 'toolUse',
-      content: [{ type: 'text', text: '## 시퀀스 다이어그램과 클래스 다이어그램' }] } });
+    const visible = (text, stopReason = 'toolUse') => s.emit('message_end', { message: {
+      role: 'assistant', stopReason, content: [{ type: 'text', text }],
+    } });
+    const illustration = 'We will use a sequence diagram for illustration only.';
+    const choice = '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다.';
+    visible(`## 시퀀스 다이어그램과 클래스 다이어그램\n${illustration}`);
     assert.equal(s.logs.filter(row => row.type === 'action').length, 0);
+    if (mode === 'full-after-choice') visible(choice);
     await (await post(output(mode === 'cut' ? text.slice(0, -1) : text, 'search-call'))).text();
-    s.emit('message_end', { message: { role: 'assistant', stopReason: 'stop',
-      content: [{ type: 'text', text: 'We will use a sequence diagram.' }] } });
+    if (mode !== 'full-after-choice') visible(choice, 'stop');
     assert.equal(s.result(), status);
     assert.equal(s.logs.at(-1).requestEvidence, evidence);
     const search = s.logs.find(row => row.type === 'search');
     assert.deepEqual(search.coverage, [{ ...ref, axis: 'present', candidate: 'present' }]);
     assert.deepEqual(search.readPlan, [{ step_id: 'step-3', required: [ref] }]);
     assert.equal(search.toolCallId, 'search-call');
-    if (mode === 'full') {
+    if (mode === 'full' || mode === 'full-after-choice') {
       const model = s.logs.find(row => row.type === 'model_request_observed');
       const delivery = s.logs.find(row => row.type === 'inline_delivered');
       const action = s.logs.find(row => row.type === 'action');
       assert.equal(model.traceId, search.traceId);
       assert.equal(model.requestId, delivery.requestId);
       assert.equal(delivery.toolCallId, search.toolCallId);
-      assert.ok(delivery.seq < action.seq);
+      assert.equal(delivery.seq < action.seq, mode === 'full');
     }
-    assert.doesNotMatch(JSON.stringify(s.logs), /PRIVATE ACTION/);
+    const logged = JSON.stringify(s.logs);
+    assert.doesNotMatch(logged, /PRIVATE ACTION/);
+    assert.ok(!logged.includes(illustration) && !logged.includes(choice));
   });
 }

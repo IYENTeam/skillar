@@ -14,6 +14,11 @@ test('ignores UML titles, alternatives and illustrations until a choice is made'
     '예시: 시퀀스 다이어그램으로 설명하겠습니다.',
     '## UML 후보\n시퀀스 다이어그램으로 설명하겠습니다.',
     'If needed, we will use a sequence diagram.',
+    'We will use a sequence diagram for illustration only.',
+    '클래스 다이어그램이 아니라 시퀀스 다이어그램을 후보로 고려하겠습니다.',
+    '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다?',
+    '예시: 클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다.',
+    '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다. 예시로만 사용합니다.',
     '> We will use a sequence diagram.',
     '```mermaid\nsequenceDiagram\n```',
     '클래스 다이어그램을 검토하고 시퀀스 다이어그램은 보류했습니다.',
@@ -24,6 +29,8 @@ test('captures committed visible UML prose or concrete authoring input', () => {
   for (const text of [
     '## 실행 흐름\n실행 흐름은 **시퀀스 다이어그램**으로 설명하겠습니다.',
     '클래스 다이어그램을 채택했습니다.',
+    '클래스 다이어그램이 아니라 시퀀스 다이어그램을 사용하겠습니다.',
+    '- **클래스 다이어그램**이 아니라, **시퀀스 다이어그램**을 선택합니다.',
     'We will use a sequence diagram.',
   ]) assert.equal(selectionEvidence(message(text), 'uml-select'), true, text);
   assert.equal(selectionEvidence({ toolName: 'write', input: { content: '```mermaid\nclassDiagram\nclass Order\n```' } }, 'uml-select'), true);
