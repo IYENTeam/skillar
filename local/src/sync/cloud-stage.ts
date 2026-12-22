@@ -8,7 +8,7 @@ import { CloudSyncError } from "./cloud-blobs.js";
 import type { CloudBlobs } from "./cloud-blobs.js";
 import { cloudHome } from "./cloud-connection.js";
 import type { CloudConnection } from "./cloud-connection.js";
-import { coveredRows, snapshotRecords } from "./cloud-documents.js";
+import { coveredRows, sha256, snapshotRecords } from "./cloud-documents.js";
 import { liveStream, stageCdcJob, stageMigrationJob } from "./cloud-jobs.js";
 import { preparedPath, preparedSchema } from "./cloud-prepare.js";
 import { journalHead, readJournal } from "./journal.js";
@@ -147,14 +147,19 @@ export async function stageLive(
     }
     return stage(head.cut, rows, excluded);
   }
-  const after = Math.max(cursor.ack_cut, boundary.cut);
-  const page = readDirectActivity(source, `cloud.consent:${connection.instanceId}:${scope.consentVersion}`, after, head.cut);
+  const after = cursor.ack_cut;
+  const page = readDirectActivity(source, `cloud.consent:${connection.instanceId}:${scope.consentVersion}`, after, head.cut,
+    { domain: head.sourceDomain, grantCut: boundary.cut });
   const rows: ContentRow[] = [];
   let excluded = 0, cut = after, bytes = Buffer.byteLength('{"schemaVersion":2,"rows":[]}');
   let processed = 0;
   const sessionRefFor = (id: string) => activitySessionRef(source, connection.deviceId, head.sourceDomain, id);
-  for (const event of page) {
-    const { rows: documents, excluded: omitted } = await coveredRows(consent, scope, [event], sessionRefFor);
+  for (const { priorGrant, ...event } of page) {
+    const { rows: documents, excluded: omitted } = priorGrant ? {
+      // A deletion carries no before-image or newly consented fields.
+      rows: [{ table: event.table, operation: "delete", key: sha256(`events\0${event.key}`),
+        revision: event.revision, sourceOrder: null, values: null }] satisfies ContentRow[], excluded: 0,
+    } : await coveredRows(consent, scope, [event], sessionRefFor);
     const size = documents.reduce((total, row) => total + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
     if (bytes + size > MAX_CONTENT_BYTES && processed > 0) break;
     rows.push(...documents);

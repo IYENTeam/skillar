@@ -42,15 +42,20 @@ export async function activityCountStatements(
   const payload = [...entries.filter(entry => entry !== null), ...tombstones];
   if (payload.length === 0) return [];
   return [db.prepare(`INSERT INTO activity_count_events
-    (account_id,generation,device_id,source_domain,event_key,revision,batch_id,kind,session_ref,timestamp_ms,partial_count)
+    (account_id,generation,device_id,source_domain,event_key,revision,batch_id,kind,session_ref,timestamp_ms,partial_count,deleted)
     SELECT ?,?,?,?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),?,
-      json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]')
+      json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
+      json_extract(value,'$[2]') IS NULL
     FROM json_each(?) WHERE ${commitGuard}
     ON CONFLICT(account_id,generation,device_id,source_domain,event_key) DO UPDATE SET
-      revision=excluded.revision,batch_id=excluded.batch_id,kind=excluded.kind,
-      session_ref=excluded.session_ref,timestamp_ms=excluded.timestamp_ms,partial_count=excluded.partial_count
+      revision=excluded.revision,deleted=excluded.deleted,
+      batch_id=CASE WHEN excluded.deleted=1 AND activity_count_events.kind IS NOT NULL THEN activity_count_events.batch_id ELSE excluded.batch_id END,
+      kind=COALESCE(excluded.kind,activity_count_events.kind),
+      session_ref=CASE WHEN excluded.deleted=1 THEN activity_count_events.session_ref ELSE excluded.session_ref END,
+      timestamp_ms=COALESCE(excluded.timestamp_ms,activity_count_events.timestamp_ms),
+      partial_count=CASE WHEN excluded.deleted=1 THEN activity_count_events.partial_count ELSE excluded.partial_count END
     WHERE excluded.revision>activity_count_events.revision OR
-      (excluded.revision=activity_count_events.revision AND excluded.kind IS NULL)`)
+      (excluded.revision=activity_count_events.revision AND excluded.deleted=1)`)
     .bind(...identity, stream.batchId, JSON.stringify(payload), stream.commitId)];
 }
 
@@ -65,19 +70,19 @@ export async function readPartialActivityCounts(env: ContentEnv, principal: Inge
       !consent.scope.projectIds.includes(`device:${principal.deviceId}`) || consent.scope.rootIds.length !== 0) {
     throw new ActivityLedgerError("forbidden");
   }
-  const cutoff = Math.max(consent.grantedAtMs, Date.now() - Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000);
+  const cutoff = Date.now() - Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000;
   const args = [principal.accountId, principal.generation, principal.deviceId, sourceDomain,
     Math.max(cutoff, fromMs), toMs, ...(["search", "load"] as const).map(kind => consent.countingKinds?.includes(kind) ? kind : "")];
   const where = `account_id=? AND generation=? AND device_id=? AND source_domain=?
     AND partial_count=1 AND timestamp_ms BETWEEN ? AND ? AND kind IN (?,?)`;
-  const counts = `COUNT(CASE WHEN kind='search' THEN 1 END) AS searches,
-    COUNT(CASE WHEN kind='load' THEN 1 END) AS reads`;
+  const counts = `COUNT(CASE WHEN deleted=0 AND kind='search' THEN 1 END) AS searches,
+    COUNT(CASE WHEN deleted=0 AND kind='load' THEN 1 END) AS reads`;
   const [totals, sessions] = await env.ACTIVITY.batch<Record<string, unknown>>([
     env.ACTIVITY.prepare(`SELECT ${counts} FROM activity_count_events WHERE ${where}`).bind(...args),
     env.ACTIVITY.prepare(`SELECT session_ref AS sessionRef, MAX(timestamp_ms) AS lastEventMs, ${counts}
       FROM activity_count_events WHERE ${where} AND session_ref IS NOT NULL
       GROUP BY session_ref ORDER BY lastEventMs DESC,sessionRef LIMIT 51`).bind(...args),
   ]);
-  return dashboardActivityCountsResultSchema.parse({ ...totals.results[0], omitted: fromMs < cutoff,
+  return dashboardActivityCountsResultSchema.parse({ ...totals.results[0], omitted: fromMs < Math.max(cutoff, consent.grantedAtMs),
     sessions: sessions.results.slice(0, 50), moreSessions: sessions.results.length > 50 });
 }

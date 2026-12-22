@@ -413,3 +413,48 @@ test("switching from full-history to future-only does not send unmarked backlog"
   assert.equal(restored.status, 200);
   assert.deepEqual(restored.body.rows.filter(row => row.table === 'events').map(row => row.values.id), ['future-direct']);
 });
+
+test('direct activity deleted across consent versions keeps its zero-count session', async t => {
+  const f = await fixture(t);
+  const store = createStore(f.db), now = Date.now();
+  const firstGrant = grant(null, { grantedAtMs: now - 1000, contentKinds: ['query'], countingKinds: ['search'] });
+  await f.setConsent(firstGrant);
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  for (let i = 0; i < 5; i++) {
+    if ((await step()).phase === 'caught-up') break;
+  }
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'private-session' }, now);
+  for (const [id, kind] of [['shared-search', 'search'], ['unshared-read', 'load']]) {
+    store.append({ id, ts: now, kind, source: 'mcp', ref: { runtime: 'codex' }, data: {} },
+      { sessionId, method: 'runtime_id' }, store.directActivityGrant());
+  }
+  assert.equal((await step()).phase, 'queued');
+  const sourceDomain = journalHead(f.db).sourceDomain;
+  const read = async () => {
+    const res = await f.remote.api('/v1/activity/dashboard/activity-counts', {
+      sourceDomain, activityWindow: { fromMs: now - 500, toMs: now + 500 },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const before = await read();
+  assert.equal(before.searches, 1);
+  assert.equal(before.sessions.length, 1);
+  const oldBatch = f.calls.findLast(call => call.path === '/v1/activity/batches');
+  await f.setConsent({ ...firstGrant, version: 2, grantedAtMs: now + 1, countingKinds: ['search', 'load'] });
+  // The delete happened before the local client observed the new grant boundary.
+  f.db.exec('DELETE FROM events');
+  assert.equal((await step()).phase, 'queued');
+  const chunk = JSON.parse(f.calls.findLast(call => call.path === '/v1/activity/chunks').body);
+  const deleted = JSON.parse(Buffer.from(chunk.body, 'base64').toString()).rows;
+  assert.deepEqual(deleted.map(({ key, revision, ...rest }) => rest), [
+    { table: 'events', operation: 'delete', sourceOrder: null, values: null },
+  ]);
+  assert.match(deleted[0].key, /^[a-f0-9]{64}$/);
+  const replay = await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body));
+  assert.equal(replay.status, 403);
+  const after = await read();
+  assert.deepEqual(after, { searches: 0, reads: 0, omitted: true, moreSessions: false,
+    sessions: [{ ...before.sessions[0], searches: 0, reads: 0 }] });
+  assert.deepEqual(await read(), after);
+});

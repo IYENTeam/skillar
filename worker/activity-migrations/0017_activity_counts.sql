@@ -10,6 +10,7 @@ CREATE TABLE activity_count_events (
   session_ref TEXT,
   timestamp_ms INTEGER,
   partial_count INTEGER NOT NULL,
+  deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
   PRIMARY KEY (account_id, generation, device_id, source_domain, event_key)
 );
 

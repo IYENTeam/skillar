@@ -112,7 +112,9 @@ export async function runCloudStep(
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
-    bindSource(sourcePath, connection, self.consent.version);
+    bindSource(sourcePath, connection, self.consent.version, self.consent.countingKinds === undefined ? undefined : {
+      kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
+    });
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);

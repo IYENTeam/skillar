@@ -154,7 +154,7 @@ test("count index unifies full and opaque keys and applies an opaque delete dura
   const same = await send({ key: opaqueKey, operation: "upsert", values: {},
     counting: { kind: "search", ts: 100, sessionRef: null, textLength: null } }, 3);
   assert.equal((await f.upload(same)).status, 200);
-  const active = () => f.rows("SELECT event_key FROM activity_count_events WHERE kind='search' ORDER BY event_key");
+  const active = () => f.rows("SELECT event_key FROM activity_count_events WHERE kind='search' AND deleted=0 ORDER BY event_key");
   assert.equal((await active()).length, 2);
   await send({ key: opaqueKey, operation: "delete", values: null }, 4);
   const remaining = await active();
@@ -177,11 +177,11 @@ test("count-only dashboard reads isolate source, session and tenant and persist 
   const request = { sourceDomain: "source", activityWindow: { fromMs: fromMs - 1, toMs } };
   const read = (who = owner, input = request) => f.send(path, input, who);
   const sessionRef = "96182a0a-6311-4130-a630-05c6eacdb75b", key = "a".repeat(64);
-  const send = async (operation, sequence) => {
+  const send = async (operation, sequence, grantStart = fromMs, consentVersion = 1) => {
     const row = { table: "events", key, revision: sequence, sourceOrder: null, operation,
       ...(operation === "delete" ? { values: null } : { values: {}, counting: { kind: "search", ts: now, sessionRef, textLength: 5 } }) };
     const p = await packet({ schemaVersion: 2, rows: [row] },
-      { projectId, range: { fromMs, toMs }, batchId: `dash-${sequence}`, sequence, through: sequence, from: sequence - 1 });
+      { projectId, consentVersion, range: { fromMs: grantStart, toMs }, batchId: `dash-${sequence}`, sequence, through: sequence, from: sequence - 1 });
     assert.equal((await f.upload(p)).status, 200);
     return p;
   };
@@ -192,7 +192,15 @@ test("count-only dashboard reads isolate source, session and tenant and persist 
     sessions: [{ sessionRef, lastEventMs: now, searches: 1, reads: 0 }] });
   assert.equal((await read(other)).body.searches, 0);
   assert.equal((await read(owner, { ...request, sourceDomain: "other" })).body.searches, 0);
-  await send("delete", 2);
-  assert.equal((await f.upload(first)).status, 200);
-  assert.deepEqual((await read()).body, { searches: 0, reads: 0, omitted: true, moreSessions: false, sessions: [] });
+  const nextGrant = now + 1;
+  await f.accounts.prepare(`UPDATE device_consents SET version=2, consent_json=json_set(consent_json,
+    '$.version',2,'$.grantedAtMs',?,'$.countingKinds',json('["search","load"]')) WHERE account_id=?`)
+    .bind(nextGrant, owner.accountId).run();
+  assert.deepEqual((await read()).body.sessions, counted.body.sessions);
+  await send("delete", 2, nextGrant, 2);
+  assert.equal((await f.send("/v1/activity/batches", first.batch)).status, 403);
+  const zero = { searches: 0, reads: 0, omitted: true, moreSessions: false,
+    sessions: [{ sessionRef, lastEventMs: now, searches: 0, reads: 0 }] };
+  assert.deepEqual((await read()).body, zero);
+  assert.deepEqual((await read()).body, zero);
 });
