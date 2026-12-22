@@ -6,7 +6,7 @@ const digestOf = text => createHash('sha256').update(text, 'utf8').digest('hex')
 
 // One instance per run. The pi adapter must supply the final provider payload,
 // not a context snapshot or an intermediate before_provider_request payload.
-export function createReadObserver({ runId, expected, write, captureSearchLink = false }) {
+export function createReadObserver({ runId, expected, write, captureSearchLink = false, captureRequestCoverage = false }) {
   const events = [];
   const attempts = new Map();
   const responseCalls = new Map();
@@ -19,6 +19,7 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
     for (const ref of refs) emit('inline_delivered', { ...ref, toolCallId: id, requestId });
   };
   let traceId;
+  let searchCallId;
   let request;
   let closed = false;
   const emit = (type, fields = {}) => {
@@ -28,13 +29,18 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
     write({ runId, ...event });
   };
   return {
-    search(id, readPlan, toolCallId, content) {
+    search(id, readPlan, toolCallId, content, coverage) {
       if (traceId || typeof id !== 'string' || !id) {
         if (captureSearchLink) emit('search_link', { stage: 'result_not_linked', toolCallId });
         return emit('gap');
       }
       traceId = id;
-      emit('search', readPlan === undefined ? { traceId } : { traceId, readPlan });
+      searchCallId = typeof toolCallId === 'string' ? toolCallId.split('|', 1)[0] : undefined;
+      const safePlan = captureRequestCoverage ? readPlan?.map(step => ({ step_id: step.step_id,
+        required: step.required.filter(ref => expected.some(pin => pin.uri === ref.uri && pin.digest === ref.digest)),
+      })) : readPlan;
+      emit('search', { traceId, ...(captureRequestCoverage && { toolCallId }),
+        ...(safePlan !== undefined && { readPlan: safePlan }), ...(coverage && { coverage }) });
       if (!readPlan || typeof toolCallId !== 'string') {
         if (captureSearchLink) emit('search_link', { stage: 'inline_not_verified', toolCallId });
         return;
@@ -80,8 +86,9 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
         emit('read_failed', { toolCallId });
       } else if (typeof result.body === 'string') {
         const wireDigest = digestOf(result.body);
-        const trailer = wireDigest === attempt.digest ? undefined : splitNextRequired(result.body);
-        if (wireDigest === attempt.digest || (trailer && digestOf(trailer.body) === attempt.digest)) {
+        const pinnedDigest = attempt.digest.replace(/^sha256:/u, '');
+        const trailer = wireDigest === pinnedDigest ? undefined : splitNextRequired(result.body);
+        if (wireDigest === pinnedDigest || (trailer && digestOf(trailer.body) === pinnedDigest)) {
           attempt.state = 'verified';
           attempt.wireDigest = wireDigest;
           if (trailer) emit('next_required', { toolCallId, ...trailer.ref });
@@ -131,11 +138,13 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
       if (captureSearchLink && inlineCalls.size) {
         emit('search_link', { stage: inline.size ? 'request_matched' : 'request_not_matched', requestId });
       }
-      if (!matched.size && !inline.size) return;
+      const observed = captureRequestCoverage && searchCallId && seen.has(searchCallId);
+      if (!observed && !matched.size && !inline.size) return;
       let started = false;
       return () => {
         if (started || closed) return;
         started = true;
+        if (observed) emit('model_request_observed', { requestId, traceId });
         for (const [id, refs] of inline) inlineDelivered(id, refs, requestId);
         for (const toolCallId of matched) {
           const callId = toolCallId.split('|', 1)[0];
@@ -151,7 +160,16 @@ export function createReadObserver({ runId, expected, write, captureSearchLink =
       emit('end', { normal: normal === true });
       closed = true;
       for (const { uri, digest, stepId } of expected) {
-        write({ runId, traceId, uri, digest, stepId, status: classifyRead(events, { uri, digest, stepId }) });
+        const summary = { runId, traceId, uri, digest, stepId, status: classifyRead(events,
+          { uri, digest, stepId, requireRequestCoverage: captureRequestCoverage }) };
+        if (captureRequestCoverage) {
+          const boundary = events.find(event => event.type === 'action' && event.stepId === stepId)?.seq;
+          const before = events.filter(event => event.seq < boundary);
+          summary.requestEvidence = summary.status === 'on_time' ? 'full_body' :
+            normal && !events.some(event => event.type === 'gap') &&
+            before.some(event => event.type === 'model_request_observed') ? 'no_verified_full_body' : 'unobserved';
+        }
+        write(summary);
       }
       attempts.clear();
       responseCalls.clear();

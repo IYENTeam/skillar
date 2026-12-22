@@ -17,7 +17,8 @@ async function bridge() {
   const override = injected();
   const send = sameOriginFetch(destination);
   const observation = discovery ? createSearchObservation({ runtime, destination,
-    file: process.env.SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE }) : undefined;
+    file: process.env.SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE,
+    intentConfig: process.env.SKILLAR_TEST_B_SEARCH_INTENTS }) : undefined;
   let record, refreshing;
   const local = new StdioServerTransport();
   const remote = new StreamableHTTPClientTransport(new URL(destination), {

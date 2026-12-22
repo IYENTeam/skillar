@@ -33,3 +33,23 @@ test('read or final authorization failure preserves the original search and read
   assert.deepEqual((await reply(async () => { throw new Error('not authorized'); })).structuredContent, body);
   assert.deepEqual((await reply(async () => 'private', async () => false)).structuredContent, body);
 });
+
+test('a third-slot UML decision deadline gets a body alongside the first project deadline', async () => {
+  const [project, secondary, uml] = ['project', 'secondary', 'uml-modeling']
+    .map(name => ({ uri: `skill://private/${name}/SKILL.md`, digest: `pinned-${name}` }));
+  const plan = [
+    { before_action: 'Analyze the project', required: [project] },
+    { before_action: 'Inspect dependencies', required: [secondary] },
+    { before_action: 'Choose UML diagram type', required: [uml] },
+    { before_action: 'Choose pack strategy', pack: {}, required: [refs[0]] },
+  ];
+  const search = { discovery: { read_plan: plan } };
+  const checked = [];
+  const result = await inlineRequiredReply(search, plan, async ref => `full ${ref.digest}`, async pinned => {
+    checked.push(...pinned);
+    return true;
+  }, new AbortController().signal);
+  assert.deepEqual(result.structuredContent.required_bodies, [uml, project].map(ref => ({ ...ref, text: `full ${ref.digest}` })));
+  assert.deepEqual(checked.map(({ uri, digest }) => ({ uri, digest })), [uml, project]);
+  assert.deepEqual(result.structuredContent.discovery.read_plan, plan);
+});

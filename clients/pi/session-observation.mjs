@@ -7,10 +7,11 @@ function oneText(content) {
   return content?.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined;
 }
 
-export function searchObservation(content) {
+export function searchObservation(content, expected) {
   // Native MCP prefers content blocks; some pi builds also append structuredContent.
   const traces = new Set();
   const plans = new Map();
+  const coverage = new Map();
   for (const part of content ?? []) {
     if (part.type !== 'text') continue;
     try {
@@ -19,6 +20,15 @@ export function searchObservation(content) {
       if (typeof trace !== 'string' || !trace || trace.length > 128) continue;
       traces.add(trace);
       const plan = result.discovery?.version === 1 && result.discovery.read_plan;
+      if (expected && result.discovery?.version === 1 && Array.isArray(result.discovery.axes)) {
+        const projection = expected.map(({ uri, digest, axisId }) => {
+          const axis = result.discovery.axes.find(axis => axis?.id === axisId);
+          return { uri, digest, axis: !axisId ? 'unknown' : axis ? 'present' : 'absent',
+            candidate: !axisId || (axis && !Array.isArray(axis.candidates)) ? 'unknown' :
+              axis?.candidates.some(ref => ref?.uri === uri && ref.digest === digest) ? 'present' : 'absent' };
+        });
+        coverage.set(JSON.stringify(projection), projection);
+      }
       if (!Array.isArray(plan) || !plan.every(step =>
         typeof step?.step_id === 'string' && typeof step.before_action === 'string' &&
         Array.isArray(step.required) && step.required.every(ref =>
@@ -30,14 +40,16 @@ export function searchObservation(content) {
     } catch { /* not a JSON response block */ }
   }
   if (traces.size !== 1) return {};
-  return { traceId: [...traces][0], readPlan: plans.size === 1 ? [...plans.values()][0] : undefined };
+  return { traceId: [...traces][0], readPlan: plans.size === 1 ? [...plans.values()][0] : undefined,
+    ...(coverage.size === 1 && { coverage: [...coverage.values()][0] }) };
 }
 
 // Register last in a controlled, non-persisted pi profile. Pi's payload hook
 // chains modifiers; earlier observers cannot attest to what later modifiers send.
 export function attachReadObservation(pi, { runId, expected, write, actionSteps,
   searchTool = 'mcp_skillar_search_skills', readServer = 'skillar', responsesEndpoint,
-  captureUmlChoiceExcerpts = false, captureSearchLink = false, captureSearchRoute = false }) {
+  captureUmlChoiceExcerpts = false, captureSearchLink = false, captureSearchRoute = false,
+  captureRequestCoverage = false }) {
   let observer, pending, requestSequence = 0, started = false;
   const executions = new Map();
   let sawSearchCall = false;
@@ -61,7 +73,7 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
       return;
     }
     started = true;
-    observer = createReadObserver({ runId, expected, write, captureSearchLink });
+    observer = createReadObserver({ runId, expected, write, captureSearchLink, captureRequestCoverage });
   });
   pi.on('tool_call', event => {
     if (!observer) return;
@@ -85,9 +97,10 @@ export function attachReadObservation(pi, { runId, expected, write, actionSteps,
     const execution = executions.get(event.toolCallId);
     executions.delete(event.toolCallId);
     if (execution === 'search') {
-      const { traceId, readPlan } = event.isError ? {} : searchObservation(event.content);
+      const { traceId, readPlan, coverage } = event.isError ? {} :
+        searchObservation(event.content, captureRequestCoverage ? expected : undefined);
       searchLink(event.isError ? 'tool_error' : 'tool_returned', { toolCallId: event.toolCallId });
-      observer.search(traceId, readPlan, event.toolCallId, event.content);
+      observer.search(traceId, readPlan, event.toolCallId, event.content, coverage);
     }
     if (execution === 'read') observer.readResult(event.toolCallId, { failed: event.isError, body: oneText(event.content) });
   });

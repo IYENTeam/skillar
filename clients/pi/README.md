@@ -52,3 +52,27 @@ sufficient. WebSocket or a provider that bypasses global `fetch` cannot
 confirm delivery. Before counting any official run, check a live preflight
 for `search`, `read`, `delivered` (with `requestId`), `action` and a normal
 `end` under one `runId`, in the expected order. Do not use raw trace mode.
+
+For a masked dev TEST B comparison, set `SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE`
+(to a fresh per-run file in a private directory) and `SKILLAR_TEST_B_SEARCH_INTENTS`
+(on the bridge, a JSON object with `project` and `uml` arrays of predeclared
+literal aliases). Pin the same aliases before comparing revisions. Matching is
+case-insensitive on normalized `current_task` and `next_action` at the first
+actual dispatch; `absent` means none of the fixture aliases matched, not that a
+model judged the actor's intent. Missing config or unobserved inputs are
+`unknown`. Join `search_sent` to the server receipt by `callId`, require one of
+each, then join `search_settled` to the pi `search` by `traceId`. Do not use
+nearest timestamps or infer search intent from the server's response.
+
+For this comparison use `captureRequestCoverage: true` with `responsesEndpoint`
+and add the expected `axisId` to each fixture reference (where applicable).
+Keep `captureUmlChoiceExcerpts` off. The masked `search` event includes pinned
+candidate coverage and plan references without action labels. Match the
+provider `requestId` across `model_request_observed` and `inline_delivered` or
+`delivered`, then compare their sequence to the earliest matching `action`
+within that `runId`. `no_verified_full_body` means at least one accepted
+request was observed before action without a verified full-body delivery;
+`unobserved` means the available evidence cannot make that distinction.
+Apply the same observer and fixture, including fixed URI/digest, action matcher,
+client, catalog, model and settings, on both sides. Do not count old logs that
+lack these fields as negative evidence.

@@ -4,7 +4,25 @@ import { randomUUID } from 'node:crypto';
 export const searchCallKey = 'sh.skillar/dev-search-call-id';
 const isUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 
-export function createSearchObservation({ runtime, destination, file, write }) {
+function intentMatcher(config) {
+  if (!config || config.length > 8192) return;
+  try {
+    const rules = JSON.parse(config);
+    const keys = ['project', 'uml'];
+    if (!keys.every(key => Array.isArray(rules[key]) && rules[key].length &&
+      rules[key].every(term => typeof term === 'string' && term.trim()))) return;
+    const normalize = text => text.normalize('NFKC').toLowerCase().trim();
+    return args => Object.fromEntries(keys.map(key => {
+      const fields = [args?.current_task, args?.next_action];
+      return [key, fields.every(field => typeof field !== 'string') ? 'unknown' :
+        rules[key].some(term => fields.some(field => typeof field === 'string' &&
+          normalize(field).includes(normalize(term)))) ? 'present' : 'absent'];
+    }));
+  } catch { /* Invalid observer configuration is inconclusive. */ }
+}
+
+export function createSearchObservation({ runtime, destination, file, write, intentConfig }) {
+  const matchIntent = intentMatcher(intentConfig);
   if (runtime !== 'pi' || destination !== 'https://dev.skillar.sh/mcp' || !file) return;
   let gap = false;
   const record = (type, fields) => {
@@ -34,7 +52,10 @@ export function createSearchObservation({ runtime, destination, file, write }) {
       try { message = JSON.parse(body); } catch { return; }
       const callId = pending.get(message?.id);
       if (!callId || message.params?._meta?.[searchCallKey] !== callId) return;
-      record('search_sent', { callId, ordinal: ++sent });
+      const ordinal = ++sent;
+      record('search_sent', { callId, ordinal, ...(ordinal === 1 && {
+        intents: matchIntent?.(message.params.arguments) ?? { project: 'unknown', uml: 'unknown' },
+      }) });
     },
     settle(id, result) {
       const callId = pending.get(id);

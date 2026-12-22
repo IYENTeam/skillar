@@ -7,6 +7,7 @@ export function inlineRequiredEnabled(origin: string, issuer: string, configured
 
 export const inlineSearchReplyMaxBytes = 48 * 1024;
 const encoder = new TextEncoder();
+const selectionDeadline = /^(?:before\s+)?(?:choos(?:e|ing)|select(?:ing)?)\b|(?:선택|선정|결정)(?:\s*(?:하기)?\s*전)?$/iu;
 
 function reply(body: Record<string, unknown>) {
   return { content: [{ type: "text" as const, text: JSON.stringify(body) }], structuredContent: body };
@@ -19,7 +20,10 @@ export async function inlineRequiredReply(body: Record<string, unknown>, plan: D
   const fits = (value: ReturnType<typeof reply>) => encoder.encode(JSON.stringify(value)).length <= inlineSearchReplyMaxBytes;
   if (!fits(original)) return original;
   // Pack-only deadlines must still follow the existing pack loading path.
-  const refs = plan.filter(step => !step.pack).flatMap(step => step.required)
+  const eligible = plan.filter(step => !step.pack);
+  const prioritized = eligible.filter(step => selectionDeadline.test(step.before_action));
+  const remaining = eligible.filter(step => !selectionDeadline.test(step.before_action));
+  const refs = [...prioritized, ...remaining].flatMap(step => step.required)
     .filter(ref => ref.uri.endsWith("/SKILL.md")).slice(0, 2);
   const required_bodies: (DiscoveryRef & { text: string })[] = [];
   for (const ref of refs) {

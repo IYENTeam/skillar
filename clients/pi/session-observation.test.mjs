@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import * as zlib from 'node:zlib';
 import { attachReadObservation } from './session-observation.mjs';
+import { selectionEvidence } from './selection-evidence.mjs';
 
 const body = '# Full skill body\n';
 const uri = 'skill://private/fixture/version/SKILL.md';
@@ -259,5 +260,44 @@ for (const mode of ['matched', 'wrong-call-id', 'no-search-hook', 'no-response-s
     assert.deepEqual(stages, mode === 'no-search-hook' ? ['tool_call_not_observed'] :
       ['tool_called', 'tool_returned', mode === 'wrong-call-id' ? 'request_not_matched' : 'request_matched']);
     assert.doesNotMatch(JSON.stringify(s.logs), /Full skill body/);
+  });
+}
+
+for (const [mode, status, evidence] of [
+  ['full', 'on_time', 'full_body'],
+  ['cut', 'unknown', 'no_verified_full_body'],
+  ['not-in-search', 'unread', 'no_verified_full_body'],
+  ['not-observed', 'unknown', 'unobserved'],
+]) {
+  responsesTest(`masked pinned UML evidence: ${mode}`, async () => {
+    globalThis.fetch = async () => sse(mode === 'not-observed' ? ': ping\n\n' : created);
+    const ref = { uri, digest };
+    const s = session({ responsesEndpoint: endpoint, captureSearchLink: true, captureRequestCoverage: true,
+      actionSteps: event => selectionEvidence(event, 'uml-select') ? ['uml-select'] : [],
+      expected: [{ ...ref, axisId: 'uml', stepId: 'uml-select' }] });
+    const text = JSON.stringify({ trace_id: 'trace', discovery: { version: 1,
+      axes: [{ id: 'uml', candidates: [ref] }], read_plan: [
+        { step_id: 'step-3', before_action: 'PRIVATE ACTION', required: [ref] },
+      ] }, ...(mode !== 'not-in-search' && { required_bodies: [{ ...ref, text: body }] }) });
+    s.search(text);
+    await (await post(output(mode === 'cut' ? text.slice(0, -1) : text, 'search-call'))).text();
+    s.emit('message_end', { message: { role: 'assistant', stopReason: 'stop',
+      content: [{ type: 'text', text: 'We will use a sequence diagram.' }] } });
+    assert.equal(s.result(), status);
+    assert.equal(s.logs.at(-1).requestEvidence, evidence);
+    const search = s.logs.find(row => row.type === 'search');
+    assert.deepEqual(search.coverage, [{ ...ref, axis: 'present', candidate: 'present' }]);
+    assert.deepEqual(search.readPlan, [{ step_id: 'step-3', required: [ref] }]);
+    assert.equal(search.toolCallId, 'search-call');
+    if (mode === 'full') {
+      const model = s.logs.find(row => row.type === 'model_request_observed');
+      const delivery = s.logs.find(row => row.type === 'inline_delivered');
+      const action = s.logs.find(row => row.type === 'action');
+      assert.equal(model.traceId, search.traceId);
+      assert.equal(model.requestId, delivery.requestId);
+      assert.equal(delivery.toolCallId, search.toolCallId);
+      assert.ok(delivery.seq < action.seq);
+    }
+    assert.doesNotMatch(JSON.stringify(s.logs), /PRIVATE ACTION/);
   });
 }

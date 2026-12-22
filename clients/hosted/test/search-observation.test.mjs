@@ -61,3 +61,26 @@ test('a failed write leaves the session incomplete', () => {
   assert.equal(events.at(-1).gap, true);
   assert.equal(classifySearch({ events, received: [], routes: [], coverageComplete: true }), 'unknown');
 });
+
+for (const [name, args, intents] of [
+  ['both', { current_task: 'PRIVATE Fixture Project', next_action: 'Choose UML type' }, { project: 'present', uml: 'present' }],
+  ['missing UML', { current_task: 'PRIVATE Fixture Project' }, { project: 'present', uml: 'absent' }],
+  ['unobserved', { query: 'PRIVATE Fixture Project UML' }, { project: 'unknown', uml: 'unknown' }],
+]) {
+  test(`classifies ${name} only on first dispatch without logging inputs`, () => {
+    const rows = [];
+    const bridge = createSearchObservation({ runtime: 'pi', destination: 'https://dev.skillar.sh/mcp',
+      file: 'fixture', write: row => rows.push(row),
+      intentConfig: JSON.stringify({ project: ['Fixture Project'], uml: ['UML'] }) });
+    const request = bridge.outbound({ id: 1, method: 'tools/call', params: { name: 'search_skills', arguments: args } });
+    bridge.dispatch(JSON.stringify(request));
+    bridge.dispatch(JSON.stringify(request));
+    const sent = rows.filter(row => row.type === 'search_sent');
+    assert.equal(sent[0].callId, request.params._meta[searchCallKey]);
+    assert.deepEqual(sent[0].intents, intents);
+    assert.equal(sent[1].callId, sent[0].callId);
+    assert.equal(sent[1].ordinal, 2);
+    assert.equal(sent[1].intents, undefined);
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE|Fixture Project|Choose UML type/);
+  });
+}

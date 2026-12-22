@@ -1,11 +1,12 @@
 // The adapter emits these events only for a single run, in pi event order.
 // A delivered event requires the full pinned body in a model request and a response start.
-export function classifyRead(events, { uri, digest, stepId }) {
+export function classifyRead(events, { uri, digest, stepId, requireRequestCoverage = false }) {
   let previous = -1;
   let boundary;
   let ended = false;
   let delivered;
   let inlineReady = false;
+  let observedBeforeAction = false;
   const attempts = new Map();
   for (const event of events) {
     if (!Number.isSafeInteger(event.seq) || event.seq <= previous || ended || event.type === "gap") return "unknown";
@@ -15,6 +16,8 @@ export function classifyRead(events, { uri, digest, stepId }) {
       ended = true;
     } else if (event.type === "action" && event.stepId === stepId) {
       boundary ??= event.seq;
+    } else if (event.type === 'model_request_observed' && boundary === undefined) {
+      observedBeforeAction = true;
     } else if ((event.type === "inline_ready" || event.type === "inline_delivered") && event.uri === uri &&
         event.digest === digest.replace(/^sha256:/u, "")) {
       inlineReady = true;
@@ -37,6 +40,6 @@ export function classifyRead(events, { uri, digest, stepId }) {
   if (!ended || boundary === undefined) return "unknown";
   if (delivered !== undefined) return delivered < boundary ? "on_time" : "late";
   if (inlineReady) return "unknown";
-  if (attempts.size === 0) return "unread";
+  if (attempts.size === 0) return requireRequestCoverage && !observedBeforeAction ? "unknown" : "unread";
   return [...attempts.values()].every(state => state === "failed") ? "failed" : "unknown";
 }
