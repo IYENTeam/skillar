@@ -16,9 +16,9 @@ async function bridge() {
   const store = credentialStore(destination, backend, runtime);
   const override = injected();
   const send = sameOriginFetch(destination);
-  const observation = discovery ? createSearchObservation({ runtime, destination,
+  const observation = createSearchObservation({ runtime, destination,
     file: process.env.SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE,
-    intentConfig: process.env.SKILLAR_TEST_B_SEARCH_INTENTS }) : undefined;
+    intentConfig: process.env.SKILLAR_TEST_B_SEARCH_INTENTS });
   let record, refreshing;
   const local = new StdioServerTransport();
   const remote = new StreamableHTTPClientTransport(new URL(destination), {

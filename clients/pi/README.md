@@ -56,7 +56,11 @@ for `search`, `read`, `delivered` (with `requestId`), `action` and a normal
 For a masked dev TEST B comparison, set `SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE`
 (to a fresh per-run file in a private directory) and `SKILLAR_TEST_B_SEARCH_INTENTS`
 (on the bridge, a JSON object with `project` and `uml` arrays of predeclared
-literal aliases). Pin the same aliases before comparing revisions. Matching is
+literal aliases). The observer is independent of `--discovery-v1`: it adds
+only the receipt correlation ID to search metadata and does not negotiate
+an otherwise disabled contract. An older server without receipt support
+cannot confirm receipt even when the bridge records a dispatch. Pin the same
+aliases before comparing revisions. Matching is
 case-insensitive on normalized `current_task` and `next_action` at the first
 actual dispatch; `absent` means none of the fixture aliases matched, not that a
 model judged the actor's intent. Missing config or unobserved inputs are

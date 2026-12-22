@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:https';
-import { chmod, mkdtemp, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ const authSeen = [];
 const refs = ['readable', 'second', 'third'].map(name => ({ uri: `skill://fixture/${name}`, digest: name }));
 const steps = refs.map((ref, i) => ({ step_id: `step-${i + 1}`, before_action: `Fixture action ${i + 1}`, required: [ref] }));
 const plan = { discovery: { version: 1, read_plan: steps } };
+let observedRequests;
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'skillar-hosted-test-'));
   cert = join(root, 'cert.pem');
@@ -43,6 +44,12 @@ before(async () => {
     for await (const chunk of req) raw += chunk;
     const { id, method, params } = JSON.parse(raw);
     if (id === undefined) return res.writeHead(202).end();
+    if (method === 'tools/call' && params.arguments?.observeFixture === true) {
+      observedRequests.push(params);
+      const result = { trace_id: 'ffffffff-ffff-4fff-afff-ffffffffffff',
+        ...(params._meta?.['sh.skillar/discovery-version'] === 1 ? plan : {}) };
+      return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result } });
+    }
     if (method === 'resources/read' && params.uri === refs[2].uri) {
       return json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Fixture read failure' } });
     }
@@ -128,6 +135,50 @@ test('discovery is opt-in, pi-only, and preserves existing search metadata', asy
     } finally {
       await client.close();
     }
+  }
+});
+
+test('the same dev pi observer correlates one search without changing either discovery contract', async () => {
+  const home = await mkdtemp(join(root, 'observe-'));
+  const preload = join(home, 'route.mjs');
+  // Exercise the dev-only guard without reaching a live endpoint.
+  await writeFile(preload, `const fetch = globalThis.fetch; globalThis.fetch = (input, init) => {
+    if (String(input) !== 'https://dev.skillar.sh/mcp') throw new Error('Unexpected fixture destination');
+    return fetch(${JSON.stringify(url)}, init);
+  };`);
+  const discoveryKey = 'sh.skillar/discovery-version';
+  const callKey = 'sh.skillar/dev-search-call-id';
+  for (const flag of [[], ['--discovery-v1']]) {
+    const args = { current_task: 'Fixture project', next_action: 'Choose UML', observeFixture: true };
+    const results = [];
+    for (const observe of [false, true]) {
+      observedRequests = [];
+      const file = join(home, `events-${flag.length}.jsonl`);
+      const client = new Client({ name: 'fixture-client', version: '1' });
+      const transport = new StdioClientTransport({ command: 'bun',
+        args: ['--no-env-file', '--preload', preload, entrypoint, 'pi', 'https://dev.skillar.sh/mcp', 'file', ...flag],
+        env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected',
+          SKILLAR_TEST_B_SEARCH_OBSERVATION_FILE: observe ? file : '',
+          SKILLAR_TEST_B_SEARCH_INTENTS: JSON.stringify({ project: ['Fixture project'], uml: ['UML'] }) } });
+      try {
+        await client.connect(transport, { timeout: 10000 });
+        results.push(await client.callTool({ name: 'search_skills', arguments: args }));
+      } finally { await client.close(); }
+      assert.equal(observedRequests.length, 1);
+      const [received] = observedRequests;
+      assert.deepEqual(received.arguments, args);
+      assert.equal(received._meta?.[discoveryKey], flag.length ? 1 : undefined);
+      if (observe) {
+        const log = await readFile(file, 'utf8');
+        const rows = log.trim().split('\n').map(JSON.parse);
+        const sent = rows.filter(row => row.type === 'search_sent');
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].callId, received._meta[callKey]);
+        assert.deepEqual(sent[0].intents, { project: 'present', uml: 'present' });
+        assert.doesNotMatch(log, /Fixture project|Choose UML|fixture-injected/);
+      } else assert.equal(received._meta?.[callKey], undefined);
+    }
+    assert.deepEqual(results[0], results[1]);
   }
 });
 

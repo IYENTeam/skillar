@@ -280,6 +280,9 @@ for (const [mode, status, evidence] of [
         { step_id: 'step-3', before_action: 'PRIVATE ACTION', required: [ref] },
       ] }, ...(mode !== 'not-in-search' && { required_bodies: [{ ...ref, text: body }] }) });
     s.search(text);
+    s.emit('message_end', { message: { role: 'assistant', stopReason: 'toolUse',
+      content: [{ type: 'text', text: '## 시퀀스 다이어그램과 클래스 다이어그램' }] } });
+    assert.equal(s.logs.filter(row => row.type === 'action').length, 0);
     await (await post(output(mode === 'cut' ? text.slice(0, -1) : text, 'search-call'))).text();
     s.emit('message_end', { message: { role: 'assistant', stopReason: 'stop',
       content: [{ type: 'text', text: 'We will use a sequence diagram.' }] } });
