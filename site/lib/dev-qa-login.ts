@@ -66,6 +66,8 @@ export async function devQaLogin(request: Request, env: { readonly ACCOUNTS?: D1
 <button formaction="${DEV_QA_LOGIN_PATH}?account=b">Sign in as QA B</button></form></main></html>`, {
       headers: {
         ...headers, 'content-type': 'text/html; charset=utf-8',
+        // A native same-origin form POST must retain its Origin for the check above.
+        'referrer-policy': 'same-origin',
         'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       },
     });
