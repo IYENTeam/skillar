@@ -89,7 +89,7 @@ function RecentRemoval({ result }: { result: RemovalView }) {
         : "해제 결과를 아직 확인하지 못했습니다.")),
     outcome !== "complete" && h("button", { type: "button", className: "button secondary", disabled: checking,
       onClick: () => void result.refresh() }, "상태 다시 확인"),
-    outcome === "complete" && h("button", { type: "button", className: "button secondary",
+    result.canDismiss && outcome !== "retry" && h("button", { type: "button", className: "button secondary",
       onClick: () => result.dismiss(record.id) }, "결과 닫기"));
 }
 

@@ -36,6 +36,7 @@ export type RemovalView = {
   connection: { name: string; revokedAt: number | null; expiresAt: number };
   present: boolean | null;
   checking: boolean;
+  canDismiss: boolean;
   outcome: ReturnType<typeof removalOutcome>;
   refresh: () => Promise<void>;
   dismiss: (id: string) => void;

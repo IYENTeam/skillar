@@ -21,6 +21,7 @@ async function scenario(kind, exit) {
   let applied = false, deletes = 0, reads = 0;
   const rejected = exit === "rejected";
   const stay = exit === "stay";
+  const recover = exit === "recover";
   try {
     await context.route(`${origin}/**`, async route => {
       const path = new URL(route.request().url()).pathname;
@@ -36,6 +37,7 @@ async function scenario(kind, exit) {
         assert.equal(route.request().method(), "DELETE");
         deletes++;
         if (rejected) return json({ error: "rate_limited" }, 429);
+        if (recover && deletes === 1) return route.abort("internetdisconnected");
         received.resolve();
         await release.promise;
         try { await json(kind === "oauth" ? { revoked: true } : { ok: true }); } catch { /* The tab may be gone. */ }
@@ -63,7 +65,11 @@ async function scenario(kind, exit) {
       await page.getByRole("button", { name: "스킬 배정 관리", exact: true }).click();
       await page.getByRole("button", { name: "Synthetic skill 배정 해제" }).click();
     }
-    if (!rejected) {
+    if (recover) {
+      const recent = page.getByRole("region", { name: "직전 해제 요청" });
+      await recent.getByText(kind === "oauth" ? /현재 상태: 활성/ : /현재 상태: 이 버전이 배정되어 있습니다/).waitFor();
+      await page.reload();
+    } else if (!rejected) {
       await received.promise; // Hold only DELETE; the navigation and subsequent GET remain unblocked.
       if (exit === "close") {
         await page.close();
@@ -98,7 +104,31 @@ async function scenario(kind, exit) {
       assert.equal(deletes, 1);
       if (panel) assert.ok(await panel.evaluate(node => node.isConnected), "Status check remounted the assignment panel");
     }
-    if (stay) {
+    const dismiss = result.getByRole("button", { name: "결과 닫기", exact: true });
+    if (recover) {
+      const reopen = kind === "oauth"
+        ? page.getByRole("button", { name: "Synthetic agent 연결 해제", exact: true })
+        : page.getByRole("button", { name: "Synthetic skill 배정 해제" });
+      await reopen.waitFor();
+      assert.equal(await reopen.isEnabled(), false);
+      const before = reads;
+      await dismiss.click();
+      await result.waitFor({ state: "detached" });
+      assert.equal(reads, before, "Closing the result does not request server state");
+      assert.equal(deletes, 1, "Closing the result does not send another DELETE");
+      assert.equal(await reopen.isEnabled(), true);
+      await page.reload();
+      await reopen.waitFor();
+      assert.equal(await result.count(), 0, "The dismissed result does not return on reload");
+      assert.equal(await reopen.isEnabled(), true);
+      applied = true;
+      release.resolve();
+      await reopen.click();
+      if (kind === "oauth") await page.getByRole("button", { name: "연결 해제 확인", exact: true }).click();
+      await result.getByText("직전 결과: 해제 완료").waitFor();
+      assert.equal(deletes, 2, "A new DELETE requires explicit user action");
+    } else if (stay) {
+      assert.equal(await dismiss.count(), 0, "An in-flight request remains tracked even after a successful GET");
       const finished = page.waitForEvent("requestfinished", request => request.method() === "DELETE");
       applied = true;
       release.resolve();
@@ -122,6 +152,6 @@ async function scenario(kind, exit) {
 try {
   await scenario("assignment", "stay");
   for (const kind of ["oauth", "assignment"]) {
-    for (const exit of ["navigate", "close", "rejected"]) await scenario(kind, exit);
+    for (const exit of ["recover", "navigate", "close", "rejected"]) await scenario(kind, exit);
   }
 } finally { await browser.close(); }

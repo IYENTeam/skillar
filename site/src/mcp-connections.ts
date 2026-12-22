@@ -190,6 +190,7 @@ async function mount(): Promise<void> {
   const agent = q<HTMLSelectElement>("#mcp-agent"), command = q<HTMLElement>("#mcp-command");
   let model = initialModel;
   let removal = storedRemoval();
+  let removalInFlight: string | null = null;
   let present: boolean | null = null;
   let checking = false;
   let requestSequence = 0;
@@ -197,8 +198,12 @@ async function mount(): Promise<void> {
   const removalView = (): RemovalView | null => {
     const connection = model.connections.find(item => item.connectionId === removal?.target.connectionId);
     if (!removal || connection?.kind !== "oauth") return null;
-    return { record: removal, connection, present, checking, outcome: removalOutcome(removal, present), refresh: load, dismiss: dismissRemoval };
+    return { record: removal, connection, present, checking, outcome: removalOutcome(removal, present),
+      canDismiss: canDismissRemoval(), refresh: load, dismiss: dismissRemoval };
   };
+  function canDismissRemoval() {
+    return removal !== null && present !== null && !checking && removalInFlight !== removal.id;
+  }
   const renderCommand = () => {
     command.textContent = model.resource === null ? "" : agent.value === "codex"
       ? `codex mcp add skillar --url ${model.resource}`
@@ -292,6 +297,7 @@ async function mount(): Promise<void> {
   }
   function beginRemoval(target: RemovalTarget) {
     removal = { target, id: crypto.randomUUID(), rejected: false };
+    removalInFlight = removal.id;
     present = null;
     ++requestSequence;
     checking = false;
@@ -300,6 +306,7 @@ async function mount(): Promise<void> {
     return removal.id;
   }
   function settleRemoval(id: string, error?: unknown) {
+    if (removalInFlight === id) removalInFlight = null;
     if (removal?.id !== id) return;
     // Admission throttles before dispatching either DELETE. Transport errors and upstream 5xx may hide an applied write.
     if (error instanceof ConnectionsRequestError && error.status === 429 && error.code === "rate_limited") {
@@ -309,7 +316,7 @@ async function mount(): Promise<void> {
     void load();
   }
   function dismissRemoval(id: string) {
-    if (removal?.id !== id) return;
+    if (removal?.id !== id || !canDismissRemoval()) return;
     if (storedRemoval()?.id === id) storeRemoval(null);
     removal = null;
     render();
