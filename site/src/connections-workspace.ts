@@ -1,9 +1,10 @@
 import type { RemovalTarget, RemovalView } from "./removal-result";
 import {createElement as h} from "react";
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "./mcp-connections";
 import { connectionStatus } from "./mcp-connections";
-import { readProfiles, describeFailure, isUnauthorized } from "./dashboard/api";
+import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDisabled, isUnauthorized } from "./dashboard/api";
 import { ConnectDevice, DeviceCard } from "./dashboard/devices";
 import type { DeviceState } from "./dashboard/devices";
 import { describeConsent } from "./dashboard/consent";
@@ -16,7 +17,7 @@ import { ConnectionAssignments } from "./connection-assignments";
 type Row = {
   readonly id: string; readonly name: string; readonly kind: string;
   readonly status: string; readonly scope: string; readonly created: number;
-  readonly lastUsedAt?: number | null; readonly localOnly?: boolean;
+  readonly lastUsedAt?: number | null; readonly uploadAllowed?: boolean;
   readonly device?: DeviceState;
   readonly mcp?: Model["connections"][number];
 };
@@ -35,6 +36,12 @@ const relative = (seconds: number) => {
 };
 const statusText = { active: "활성", expired: "만료", revoked: "해제됨" } as const;
 
+const method = (row: Row) => row.mcp?.kind === "oauth" ? "브라우저 승인" : row.mcp ? "토큰" : "기기";
+const activity = (row: Row, ingestEnabled: boolean) => (row.mcp?.recordActivity ?? (ingestEnabled && row.uploadAllowed)) ? "허용" : "꺼짐";
+const expiryFormat = new Intl.DateTimeFormat("ko-KR", {
+  year: "numeric", month: "2-digit", day: "2-digit", timeZone: KST_TIME_ZONE,
+});
+
 export function connectionRows(model: Model, devices: readonly DeviceState[], now: number): readonly Row[] {
   return [
     ...devices.map(device => ({
@@ -43,8 +50,8 @@ export function connectionRows(model: Model, devices: readonly DeviceState[], no
       name: device.label?.trim() ? device.label.trim() : `이름 없음 · ${device.deviceId.slice(0, 6)}`,
       kind: "기기",
       status: device.revokedAt === null ? "활성" : "해제됨",
-      scope: describeConsent(device.consent), created: device.createdAt,
-      lastUsedAt: device.lastUsedAt, localOnly: device.consent.mode === "local-only", device,
+      scope: "—", created: device.createdAt,
+      lastUsedAt: device.lastUsedAt, uploadAllowed: device.consent.mode === "managed-content", device,
     })),
     ...model.connections.map(mcp => ({
       id: mcp.connectionId, name: mcp.name, kind: mcp.kind === "oauth" ? "OAuth" : "개인 토큰",
@@ -98,6 +105,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const [devices, setDevices] = useState<readonly DeviceState[]>([]);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState("");
+  const [activityDisabled, setActivityDisabled] = useState(false);
   const [ingestEnabled, setIngestEnabled] = useState(false);
   const [revision, setRevision] = useState(0);
   const [, refreshClock] = useState(0);
@@ -105,7 +113,11 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const signal = useRef(new AbortController());
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (selected !== null) setOpener(document.querySelector<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`));
+    if (selected !== null) {
+      const buttons = document.querySelectorAll<HTMLElement>(`[data-assignment-connection="${CSS.escape(selected)}"], .connection-row[data-id="${CSS.escape(selected)}"]`);
+      const visible = Array.from(buttons).filter(button => button.getClientRects().length > 0);
+      setOpener(previous => previous && visible.includes(previous) ? previous : visible[0] ?? null);
+    }
   }, [selected, model.connections, devices]);
   useEffect(() => {
     const restore = () => setView(readView());
@@ -121,10 +133,14 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
         label: device.label ?? null, lastUsedAt: device.lastUsedAt ?? null })));
       setIngestEnabled(result.ingestEnabled);
       setFailure("");
+      setActivityDisabled(false);
     }).catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (isUnauthorized(error)) { onUnauthorized(); return; }
-      setFailure(describeFailure(error, "기기 조회"));
+      const disabled = isActivityDisabled(error);
+      setActivityDisabled(disabled);
+      if (disabled) { setDevices([]); setIngestEnabled(false); }
+      setFailure(disabled ? "" : describeFailure(error, "기기 조회"));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [revision]);
@@ -167,74 +183,104 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const inPanel = removal && selected === removal.record.target.connectionId && current;
   const blockedRemoval = removal?.outcome === "unknown" ? removal.record.target : null;
   const assignable = rows.filter(row => row.mcp?.kind === "oauth" && row.status === "활성" && row.mcp.scopes.includes("skills:read"));
+  const assignmentAction = (row: Row) => assignable.includes(row) && h("button", {
+    className: "connection-assign-action", type: "button", "data-assignment-connection": row.id,
+    onClick: (event: MouseEvent) => {
+      if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
+      select(row.id);
+    },
+  }, "스킬 배정 관리");
+  const revokeBlocked = (id: string) => model.revoking !== null ||
+    (blockedRemoval?.kind === "connection" && blockedRemoval.connectionId === id);
+  const rowActions = (row: Row) => h("div", { className: "connection-row-actions" }, assignmentAction(row), revokeAction(row));
+  const revokeAction = (row: Row) => row.mcp && h("button", {
+    className: "connection-revoke", type: "button", "data-id": row.id, "data-action": "revoke",
+    "aria-label": `${row.name} 연결 해제`, disabled: revokeBlocked(row.id),
+  }, "해제");
+  const revokeTarget = rows.find(row => row.mcp && row.id === model.confirming);
   const columns: readonly TableColumn<Row>[] = [
-    { id: "name", label: "이름 / 토큰", value: row => row.name, render: row =>
+    { id: "name", label: "이름", value: row => row.name, render: row =>
       h("button", { type: "button", className: "connection-row", "data-id": row.id, "data-name": "",
         onClick: (event: MouseEvent) => {
           if (event.currentTarget instanceof HTMLElement) setOpener(event.currentTarget);
           select(row.id);
-        } }, row.name) },
-    { id: "kind", label: "종류", value: row => row.kind, render: row =>
-      h("span", { className: "kind-badge" },
-        iconEl(row.kind === "개인 토큰" ? "key-round" : row.kind === "OAuth" ? "shield-check" : "monitor"),
-        h("span", { className: "kind-badge__text" }, row.kind)) },
+        } }, iconEl(!row.mcp || row.mcp.kind === "oauth" ? "monitor" : "key-round"), h("span", { className: "connection-row-name", title: row.name }, row.name)) },
+    { id: "kind", label: "연결 방식", value: method },
     { id: "status", label: "상태", value: row => row.status, render: row =>
       row.status === "활성" || row.status === "해제됨"
         ? h("span", { className: `status-badge status-badge--${row.status === "활성" ? "active" : "revoked"}` },
             iconEl(row.status === "활성" ? "circle-check" : "circle-x"), h("span", { className: "status-badge__text" }, row.status))
         : h(Pill, null, row.status) },
-    { id: "scope", label: "범위", value: row => row.scope, render: row =>
-      // 로컬 전용은 문장 대신 아이콘 하나(툴팁에 설명). 다른 동의는 기존 문장 유지.
-      row.localOnly
-        ? h("span", { className: "scope-local", title: "로컬 전용. 아무것도 업로드하지 않습니다." },
-            iconEl("cloud-off"), h("span", { className: "sr-only" }, "로컬 전용. 아무것도 업로드하지 않습니다."))
-        : row.scope },
-    // 좁은 상대 시각 열("방금/12일 전"). 아직 기록이 없으면 미측정을 명시한다.
+    { id: "scope", label: "권한", value: row => row.mcp?.scopes.includes("skills:read") ? "스킬 읽기" : "—" },
+    { id: "activity", label: "활동 기록", value: row => activity(row, ingestEnabled), render: row => h("span", {
+      title: row.device ? describeConsent(row.device.consent)
+        : row.mcp?.recordActivity ? "검색과 스킬 읽기 활동을 기록합니다." : "검색과 스킬 읽기 활동을 기록하지 않습니다.",
+    }, activity(row, ingestEnabled)) },
+    { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
+      render: row => row.mcp?.expiresAt == null ? "—" : expiryFormat.format(row.mcp.expiresAt * 1000) },
     { id: "lastUsed", label: "최근 사용", value: row => row.lastUsedAt ?? 0, render: row =>
       row.kind === "기기"
         ? h("span", { className: "last-used", title: row.lastUsedAt ? date(row.lastUsedAt) : "아직 사용 기록이 없습니다" },
             row.lastUsedAt ? relative(row.lastUsedAt) : "미측정")
         : "-" },
     { id: "created", label: "생성일", value: row => row.created, render: row => date(row.created) },
+    { id: "assignment", label: "스킬 배정 관리", hideLabel: true, sortable: false, value: () => "", render: assignmentAction },
+    { id: "actions", label: "해제", hideLabel: true, sortable: false, value: () => "", render: revokeAction },
   ];
+  const filterTarget = document.getElementById("connections-filter-tools");
+  const deviceTarget = document.getElementById("connections-device-tools");
+  const extraColumns = ["status", "lastUsed", "created"];
+  const filters = h("details", { className: "connections-filters", open: view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성" || undefined },
+      h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "검색 및 필터"),
+      h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
+        h("span", { className: "connections-search__box" }, iconEl("search"),
+          h("input", { type: "search", placeholder: "연결 검색", value: view.q,
+            onInput: event => change({ ...view, q: event.currentTarget.value }) }))),
+        h(FacetPanel, { title: "연결 필터", scope: countKnown ? `받은 전체 목록 ${rows.length}개 기준` : "일부 목록을 확인하지 못했습니다.",
+          groups: [
+            { id: "kind", label: "종류", values: kinds.map(label => ({ id: label, label, count: rows.filter(row => row.kind === label).length })) },
+            { id: "status", label: "상태", values: states.map(label => ({ id: label, label, count: rows.filter(row => row.status === label).length })) },
+          ], selected: { kind: view.kind, status: view.status },
+          onChange: (group, values) => change({ ...view, [group]: [...values] }) }));
   const common = {
     signal: signal.current.signal, onChanged: () => setRevision(value => value + 1),
     onUnauthorized,
   };
   return h("div", null,
     removal && !inPanel && h(RecentRemoval, { result: removal }),
+    h("h2", { id: "connections-title", className: "connections-list-title" }, "연결 목록",
+      countKnown && h("span", { className: "connections-count", title: `${filtered.length}개` }, filtered.length, h("span", { className: "sr-only" }, "개"))),
     assignmentEntry && model.phase === "ready" && h("section", { className: "connection-assignments", "aria-label": "스킬을 배정할 연결" },
       h("h2", null, "스킬을 배정할 연결"),
       assignable.length === 0 ? h("p", null, "활성 OAuth 연결이 없습니다. ",
         h("a", { href: "/#connect" }, "연결 안내 보기")) :
         assignable.map(row => h("button", { key: row.id, type: "button", className: "button secondary",
           "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
-    h("div", { className: "connections-toolbar" },
-      h("h2", { id: "connections-title" }, "토큰 / 기기"),
-      h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
-        h("span", { className: "connections-search__box" }, iconEl("search"),
-          h("input", { type: "search", placeholder: "연결 검색", value: view.q,
-            onInput: event => change({ ...view, q: event.currentTarget.value }) })))),
+    filterTarget && createPortal(filters, filterTarget),
 
+    activityDisabled && h("p", { role: "status", className: "note" }, ACTIVITY_DISABLED_MESSAGE, " 연결 목록에는 브라우저 승인과 토큰 연결만 표시됩니다."),
     failure && h("p", { role: "status", className: "note" }, failure,
       h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
     busy && h(Skeleton, { label: "연결 목록을 불러오는 중", rows: 2 }),
+    revokeTarget && h("section", { className: "connection-revoke-confirm", "data-id": revokeTarget.id, "aria-label": "연결 해제 확인" },
+      h("p", null, `‘${revokeTarget.name}’ 연결을 해제할까요? 접근이 즉시 중단되며 이미 기록된 활동은 남습니다.`),
+      h("div", { className: "cluster" },
+        h("button", { className: "button secondary", type: "button", "data-action": "keep", autoFocus: true }, "연결 유지"),
+        h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: revokeBlocked(revokeTarget.id) }, "연결 해제 확인"))),
     !busy && h("div", { className: "connections-grid" },
-      h("details", { className: "connections-filters" },
-        h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "필터"),
-        h(FacetPanel, { title: "연결 필터", scope: countKnown ? `받은 전체 목록 ${rows.length}개 기준` : "일부 목록을 확인하지 못했습니다.",
-          groups: [
-            { id: "kind", label: "종류", values: kinds.map(label => ({ id: label, label, count: rows.filter(row => row.kind === label).length })) },
-            { id: "status", label: "상태", values: states.map(label => ({ id: label, label, count: rows.filter(row => row.status === label).length })) },
-          ], selected: { kind: view.kind, status: view.status },
-          onChange: (group, values) => change({ ...view, [group]: [...values] }) })),
-      h(DataTable<Row>, { caption: countKnown ? `연결 ${filtered.length}개` : "연결 수 확인 불가",
-        rows: filtered, columns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
+      h("div", { className: "connections-desktop-list" }, h(DataTable<Row>, {
+        caption: "연결 목록", hideCaption: true,
+        rows: filtered, columns, controls: false, hidden: extraColumns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
+      h("div", { className: "connections-mobile-list" },
+        filtered.map(row => h("article", { className: "connection-card", key: row.id },
+          h("h3", null, columns[0]?.render?.(row)),
+          h("dl", null, columns.filter(column => ["kind", "scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
+            h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
     countKnown && rows.length === 0 && h("p", { className: "ui-empty" },
-      "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
-    h("details", { className: "connections-pairing" },
+      activityDisabled ? "브라우저 승인이나 토큰 연결이 없습니다. " : "아직 연결이 없습니다. ", h("a", { className: "button secondary", href: "#endpoint-title" }, "MCP 설정으로 연결하기")),
+    !activityDisabled && deviceTarget && createPortal(h("details", { className: "connections-pairing" },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("plus"), "새 기기 연결"),
-      h(ConnectDevice, { ...common, origin: location.origin })),
+      h(ConnectDevice, { ...common, origin: location.origin })), deviceTarget),
     selected !== null && (opener !== null || !loading) && h(PeekPanel, {
       children: null,
       id: "connection-peek", selectedId: selected, title: current?.name ?? "연결을 찾을 수 없습니다",
@@ -243,11 +289,17 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
     }, current ? h("div", { "data-id": current.id },
       inPanel && removal && h(RecentRemoval, { result: removal }),
       operationMessage && h("p", { role: "status", className: "note", "data-operation-status": "" }, operationMessage),
+      selectedOAuth && current.status === "활성" && h(ConnectionAssignments, {
+        key: current.id, refreshRevision: assignmentRefresh, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
+        ...(beginRemoval && { beginRemoval }), ...(settleRemoval && { settleRemoval }),
+        blockedRemoval: inPanel && blockedRemoval?.kind === "assignment" ? blockedRemoval : null,
+      }),
       h(KeyValueGrid, { entries: [
         { label: "식별자", value: h("code", null, current.id) },
         { label: "종류", value: current.kind }, { label: "상태", value: h(Pill, null, current.status) },
         { label: "범위", value: current.scope }, { label: "생성일", value: date(current.created) },
         { label: "사용량", value: "미측정" },
+        ...(current.device ? [{ label: "최근 사용", value: current.lastUsedAt ? date(current.lastUsedAt) : "미측정" }] : []),
         ...(current.mcp ? [
           { label: "만료일", value: date(current.mcp.expiresAt) },
           { label: "권한", value: current.mcp.scopes.map(scope => h("code", { key: scope }, `${scope} `)) },
@@ -255,19 +307,9 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
         ] : []),
       ] }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled }),
-      selectedOAuth && (current.status === "만료"
-        ? h("div", { role: "status", className: "note" },
-          h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
-          h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
-          h("a", { href: "/#connect" }, "재연결 안내 보기"))
-        : h(ConnectionAssignments, { key: current.id, refreshRevision: assignmentRefresh, connection: selectedOAuth, onUnauthorized, onExpired: refreshConnectionStatus,
-          ...(beginRemoval && { beginRemoval }), ...(settleRemoval && { settleRemoval }),
-          blockedRemoval: inPanel && blockedRemoval?.kind === "assignment" ? blockedRemoval : null })),
-      current.mcp && current.status !== "해제됨" && h("div", { className: "cluster connection__actions" },
-        model.confirming === current.id ? [
-          h("button", { className: "button secondary", type: "button", "data-action": "keep" }, "연결 유지"),
-          h("button", { className: "button danger", type: "button", "data-action": "confirm", disabled: model.revoking !== null || (blockedRemoval?.kind === "connection" && blockedRemoval.connectionId === current.id) }, "연결 해제 확인"),
-          h("p", { className: "note" }, "이 연결을 사용하는 에이전트의 접근이 즉시 중단됩니다. 되돌릴 수 없으며 이미 기록된 활동은 대시보드에 남습니다."),
-        ] : h("button", { className: "button danger", type: "button", "data-action": "revoke", disabled: model.revoking !== null || (blockedRemoval?.kind === "connection" && blockedRemoval.connectionId === current.id) }, "연결 해제…")))
+      selectedOAuth && current.status === "만료" && h("div", { role: "status", className: "note" },
+        h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
+        h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
+        h("a", { href: "/#connect" }, "재연결 안내 보기")))
       : h("p", null, "이 연결이 받은 목록에 없습니다. 필터를 닫거나 목록을 다시 확인하세요.")));
 }

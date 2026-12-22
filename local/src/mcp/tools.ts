@@ -48,6 +48,7 @@ export function createSearchTool(deps: ToolDeps) {
   let windowStart = 0;
   let calls = 0;
   return async (args: Record<string, unknown> | undefined, ctx: McpCallContext) => {
+    const directGrant = deps.ingest.store.directActivityGrant?.();
     const attempt = beginRequest(deps.ingest, ctx, "search");
     try {
       const now = deps.ingest.now?.() ?? Date.now();
@@ -83,7 +84,7 @@ export function createSearchTool(deps: ToolDeps) {
       const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
       const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
-      ingest(event, deps.ingest);
+      ingest(event, deps.ingest, directGrant);
       attempt.finish("succeeded", { total: all.total, firstCandidateUri: page[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
       const best = all.candidates[0];
       if ((deps.packs || process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1") && contextual && best?.reason?.trim()) {

@@ -26,7 +26,7 @@ export function preparedPath(home: string, snapshotId: string): string {
 }
 
 /** A new device binding forks future recording, not the original row vectors. */
-export function bindSource(path: string, connection: CloudConnection): void {
+export function bindSource(path: string, connection: CloudConnection, consentVersion?: number): void {
   const db = openDb(path);
   try {
     const readMarker = (key: string): unknown =>
@@ -39,7 +39,11 @@ export function bindSource(path: string, connection: CloudConnection): void {
     // first bind, the historical behavior). A legacy install with cloud.binding
     // but no cloud.device marker adopts the current device without forking.
     const fork = bound === undefined ? instance === undefined : bound !== deviceKey;
-    if (!fork && instance === connection.instanceId && bound === deviceKey) return;
+    const boundaryKey = `cloud.consent:${connection.instanceId}:${consentVersion}`;
+    const needsBoundary = consentVersion !== undefined && readMarker(boundaryKey) === undefined;
+    const grantKey = consentVersion === undefined ? undefined : boundaryKey;
+    if (!fork && instance === connection.instanceId && bound === deviceKey && !needsBoundary &&
+        (grantKey === undefined || readMarker("cloud.directGrant") === grantKey)) return;
     if (fork && db.prepare("SELECT 1 FROM sync_outbox LIMIT 1").get() !== null) {
       throw new CloudSyncError("pending_identity_change");
     }
@@ -58,6 +62,18 @@ export function bindSource(path: string, connection: CloudConnection): void {
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(connection.instanceId);
       db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.device',?)
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(deviceKey);
+      if (needsBoundary) {
+        // Record the committed boundary while holding the source write lock.
+        db.prepare(`INSERT OR IGNORE INTO meta(key,value) SELECT ?, json_object(
+          'sourceDomain', source_domain, 'cut', COALESCE((SELECT MAX(seq) FROM sync_journal),0))
+          FROM sync_identity`).run(boundaryKey);
+      }
+      if (grantKey !== undefined) {
+        db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.directGrant',?)
+          ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(grantKey);
+      } else if (instance !== connection.instanceId || fork) {
+        db.exec("DELETE FROM meta WHERE key='cloud.directGrant'");
+      }
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");

@@ -114,7 +114,7 @@ test("session read queries use event_facts_session, never a table scan", async t
   }
 });
 
-test("session list/count/filter-options over the real ingest path (D1 triggers), no start time invented", async t => {
+test("session list/count/filter-options use the observed runtime without inventing a start time", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [
     ev("e1", "search", 10, "codex", { sessionId: "s1", revision: 0 }),
@@ -125,7 +125,7 @@ test("session list/count/filter-options over the real ingest path (D1 triggers),
   const list = await read(f, "/v1/activity/sessions", begin, { limit: 1 });
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.deepEqual(list.body.sessions, [{ sessionId: "s1", startedMs: null, firstEventMs: 10, lastEventMs: 20,
-    events: 2, reads: 1, searches: 1, runtime: null,
+    events: 2, reads: 1, searches: 1, runtime: "codex",
     skills: [{ skillId: SKILL, digest: null, firstReadMs: 20, reads: 1 }] }]);
   assert.deepEqual(list.body.nextCursor, { lastEventMs: 20, sessionId: "s1" });
   const next = await read(f, "/v1/activity/sessions", begin, { limit: 1, cursor: list.body.nextCursor });
@@ -134,9 +134,41 @@ test("session list/count/filter-options over the real ingest path (D1 triggers),
   assert.deepEqual(facet.body.sessions.map(s => s.sessionId), ["s2"]);
   assert.equal((await read(f, "/v1/activity/sessions/count", begin, { searchWithoutRead: true })).body.total, 1);
   assert.equal((await read(f, "/v1/activity/sessions/count", begin, {})).body.total, 2);
-  assert.deepEqual((await read(f, "/v1/activity/sessions/filter-options", begin)).body.runtimes, [{ runtime: null, sessions: 2 }]);
+  assert.deepEqual((await read(f, "/v1/activity/sessions/filter-options", begin)).body.runtimes, [{ runtime: "codex", sessions: 2 }]);
   assert.equal((await f.api("/v1/activity/sessions", { ...scopeOf(begin), deviceId: "device-b" })).status, 403);
   console.log("rowsRead list/count:", list.body.rowsRead, (await read(f, "/v1/activity/sessions/count", begin, {})).body.rowsRead);
+});
+
+test("overview counts events in the window and agrees with the no-read list and count", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [
+    ev("a1", "search", 10, "codex", { sessionId: "a", revision: 0 }),
+    ev("a2", "search", 20, "codex", { sessionId: "a", revision: 0 }),
+    ev("b1", "search", 10, "codex", { sessionId: "b", revision: 0 }),
+    ev("b2", "load", 11, "codex", { sessionId: "b", uri: SKILL, revision: 0 }),
+    ev("b3", "load", 12, "codex", { sessionId: "b", uri: SKILL, revision: 0 }),
+    ev("c1", "load", 13, "codex", { sessionId: "c", uri: SKILL, revision: 0 }),
+    ev("d1", "search", 9, "codex", { sessionId: "d", revision: 0 }),
+    ev("d2", "prompt", 15, "codex", { sessionId: "d", revision: 0 }),
+  ] }]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  const overview = "/v1/activity/overview", sessions = "/v1/activity/sessions";
+  const window = { activityWindow: { fromMs: 10, toMs: 20 } };
+  const facet = { ...window, searchWithoutRead: true };
+  const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1,
+    trend: [{ day: 0, searches: 3, reads: 3 }] };
+  assert.deepEqual(await read(f, overview, begin, window), { status: 200, body: expected });
+  assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions.map(s => s.sessionId), ["a"]);
+  assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 1);
+  const readLater = ev("a3", "load", 21, "codex", { sessionId: "a", uri: SKILL });
+  assert.equal((await ingest(f, begin, [readLater])).status, 200);
+  assert.deepEqual((await read(f, overview, begin, window)).body, { ...expected, searchWithoutRead: 0 });
+  assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 0);
+  assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions, []);
+  assert.deepEqual((await read(f, overview, begin, { activityWindow: { fromMs: 30, toMs: 35 } })).body,
+    { schemaVersion: 1, sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] });
+  await f.accounts.prepare("DELETE FROM device_consents").run();
+  assert.equal((await read(f, overview, begin, window)).status, 403);
 });
 
 test("a full 100-row list page returns every session's skill chips (D1 allows 100 bound variables per query)", async t => {
@@ -208,4 +240,73 @@ test("the unclassified-error log line carries only an event tag, the route and t
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2].replace(/\s+/g, " "),
     'JSON.stringify({ event: "activity_unclassified_error", route: url.pathname, name: error.name })');
+});
+
+test("retained events distinguish a repeat read from first-read aggregates, but a receipt head does not close a time window", async t => {
+  const f = await fixture(t);
+  const fromMs = 20, toMs = 40;
+  const rows = [
+    ev("first", "load", 10, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("start", "load", fromMs, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("duplicate", "load", 35, "codex", { revision: 1, sessionId: "repeat", uri: SKILL }),
+    ev("end", "load", toMs, "codex", { revision: 1, sessionId: "excluded", uri: SKILL }),
+    ev("other", "load", 30, "codex", { revision: 1, sessionId: "other", uri: SKILL2 }),
+  ];
+  const begin = await publish(f, [{ schemaVersion: 2, rows }]);
+  const exported = await f.send("export", { ...ref(begin), page: 0 });
+  assert.equal(exported.status, 200);
+  const eligible = exported.body.document.rows.filter(({ values }) =>
+    values.kind === "load" && values.skill_uri === SKILL && fromMs <= values.ts && values.ts < toMs);
+  assert.deepEqual(eligible.map(({ values }) => values.ts).sort((a, b) => a - b), [20, 35]);
+  assert.deepEqual([...new Set(eligible.map(({ values }) => values.session_id))], ["repeat"]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  const firstReadQuery = { skillId: "00000000-0000-4000-8000-000000000001", firstReadFromMs: fromMs };
+  const firstReads = await read(f, "/v1/activity/skills/reads", begin, firstReadQuery);
+  assert.equal(firstReads.status, 200);
+  assert.equal(firstReads.body.totalSessions, 1, "only the end-boundary session first read after the lower bound");
+  const late = await ingest(f, begin, [ev("late", "load", 30, "codex", { sessionId: "arrived-later", uri: SKILL })]);
+  assert.equal(late.status, 200);
+  const updated = await read(f, "/v1/activity/skills/reads", begin, firstReadQuery);
+  assert.equal(updated.body.totalSessions, 2);
+});
+
+test("selected event detail releases only the matching retained snapshot or CDC field", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [
+    ev("snapshot-search", "search", START, "codex", { revision: 1, sessionId: "target", data: { query: "snapshot-only" } }),
+    ev("snapshot-file", "read_file", START, "codex", { revision: 0, sessionId: "target", data: { uri: "synthetic-snapshot-file" } }),
+  ] }]);
+  const search = { sessionId: "target", entityKey: "selected-search", timestampMs: START + 1, kind: "search" };
+  const file = { ...search, entityKey: "selected-file", timestampMs: START + 2, kind: "read_file" };
+  const query = "synthetic-query", path = "skill://fixtures/synthetic.md";
+  const accepted = await ingest(f, begin, [
+    ev(search.entityKey, search.kind, search.timestampMs, "codex", { sessionId: search.sessionId, data: { query, other: "not exported" } }),
+    ev(file.entityKey, file.kind, file.timestampMs, "codex", { sessionId: file.sessionId, data: { uri: path } }),
+  ]);
+  assert.equal(accepted.status, 200);
+  const detail = selection => read(f, "/v1/activity/sessions/event-detail", begin, selection);
+  assert.deepEqual(await detail(search), { status: 200, body: { detail: { kind: "search", value: query } } });
+  assert.deepEqual(await detail(file), { status: 200, body: { detail: { kind: "read_file", value: path } } });
+  const snapshotSearch = { ...search, entityKey: "snapshot-search", timestampMs: START };
+  const snapshotFile = { ...file, entityKey: "snapshot-file", timestampMs: START };
+  await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin)).then(r => assert.equal(r.status, 200));
+  assert.deepEqual(await detail(snapshotSearch), { status: 200, body: { detail: { kind: "search", value: "snapshot-only" } } });
+  assert.deepEqual(await detail(snapshotFile), { status: 200, body: { detail: { kind: "read_file", value: "synthetic-snapshot-file" } } });
+  for (const selection of [{ ...search, sessionId: "another-session" }, { ...search, timestampMs: file.timestampMs },
+    { ...search, kind: file.kind }, { ...snapshotSearch, sessionId: "another-session" }]) {
+    assert.deepEqual(await detail(selection), { status: 200, body: { detail: null } });
+  }
+  assert.equal((await f.send("clock", { nowMs: START + 100 * DAY })).status, 200);
+  const expired = await detail(file);
+  assert.equal(expired.status, 409);
+  assert.equal(expired.body.error, "content_expired");
+  assert.deepEqual(await detail(snapshotSearch), { status: 200, body: { detail: null } });
+  assert.deepEqual(await detail(snapshotFile), { status: 200, body: { detail: null } });
+  assert.equal((await f.send("clock", { nowMs: START })).status, 200);
+  await f.consent(begin, { scope: { deviceId: "device-a", projectIds: [begin.projectId], rootIds: [] }, contentKinds: ["query"] });
+  assert.deepEqual(await detail(file), { status: 403, body: { error: "content_not_allowed" } });
+  await f.accounts.prepare("UPDATE device_consents SET consent_json=? WHERE device_id='device-a'")
+    .bind(JSON.stringify({ mode: "local-only" })).run();
+  assert.deepEqual(await detail(search), { status: 403, body: { error: "consent_required" } });
+  assert.deepEqual(await detail(snapshotSearch), { status: 403, body: { error: "consent_required" } });
 });

@@ -50,11 +50,19 @@ async function scenario(kind, exit) {
       if (request.method() === "DELETE") deleteFailures.push(request.failure()?.errorText);
     });
     await page.goto(home);
-    await page.locator("[data-assignment-connection]").click();
     if (kind === "oauth") {
-      await page.getByRole("button", { name: "연결 해제…", exact: true }).click();
-      await page.getByRole("button", { name: "연결 해제 확인", exact: true }).click();
-    } else await page.getByRole("button", { name: "Synthetic skill 배정 해제" }).click();
+      const revoke = page.getByRole("button", { name: "Synthetic agent 연결 해제", exact: true });
+      await revoke.click();
+      const confirmation = page.getByRole("region", { name: "연결 해제 확인" });
+      await confirmation.getByRole("button", { name: "연결 유지" }).click();
+      assert.ok(await revoke.evaluate(button => button === document.activeElement));
+      assert.equal(deletes, 0);
+      await revoke.click();
+      await confirmation.getByRole("button", { name: "연결 해제 확인", exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "스킬 배정 관리", exact: true }).click();
+      await page.getByRole("button", { name: "Synthetic skill 배정 해제" }).click();
+    }
     if (!rejected) {
       await received.promise; // Hold only DELETE; the navigation and subsequent GET remain unblocked.
       if (exit === "close") {
@@ -63,7 +71,7 @@ async function scenario(kind, exit) {
         page = await context.newPage();
         page.setDefaultTimeout(15000);
       } else if (!stay) {
-        await page.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link", { name: "스킬", exact: true }).click();
+        await page.getByRole("navigation", { name: "대시보드", exact: true }).getByRole("link", { name: "스킬", exact: true }).click();
         await page.waitForURL(`${origin}/skills/`);
       }
       if (!stay) await page.goto(home);
@@ -76,6 +84,10 @@ async function scenario(kind, exit) {
     const state = kind === "oauth" ? /현재 상태: 활성/ : /현재 상태: 이 버전이 배정되어 있습니다/;
     if (!stay) await result.getByText(state).waitFor();
     await result.getByText(expected).waitFor();
+    if (!stay && kind === "oauth") {
+      const revoke = page.getByRole("button", { name: "Synthetic agent 연결 해제", exact: true });
+      assert.equal(await revoke.isEnabled(), rejected, "Only a confirmed rejection can enable retry");
+    }
     const panel = stay ? await page.getByRole("region", { name: "스킬 배정 관리" }).elementHandle() : null;
     for (let check = 0; check < (stay ? 2 : 1); check++) {
       const before = reads;

@@ -18,7 +18,7 @@ import type { SkillActivity } from "./activity-filters-core.ts";
 
 /** 비활성 사유: empty=수집된 기록 0건(또는 준비된 출처 없음), unavailable=조회 불가 또는 백필 대기.
     incompatible은 구 Worker의 sessions 리포트 형식과의 구분용으로 남겨 두지만 현재 경로에서는 나오지 않는다. */
-export type ActivityUnavailableReason = "empty" | "incompatible" | "unavailable";
+export type ActivityUnavailableReason = "empty" | "incompatible" | "pending" | "unavailable";
 
 export type LibraryActivity =
   | { readonly kind: "loading" }
@@ -40,7 +40,7 @@ export async function readLibraryActivity(
   }));
   // 백필이 아직 끝나지 않은 출처가 섞여 있으면 집계가 과소계산되므로 필터를 열지 않는다(추정 금지).
   if (results.some(result => result.coverage === "pending_backfill")) {
-    return { kind: "unavailable", reason: "unavailable" };
+    return { kind: "unavailable", reason: "pending" };
   }
   if (results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty" };
   return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds) };

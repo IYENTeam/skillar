@@ -83,6 +83,10 @@ export function createMergedSessionIndex(sources: readonly SourceIndex[]) {
         .sort((a, b) => b.sessions - a.sessions || String(a.runtime).localeCompare(String(b.runtime)));
       return { runtimes, failed, rowsRead: sumRows(ok.map(o => o.value.rowsRead)) };
     },
+    eventDetail(source: string, selection: Parameters<SessionIndexApi["eventDetail"]>[0], signal?: AbortSignal) {
+      const s = sources.find(x => x.key === source);
+      return s === undefined ? Promise.reject(new Error("unknown source")) : s.index.eventDetail(selection, signal);
+    },
     events(source: string, sessionId: string, page?: Parameters<SessionIndexApi["events"]>[1], signal?: AbortSignal): Promise<SessionIndexEvents> {
       const s = sources.find(x => x.key === source);
       if (s === undefined) return Promise.reject(new Error("unknown source"));

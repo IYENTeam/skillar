@@ -14,7 +14,7 @@ const otherId = "11223344-1122-4122-8122-000000000002";
 test("pointer confirmation puts the safe action before the destructive action", async () => {
   const source = await readFile(new URL("../src/connections-workspace.ts", import.meta.url), "utf8");
   assert.deepEqual([...source.matchAll(/"data-action": "([^"]+)"/g)].map(match => match[1]),
-    ["keep", "confirm", "revoke"]);
+    ["revoke", "keep", "confirm"]);
 });
 const pat = {
   connectionId, kind: "pat", name: "laptop agent", scopes: ["skills:read"], recordActivity: false,

@@ -11,9 +11,11 @@ export const dashboardPaths = {
   skillUsage: "/api/dashboard/skill-usage",
   skillUsageBackfill: "/api/dashboard/skill-usage/backfill",
   sessions: "/api/dashboard/sessions",
+  overview: "/api/dashboard/overview",
   sessionsCount: "/api/dashboard/sessions/count",
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
+  sessionEventDetail: "/api/dashboard/sessions/event-detail",
   sessionsEvents: "/api/dashboard/sessions/events",
   skillReads: "/api/dashboard/skills/reads",
   reportStatus: "/api/dashboard/reports/status",
@@ -92,7 +94,22 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
   }),
 ]).readonly();
 /** 세션 화면 요청(평문 요약/인덱스만 읽는다; 브라우저는 POST만 쓴다). 기간 필터는 최근 활동 시각 범위다. */
+export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
+  .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 90 * 86_400_000);
+export const dashboardOverviewRequestSchema = z.strictObject({
+  profile: dashboardSourceSchema, requestId: z.string().uuid(),
+  activityWindow: dashboardActivityWindowSchema,
+}).readonly();
+export const dashboardOverviewResultSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  sessions: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
+  reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
+  trend: z.array(z.strictObject({
+    day: z.number().int().min(0).max(90), searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative(),
+  })).max(91),
+}).readonly();
 const sessionFilterFields = {
+  activityWindow: dashboardActivityWindowSchema.optional(),
   activeFromMs: timestamp.optional(), activeToMs: timestamp.optional(),
   runtimes: z.array(z.string().min(1).max(64)).max(20).optional(),
   searchWithoutRead: z.boolean().optional(),
@@ -118,6 +135,16 @@ export const dashboardSessionEventsRequestSchema = z.strictObject({
   sessionId: z.string().min(1).max(256), limit: z.number().int().min(1).max(500).optional(),
   cursor: z.strictObject({ timestampMs: timestamp, entityKey: z.string() }).optional(),
 }).readonly();
+export const sessionEventSelectionSchema = z.strictObject({
+  sessionId: z.string().min(1).max(256), entityKey: z.string().min(1).max(512),
+  timestampMs: timestamp, kind: z.enum(["search", "read_file"]),
+});
+export const dashboardSessionEventDetailRequestSchema = sessionEventSelectionSchema.extend({
+  profile: dashboardSourceSchema, requestId: z.string().uuid(),
+});
+export const dashboardSessionEventDetailResultSchema = z.strictObject({
+  detail: z.strictObject({ kind: sessionEventSelectionSchema.shape.kind, value: z.string().min(1).max(16_384) }).nullable(),
+});
 /** rowsRead: 요청이 D1에서 읽은 행 수(D1 meta.rows_read 합). 값이 없으면 null(지어내지 않는다). */
 const rowsReadField = z.number().int().nonnegative().nullable();
 export const dashboardSessionListResultSchema = z.strictObject({

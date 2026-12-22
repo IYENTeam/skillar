@@ -42,7 +42,7 @@ for (const version of [1, 2, 3, 4]) test(`v${version} history imports into v8 wi
   t.after(() => round.close());
   round.importFrom(join(dir, "v5"), { merge: true });
   // Then both migration contracts remain usable, with no invented historical boundary evidence.
-  assert.equal(roundDb.prepare("PRAGMA user_version").get().user_version, 8);
+  assert.equal(roundDb.prepare("PRAGMA user_version").get().user_version, 9);
   assert.deepEqual(round.reconcileLoads({ sessionIds: ["a"], readonly: true }), { count: 1, uris: [URI] });
   round.reconcileLoads({ eventId: "resolved" });
   const resolved = roundDb.prepare("SELECT session_id, data_json, text FROM events WHERE id='resolved'").get();

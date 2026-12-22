@@ -299,12 +299,15 @@ test("session routes forward a worker-parseable scope plus only their own filter
   const f = await fixture(t);
   await f.consent();
   const cases = [
+    ["/api/dashboard/overview", "/v1/activity/overview", { activityWindow: { fromMs: 1, toMs: 5 } }],
     ["/api/dashboard/sessions", "/v1/activity/sessions",
       { searchWithoutRead: true, runtimes: ["codex"], activeFromMs: 1, limit: 20, cursor: { lastEventMs: 5, sessionId: "s1" }, skillId: "00000000-0000-4000-8000-000000000001" }],
-    ["/api/dashboard/sessions/count", "/v1/activity/sessions/count", { searchWithoutRead: true, skillId: "00000000-0000-4000-8000-000000000001" }],
+    ["/api/dashboard/sessions/count", "/v1/activity/sessions/count", { activityWindow: { fromMs: 1, toMs: 5 }, searchWithoutRead: true, skillId: "00000000-0000-4000-8000-000000000001" }],
     ["/api/dashboard/sessions/filter-options", "/v1/activity/sessions/filter-options", {}],
     ["/api/dashboard/sessions/metrics", "/v1/activity/sessions/metrics", { sessionIds: ["s1", "s2"] }],
     ["/api/dashboard/sessions/events", "/v1/activity/sessions/events", { sessionId: "s1", limit: 10 }],
+    ["/api/dashboard/sessions/event-detail", "/v1/activity/sessions/event-detail",
+      { sessionId: "s1", entityKey: "e1", timestampMs: 5, kind: "search" }],
     ["/api/dashboard/skills/reads", "/v1/activity/skills/reads", { skillId: "00000000-0000-4000-8000-000000000001", firstReadFromMs: 5 }],
   ];
   for (const [path, servicePath, extra] of cases) {

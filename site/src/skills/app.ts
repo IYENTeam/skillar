@@ -1,4 +1,6 @@
+import { updateProfileInitials } from "../dashboard/profile-initials";
 import {createElement as h} from "react";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PrivateSkillCatalog, PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
 import type { SessionUser } from "../../lib/account.ts";
@@ -10,6 +12,8 @@ import { sortByUpdated } from "./model.ts";
 import { PublishPanel } from "./publish.ts";
 import { SkillPanel } from "./skill.ts";
 import { SkillsHeading } from "./heading.ts";
+import { readPrivatePacks } from "../dashboard/pack-api";
+import { PrivatePacks } from "../dashboard/packs.tsx";
 import { readSkillsView, skillsViewUrl } from "./view-state.ts";
 import type { SkillsView } from "./view-state.ts";
 
@@ -56,6 +60,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   const selected = view.selected;
   const [resolved, setResolved] = useState<PrivateSkillSummary | null>(null);
   const [notice, setNotice] = useState("");
+  const [publishOpen, setPublishOpen] = useState(false);
   const dirty = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -86,6 +91,18 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     phase.kind === "signed-in" && catalog.status === "ready", signal, expire, view.period,
   );
 
+  const [packTotal, setPackTotal] = useState<number | null>(null);
+  useEffect(() => {
+    if (phase.kind !== "signed-in" || signal.aborted) return;
+    const request = new AbortController();
+    const abort = () => request.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    void readPrivatePacks(request.signal).then(result => {
+      if (!request.signal.aborted) setPackTotal(result.totalMatches);
+    }).catch(() => {});
+    return () => { signal.removeEventListener("abort", abort); abort(); };
+  }, [phase.kind, signal]);
+  useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   useEffect(() => {
     readSession(signal).then(setPhase, (error: unknown) => {
       if (!isAbort(error)) setPhase({ kind: "unexpected" });
@@ -133,7 +150,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   };
   const open = (skillId: PrivateSkillId, target?: HTMLElement) => {
     setNotice("");
-    if (navigate({ ...view, selected: skillId, full: false, digest: "", tab: "versions" }))
+    if (navigate({ ...view, selected: skillId, full: true, digest: "", tab: "reads" }))
       returnFocus.current = target ?? document.getElementById(`skill-row-${skillId}`);
   };
   const back = () => navigate({ ...view, selected: null, full: false, digest: "", tab: "document" });
@@ -164,21 +181,39 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     const skill = visible[index + offset];
     if (skill) open(skill.skillId);
   };
+  const showPacks = selected === null && view.tab === "packs";
+  const listView = { ...view, tab: "document" };
+  const packsView = { ...view, tab: "packs" };
+  const libraryLink = (name: string, next: SkillsView, current: boolean) => h("a", {
+    href: skillsViewUrl(next), className: "library-tab",
+    "aria-current": current ? "page" : undefined,
+  }, name);
+  const tabs = selected === null ? h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
+    libraryLink(`내 스킬 ${libraryStatus === "ready" ? skills.length : "—"}`, listView, !showPacks),
+    libraryLink(`비공개 팩 ${packTotal ?? "—"}`, packsView, showPacks)) : null;
+  const headingActions = document.getElementById("skill-heading-actions");
+  const addSkill = !showPacks && selected === null ? h("button", {
+    type: "button", className: "skill-add", "aria-controls": "skill-publish-tools", "aria-expanded": publishOpen,
+    onClick: () => setPublishOpen(open => !open),
+  }, "+ 스킬 추가") : null;
   return h("div", null,
     h(AccountLine, { user: phase.user }),
-    h(SkillsHeading, { name: !view.full ? "스킬" : resolved !== null && resolved.skillId === selected ? resolved.name
+    h(SkillsHeading, { name: !view.full ? "스킬 보관함" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
-    h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
+    headingActions ? createPortal(addSkill, headingActions) : addSkill,
+    !showPacks && h("div", { id: "skill-publish-tools", hidden: !publishOpen || selected !== null },
+      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })),
+    showPacks && h("div", { className: "skills-library-toolbar" }, tabs),
+    showPacks && h(PrivatePacks, { signal, onUnauthorized: expire, onTotal: setPackTotal }),
+    !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
         onReload: reload, onOpen: open, onUnauthorized: expire, view, onViewChange: next => navigate(next, true),
-        activity })),
+        activity, tabs, optionsTarget: document.getElementById("skill-view-options") })),
     selected !== null && h(SkillPanel, { key: selected, skillId: selected, summary, signal,
         focusHeading: 0,
         onChanged: reload, onDeleted: deleted, onBack: back, onUnauthorized: expire, onDirtyChange, onResolved,
         view, onViewChange: next => navigate(next, true), returnFocus: returnFocus.current,
         onFullPage: () => navigate({ ...view, full: true }), fullPageHref: skillsViewUrl({ ...view, full: true }),
         ...(index > 0 ? { onPrevious: () => adjacent(-1) } : {}),
-        ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }),
-    h("div", { hidden: selected !== null },
-      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })));
+        ...(index >= 0 && index < visible.length - 1 ? { onNext: () => adjacent(1) } : {}) }));
 }

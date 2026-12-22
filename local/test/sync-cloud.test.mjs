@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { Database } from "bun:sqlite";
 import { distImport } from "./_helpers.mjs";
 import { fixture, grant } from "./helpers/sync-cloud.mjs";
 
 const { runCloudStep, pauseCloud } = await distImport("sync/cloud.js");
-const { prepareCloudSnapshot } = await distImport("sync/cloud-prepare.js");
+const { bindSource, prepareCloudSnapshot } = await distImport("sync/cloud-prepare.js");
 const { journalHead } = await distImport("sync/journal.js");
 const { CloudBlobs } = await distImport("sync/cloud-blobs.js");
 const { liveStream } = await distImport("sync/cloud-jobs.js");
 const { restoreCloud } = await distImport("sync/cloud-restore.js");
 const { rollbackCloud } = await distImport("sync/cloud-rollback.js");
+const { createStore } = await distImport("store/index.js");
 const { openDb } = await distImport("store/db.js");
 const { readRows } = await distImport("sync/restore-rows.js");
 
@@ -212,4 +214,202 @@ test("future-only baseline skips history and revoked pending consent cannot send
   const pausedAt = f.calls.length;
   assert.equal((await step()).phase, "paused");
   assert.equal(f.calls.length, pausedAt);
+});
+
+for (const skew of [-600_000, 600_000]) test(`direct activity storage and receipt retry (skew=${skew})`, async t => {
+  const f = await fixture(t);
+  const store = createStore(f.db);
+  const grantedAtMs = Date.now();
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'old' }, grantedAtMs - 900_000);
+  f.db.prepare("UPDATE sessions SET first_prompt='local only' WHERE id=?").run(sessionId);
+  const append = (id, ts, kind = 'search', direct = true) => store.append({ id, ts, kind, source: 'mcp',
+    ref: { runtime: 'codex' }, data: {}, ...(kind === 'load' ? { skillUri: 'skill://local/qa/test/SKILL.md' } : {}) },
+    { sessionId, method: 'runtime_id' }, direct ? store.directActivityGrant() : undefined);
+  append('before', grantedAtMs - 300_000 + skew);
+  await f.setConsent(grant(null, { grantedAtMs }));
+  bindSource(f.source, f.connection, 1);
+  const boundary = journalHead(f.db).cut;
+  append('early', grantedAtMs + skew);
+  append('imported', grantedAtMs + 660_000 + skew, 'search', false);
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  assert.equal((await step()).phase, 'queued');
+  assert.equal((await step()).acknowledgedCut, boundary);
+  assert.equal((await step({ fetcher: () => Promise.reject(new TypeError('offline')) })).phase, 'retry');
+  append('offline-read', grantedAtMs + 660_000 + skew, 'load');
+  f.loseNextReceipt('/v1/activity/batches');
+  assert.equal((await step({ resume: true })).phase, 'retry');
+  const resumed = await step({ resume: true });
+  assert.equal(resumed.phase, 'queued');
+  assert.equal(resumed.acknowledgedCut, journalHead(f.db).cut);
+  assert.equal(resumed.excluded, skew < 0 ? 1 : 0);
+  const final = await step();
+  assert.equal(final.phase, 'caught-up');
+  assert.equal(final.code, 'eligible_activity_confirmed');
+  assert.equal(final.excluded, resumed.excluded);
+  const receipts = await f.remote.rows('SELECT batch_id FROM ingest_receipts');
+  assert.equal(receipts.length, 1);
+  const restored = await f.remote.send('readCdc', { sourceDomain: journalHead(f.db).sourceDomain, batchId: receipts[0].batch_id });
+  assert.equal(restored.status, 200);
+  const expected = skew < 0 ? ['offline-read'] : ['early', 'offline-read'];
+  assert.deepEqual(restored.body.rows.filter(row => row.table === 'events').map(row => row.values.id), expected);
+  assert.ok(restored.body.rows.every(row => row.table === 'events'));
+  assert.deepEqual((await f.remote.rows('SELECT entity_key FROM event_facts ORDER BY entity_key')).map(r => r.entity_key), expected);
+  const usage = await f.remote.api('/v1/activity/skill-usage', {
+    deviceId: f.connection.deviceId, generation: f.connection.generation,
+    sourceDomain: journalHead(f.db).sourceDomain, projectId: 'device:device-a', rootId: null,
+    consentVersion: 1, range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null,
+  });
+  assert.equal(usage.status, 200);
+  assert.deepEqual(await usage.json(), { schemaVersion: 1, coverage: 'current', rows: [
+    { skillUri: 'skill://local/qa/test/SKILL.md', agent: 'codex', reads: 1, exposures: 0 },
+  ] });
+  assert.equal((await step({ fetcher: () => Promise.reject(new TypeError('offline')) })).phase, 'retry');
+  append('revoked-offline-read', grantedAtMs + 1_500_000, 'load');
+  await f.setConsent({ mode: 'local-only' });
+  const before = f.calls.length;
+  assert.equal((await step({ resume: true })).phase, 'local-only');
+  assert.deepEqual(f.calls.slice(before).map(call => call.path), ['/v1/devices/self']);
+  assert.equal((await f.remote.rows('SELECT batch_id FROM ingest_receipts')).length, 1);
+});
+
+test("two direct batches preserve known session starts and keep unknown starts distinct", async t => {
+  const f = await fixture(t);
+  const store = createStore(f.db);
+  const known = store.upsertSession({ runtime: "codex", runtimeSessionId: "known" }, 500);
+  const unknown = store.upsertSession({ runtime: "codex", runtimeSessionId: "unknown" }, 600);
+  await f.setConsent(grant(null));
+  bindSource(f.source, f.connection, 1);
+  const sourceDomain = journalHead(f.db).sourceDomain;
+  // Model a real session fact indexed under an earlier approval.
+  await f.remote.db.prepare(`INSERT INTO session_facts
+    (account_id,generation,device_id,source_domain,entity_key,revision,facts_json,runtime,started_ms)
+    VALUES ('account-a',1,'device-a',?,?,1,'{}','claude',500)`).bind(sourceDomain, known).run();
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "caught-up");
+
+  for (const [ts, events] of [[2000, 1], [3000, 2]]) {
+    for (const sessionId of [known, unknown]) {
+      assert.equal(store.append({ id: `${sessionId}:${ts}`, ts, kind: "search", source: "mcp",
+        ref: { runtime: "codex" }, data: {} }, { sessionId, method: "runtime_id" }, store.directActivityGrant()), true);
+    }
+    assert.equal((await step()).phase, "queued");
+    assert.equal((await step()).phase, "caught-up");
+    const response = await f.remote.api("/v1/activity/sessions", {
+      deviceId: "device-a", generation: 1, sourceDomain, projectId: "device:device-a", rootId: null,
+      consentVersion: 1, range: { fromMs: 1000, toMs: 8_640_000_000_000_000 }, backfill: null,
+    });
+    assert.equal(response.status, 200);
+    const { sessions } = await response.json();
+    assert.equal(sessions.length, 2);
+    for (const [sessionId, startedMs] of [[known, 500], [unknown, null]]) {
+      const session = sessions.find(row => row.sessionId === sessionId);
+      assert.ok(session, sessionId);
+      assert.equal(session.startedMs, startedMs);
+      assert.equal(session.runtime, startedMs === null ? 'codex' : 'claude');
+      assert.equal(session.firstEventMs, 2000);
+      assert.equal(session.lastEventMs, ts);
+      assert.equal(session.events, events);
+    }
+  }
+  assert.equal((await f.remote.rows("SELECT batch_id FROM ingest_receipts")).length, 2);
+});
+
+test("upgrade holds a legacy pending batch without sending chunks or moving the cursor", async t => {
+  const f = await fixture(t);
+  await f.setConsent(grant(null));
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  await step();
+  const baseline = await step();
+  f.db.prepare("INSERT INTO sessions(id,runtime,started_at,first_prompt) VALUES('legacy','codex',2000,'local prompt')").run();
+  const fetcher = (url, init) => new URL(url).pathname === "/v1/activity/chunks"
+    ? Promise.reject(new TypeError("offline")) : f.fetcher(url, init);
+  assert.equal((await step({ fetcher })).phase, "retry");
+  const path = join(f.home, "cloud", "spool.sqlite");
+  const spool = new Database(path);
+  // Model the old on-disk job shape, with no consent boundary marker.
+  spool.exec("DROP TRIGGER sync_outbox_immutable; UPDATE sync_outbox SET payload=json_remove(payload,'$.boundary')");
+  spool.close();
+  f.db.prepare("DELETE FROM meta WHERE key LIKE 'cloud.consent:%'").run();
+  const before = f.calls.length;
+  const stopped = await step({ resume: true });
+  assert.equal(stopped.phase, "consent-required");
+  assert.equal(stopped.code, "consent_pending_boundary_unverified");
+  assert.deepEqual(f.calls.slice(before).map(call => call.path), ["/v1/devices/self"]);
+  const saved = new CloudBlobs(path);
+  const stream = liveStream(f.connection.instanceId, journalHead(f.db).sourceDomain);
+  assert.ok(saved.pending(stream));
+  assert.equal(saved.cursor(stream).ack_cut, baseline.acknowledgedCut);
+  saved.close();
+  assert.deepEqual(await f.remote.rows("SELECT * FROM content_uploads WHERE batch_id NOT LIKE '%:page:%'"), []);
+});
+
+test("10,001 events drain in bounded batches across a lost receipt", { timeout: 90_000 }, async t => {
+  const f = await fixture(t);
+  await f.setConsent(grant(null));
+  bindSource(f.source, f.connection, 1);
+  const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
+  const count = 10_001;
+  const store = createStore(f.db);
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'bulk' }, 2000);
+  const directGrant = store.directActivityGrant();
+  assert.ok(directGrant);
+  f.db.transaction(() => {
+    for (let n = 1; n <= count; n++) {
+      assert.equal(store.append({ id: `bulk-${n}`, ts: 2000 + n, kind: 'search', source: 'mcp',
+        ref: { runtime: 'codex' }, data: {} }, { sessionId, method: 'runtime_id' }, directGrant), true);
+    }
+  })();
+  const head = journalHead(f.db).cut;
+  assert.equal((await step()).phase, "queued");
+  assert.equal((await step()).phase, "queued");
+  const first = await step();
+  assert.equal(first.phase, "queued");
+  assert.ok(first.acknowledgedCut < head);
+  f.loseNextReceipt("/v1/activity/batches");
+  assert.equal((await step()).phase, "retry");
+  let progress = await step({ resume: true });
+  assert.equal(progress.phase, "queued");
+  for (let turns = 0; progress.phase === "queued" && turns < 150; turns++) progress = await step();
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(progress.acknowledgedCut, head);
+  assert.equal(progress.excluded, 0);
+  const [{ n }] = await f.remote.rows("SELECT count(*) n FROM event_facts WHERE entity_key LIKE 'bulk-%'");
+  assert.equal(n, count);
+  const sent = f.calls.filter(call => call.path === "/v1/activity/batches");
+  assert.equal(sent[1].body, sent[2].body);
+  assert.equal((await f.remote.rows("SELECT count(*) n FROM ingest_receipts"))[0].n, sent.length - 1);
+});
+
+test("switching from full-history to future-only does not send unmarked backlog", async t => {
+  const f = await fixture(t);
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  const prepared = await prepareCloudSnapshot(f.home, f.source);
+  await f.setConsent(grant(prepared));
+  let progress;
+  for (let n = 0; n < 10; n++) {
+    progress = await step();
+    if (progress.phase === 'caught-up') break;
+  }
+  assert.equal(progress.phase, 'caught-up');
+  const store = createStore(f.db);
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'transition' }, 3000);
+  const append = (id, ts, directGrant) => store.append({ id, ts, kind: 'search', source: 'mcp',
+    ref: { runtime: 'codex' }, data: {} }, { sessionId, method: 'runtime_id' }, directGrant);
+  assert.equal(append('unmarked-backlog', 3001), true);
+  await f.setConsent(grant(null, { version: 2, grantedAtMs: 2000 }));
+  bindSource(f.source, f.connection, 2);
+  const directGrant = store.directActivityGrant();
+  assert.ok(directGrant);
+  assert.equal(append('future-direct', 3002, directGrant), true);
+  assert.equal((await step()).phase, 'queued');
+  assert.equal((await step()).phase, 'caught-up');
+  const receipts = await f.remote.rows('SELECT batch_id FROM ingest_receipts');
+  assert.equal(receipts.length, 1);
+  const restored = await f.remote.send('readCdc', {
+    sourceDomain: journalHead(f.db).sourceDomain, batchId: receipts[0].batch_id,
+  });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(restored.body.rows.filter(row => row.table === 'events').map(row => row.values.id), ['future-direct']);
 });

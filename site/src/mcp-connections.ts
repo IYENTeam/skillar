@@ -184,8 +184,10 @@ async function mount(): Promise<void> {
   const tokenPanel = q<HTMLElement>("#token-panel"), tokenTitle = q<HTMLElement>("#token-title"), token = q<HTMLInputElement>("#token");
   const toggle = q<HTMLButtonElement>("#token-toggle"), copy = q<HTMLButtonElement>("#token-copy"), dismiss = q<HTMLButtonElement>("#token-dismiss");
   const tokenStatus = q<HTMLElement>("#token-status"), list = q<HTMLElement>("#connection-list"), empty = q<HTMLElement>("#connections-empty");
+  const toolsTrigger = q<HTMLButtonElement>("#open-connections-tools");
   const listStatus = q<HTMLElement>("#list-status");
   const skeleton = q<HTMLElement>("#connections-loading"), toast = q<HTMLElement>("#connections-toast");
+  const agent = q<HTMLSelectElement>("#mcp-agent"), command = q<HTMLElement>("#mcp-command");
   let model = initialModel;
   let removal = storedRemoval();
   let present: boolean | null = null;
@@ -197,7 +199,12 @@ async function mount(): Promise<void> {
     if (!removal || connection?.kind !== "oauth") return null;
     return { record: removal, connection, present, checking, outcome: removalOutcome(removal, present), refresh: load, dismiss: dismissRemoval };
   };
-  let focusAfter: string | null = null;
+  const renderCommand = () => {
+    command.textContent = model.resource === null ? "" : agent.value === "codex"
+      ? `codex mcp add skillar --url ${model.resource}`
+      : `claude mcp add --transport http skillar ${model.resource}`;
+  };
+  agent.addEventListener("change", renderCommand);
   const notify = (message: string) => {
     renderView(h(Toast, { message, onDismiss: () => notify("") }), toast);
   };
@@ -216,8 +223,10 @@ async function mount(): Promise<void> {
     signedOut.hidden = true;
     disabled.hidden = phase !== "disabled";
     app.hidden = model.resource === null;
+    toolsTrigger.hidden = app.hidden;
     renderView(phase === "checking" || phase === "loading" ? h(Skeleton, { label: "연결을 불러오는 중", rows: 4 }) : null, skeleton);
     document.querySelectorAll<HTMLElement>("[data-resource]").forEach(element => { element.textContent = model.resource ?? ""; });
+    renderCommand();
     if (name.value !== model.draft.name) name.value = model.draft.name;
     if (days.value !== model.draft.expiresInDays) days.value = model.draft.expiresInDays;
     record.checked = model.draft.recordActivity;
@@ -233,8 +242,6 @@ async function mount(): Promise<void> {
       onUnauthorized: () => dispatch({ type: "load-failed", failure: "signed-out" }),
     }), list);
     else renderView(null, list);
-    if (focusAfter !== null) document.querySelector<HTMLElement>(focusAfter)?.focus();
-    focusAfter = null;
   };
   const dispatch = (event: Event) => { model = update(model, event); render(); };
   const fail = (error: unknown, target: HTMLElement) => {
@@ -391,10 +398,31 @@ async function mount(): Promise<void> {
     }
   });
   dismiss.addEventListener("click", () => { dispatch({ type: "token-dismissed" }); patStatus.textContent = tokenStatus.textContent = ""; name.focus(); });
-  q<HTMLSelectElement>("#execution-location").addEventListener("change", event => {
-    const remote = event.currentTarget instanceof HTMLSelectElement && event.currentTarget.value === "remote";
-    q<HTMLDetailsElement>(".connections-token-form").open = remote;
-    notify(remote ? "원격 환경에서 브라우저를 열 수 없다면 개인 액세스 토큰을 사용하세요." : "내 컴퓨터의 MCP 클라이언트에 명령을 추가하고 OAuth로 승인하세요.");
+  const patDisclosure = q<HTMLElement>("#pat-disclosure");
+  const patTrigger = q<HTMLButtonElement>("#open-pat-form");
+  function showPatForm(open: boolean) {
+    patDisclosure.hidden = !open;
+    patTrigger.setAttribute("aria-expanded", String(open));
+  }
+  patTrigger.addEventListener("click", () => {
+    showPatForm(patDisclosure.hidden);
+    if (!patDisclosure.hidden) name.focus();
+  });
+  const tools = q<HTMLElement>("#connections-tools");
+  toolsTrigger.addEventListener("click", () => {
+    tools.hidden = false;
+    q<HTMLDetailsElement>("#dashboard-profile").open = false;
+    q<HTMLElement>("#connections-tools-title").focus();
+  });
+  q<HTMLButtonElement>("#close-connections-tools").addEventListener("click", () => {
+    tools.hidden = true;
+    q<HTMLElement>("#dashboard-profile > summary").focus();
+  });
+  q<HTMLFieldSetElement>("#execution-location").addEventListener("change", event => {
+    if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
+    const remote = event.target.value === "remote";
+    showPatForm(remote);
+    notify("");
   });
   document.querySelectorAll<HTMLButtonElement>("[data-copy-command]").forEach(button => {
     button.addEventListener("click", async () => {
@@ -413,8 +441,12 @@ async function mount(): Promise<void> {
     const connectionId = button?.closest<HTMLElement>("[data-id]")?.dataset["id"];
     if (!button || connectionId === undefined) return;
     const action = button.dataset["action"];
-    if (action === "confirm") return void revoke(connectionId);
-    focusAfter = `[data-id="${connectionId}"] [data-action="${action === "revoke" ? "keep" : "revoke"}"]`;
+    if (action === "confirm" && model.confirming === connectionId && model.revoking === null) return void revoke(connectionId);
+    if (action !== "revoke" && action !== "keep") return;
+    if (action === "keep") {
+      const triggers = list.querySelectorAll<HTMLButtonElement>(`button[data-id="${CSS.escape(connectionId)}"][data-action="revoke"]`);
+      Array.from(triggers).find(trigger => trigger.getClientRects().length)?.focus();
+    }
     dispatch(action === "revoke" ? { type: "revoke-asked", connectionId } : { type: "revoke-kept" });
   });
   retry.addEventListener("click", () => void load());

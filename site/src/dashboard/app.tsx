@@ -1,3 +1,4 @@
+import { updateProfileInitials } from "./profile-initials";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardProfile, DashboardProfiles, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
 import { configureApi } from "../../../local/dashboard/api";
@@ -7,7 +8,7 @@ import { App as LocalViews } from "../../../local/dashboard/main";
 import { UploadOffEmpty } from "../../../local/dashboard/views/sessions";
 import { configureHostedSources } from "../../../local/dashboard/views/hosted-sessions";
 import type { SessionUser } from "../../lib/account.ts";
-import { describeFailure, failureOf, isUnauthorized, readProfiles, readSession } from "./api";
+import { ACTIVITY_DISABLED_MESSAGE, describeFailure, failureOf, isActivityDisabled, isUnauthorized, readProfiles, readSession } from "./api";
 import type { SessionState } from "./api";
 import { CommandsDisclosure } from "./commands-panel";
 import { SearchProviderSettings } from "./search-provider";
@@ -15,6 +16,8 @@ import { PrivatePacks } from "./packs";
 import { DevicesSection } from "./devices";
 import { SnapshotSection, SourcesSection } from "./sources";
 import { HomeChecklist } from "./home-checklist";
+import { ActivityOverview } from "./activity-overview";
+import { hasLimitedActivity, LimitedActivityNotice } from "./limited-activity";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
 import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
@@ -22,7 +25,7 @@ import type { RequestFailure } from "./status";
 import { dashboardPaths, dashboardQuerySchema, dashboardReferenceSchema, dashboardReportStatusSchema, dashboardResultPartRequestSchema } from "../../../shared/dist/activity-dashboard.js";
 
 type Loaded<T> = {
-  readonly status: "loading" | "ready" | "failed"; readonly data: T | null;
+  readonly status: "loading" | "ready" | "disabled" | "failed"; readonly data: T | null;
   readonly message: string; readonly technical: string; readonly completedLoads: number;
 };
 type Phase = SessionState | { readonly kind: "checking" } | { readonly kind: "expired" };
@@ -44,6 +47,10 @@ function useLoad<T>(
       if (!active || isAbort(error)) return;
       if (isUnauthorized(error)) {
         onUnauthorized();
+        return;
+      }
+      if (isActivityDisabled(error)) {
+        setState(current => ({ ...current, status: "disabled", data: null, message: ACTIVITY_DISABLED_MESSAGE, technical: "" }));
         return;
       }
       setState(current => ({ ...current, status: "failed", message: describeFailure(error, action),
@@ -84,9 +91,10 @@ type SignedInProps = {
   // 보여 줄 출처가 하나도 없을 때의 빈 상태: /dashboard/는 빈 스킬 뷰(기존 오너 결정),
   // 독립 /sessions/는 세션 화면의 "업로드 꺼짐 · 켜기" 한 줄(코어-미니멈 A).
   readonly emptyView?: "skills" | "sessions";
+  readonly overviewOnly?: boolean;
 };
 
-function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills" }: SignedInProps) {
+function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills", overviewOnly }: SignedInProps) {
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
@@ -135,7 +143,6 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     });
     configureHostedSources({
       sources: apis.map(item => ({ key: item.key, label: item.label, index: item.api.sessionIndex })),
-      lastReceivedMs: ready.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null),
       select: key => {
         const item = apis.find(entry => entry.key === key);
         if (item !== undefined) onSelect(item.profile, devices.data?.find(device => device.deviceId === item.profile.deviceId)?.label ?? null);
@@ -147,7 +154,8 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const openingSessions = emptyView === "sessions" && profiles.status === "ready" && hasViewableSources && dismissedAutoSelect.current === null;
   const readyList = list.filter(profile => profile.availability === "ready");
   const lastReceived = readyList.reduce<number | null>((latest, profile) => profile.receivedAtMs === null ? latest : Math.max(latest ?? 0, profile.receivedAtMs), null);
-  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" : "출처를 읽지 못했습니다";
+  const receiptStatus = profiles.status === "loading" ? "출처를 읽는 중…" :
+    profiles.status === "disabled" ? ACTIVITY_DISABLED_MESSAGE : "출처를 읽지 못했습니다";
   const lastReceivedLabel = profiles.status === "ready" ? formatWhen(lastReceived)
     : lastReceived === null ? receiptStatus : `${formatWhen(lastReceived)} (이전 확인값 · ${receiptStatus})`;
   const current = selected === null ? null : list.find(profile => profileKey(profile) === profileKey(selected)) ?? selected;
@@ -162,13 +170,16 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const loadMessage = (state: Loaded<unknown>, loading: string): string =>
     state.status === "loading" ? loading : state.message;
   // 출처 없음 온보딩은 삭제됐다(오너 ts 1795051070.800359): 빈 스킬 뷰가 그 자리에 선다.
+  const limitedSessions = emptyView === "sessions" && profiles.status === "ready" && profiles.data !== null && hasLimitedActivity(profiles.data);
   const checklist = profiles.status === "ready" && !hasViewableSources
-    ? (emptyView === "sessions" ? <UploadOffEmpty /> : <SkillsEmpty />) : <HomeChecklist
+    ? (emptyView !== "sessions" ? <SkillsEmpty /> : limitedSessions ? null
+      : <UploadOffEmpty settingsHref="/dashboard/?view=settings#dashboard-management" />) : <HomeChecklist
     state={profiles.status === "ready" ? "choose" : profiles.status}
     message={profiles.message} technical={profiles.technical} onRetry={reload}
     stale={hasViewableSources} />;
   return (
     <>
+      {emptyView === "skills" && overviewOnly && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
       {!allSources && <div className="dash-account">
         <div className="account-user">
           <div>
@@ -179,7 +190,8 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
-      {!allSources && <SearchProviderSettings key={user.email} signal={signal} />}
+      {!overviewOnly && !allSources && <SearchProviderSettings key={user.email} signal={signal} />}
+      {!overviewOnly && <>
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
         {hasViewableSources && !allSources && <aside className="dash-sources" aria-label="활동 출처">
@@ -193,6 +205,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           </details>
         </aside>}
         <div className="dash-activity">
+          {limitedSessions && <p className="note session-status" role="status"><LimitedActivityNotice /></p>}
           {/* 세션 화면은 출처가 보이면 자동으로 연다. 그 사이에 예전 "출처를 선택하세요" 화면을 보이지 않고 로딩으로 둔다.
               사용자가 닫은 뒤(dismissed)에는 직접 고르도록 선택 화면을 둔다. */}
           {selected === null && openingSessions && <p className="note session-status" role="status" aria-live="polite">세션을 여는 중{"\u2026"}</p>}
@@ -214,42 +227,20 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           )}
         </div>
       </div>
-      <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
+      {emptyView !== "sessions" && <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
         <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
         <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
-        {allSources && <details className="dash-source-diagnostics">
-          <summary>출처 진단 및 보고서</summary>
-          <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}
-            message={loadMessage(profiles, "출처를 읽는 중\u2026")} onSelect={profile => onSelect(profile, devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null)} onReload={reload} />
-          {selected !== null && current !== null && (
-            <SnapshotSection profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
-              commands={<CommandsDisclosure key={profileKey(selected)} profile={current} sourcesBusy={profiles.status === "loading"} sourcesLoad={sourcesLoad}
-                signal={signal} onRefreshSources={reloadProfiles} onUnauthorized={onUnauthorized} />}>{null}</SnapshotSection>
-          )}
-        </details>}
         <DevicesSection devices={devices.data ?? []} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
           settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
           signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
         <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
-      </section>
-      {emptyView === "sessions" && <nav className="dashboard-quick-nav glass-surface" aria-label="대시보드 빠른 이동">
-        <button className="button secondary" type="button" onClick={() => {
-          const main = document.querySelector<HTMLElement>("#main");
-          main?.focus();
-          main?.scrollTo({ top: 0 });
-        }}>세션</button>
-        <a className="button secondary" href="/dashboard/#search-provider">검색 설정</a>
-        <button className="button secondary" type="button" onClick={() => {
-          const heading = document.querySelector<HTMLElement>("#dash-management-title");
-          heading?.focus({ preventScroll: true });
-          heading?.scrollIntoView({ block: "start" });
-        }}>기기 관리</button>
-      </nav>}
+      </section>}
+      </>}
     </>
   );
 }
 
-export function Dashboard({ signal, emptyView = "skills" }: { readonly signal: AbortSignal; readonly emptyView?: "skills" | "sessions" }) {
+export function Dashboard({ signal, emptyView = "skills", overviewOnly }: { readonly overviewOnly?: boolean; readonly signal: AbortSignal; readonly emptyView?: "skills" | "sessions" }) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [selected, setSelected] = useState<DashboardProfile | null>(null);
   const [reports, setReports] = useState<ReadonlyMap<string, DashboardReportStatus>>(new Map());
@@ -267,6 +258,7 @@ export function Dashboard({ signal, emptyView = "skills" }: { readonly signal: A
     close();
     setPhase({ kind: "expired" });
   }, [close]);
+  useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   // The breadcrumb source switcher only makes sense signed in: signed out
   // there is no source to switch to.
   useEffect(() => {
@@ -341,7 +333,7 @@ export function Dashboard({ signal, emptyView = "skills" }: { readonly signal: A
   if (phase.kind !== "signed-in") return <SignedOut phase={phase} />;
   return (
     <SignedIn user={phase.user} signal={signal} selected={selected} report={mergeReports(reports.values())} failure={failures.values().next().value ?? null} onSelect={select}
-      onClose={close} onUnauthorized={expire} emptyView={emptyView}
+      onClose={close} onUnauthorized={expire} emptyView={emptyView} overviewOnly={overviewOnly}
       onRebuild={() => {
         failureEpoch.current += 1;
         setReports(new Map());

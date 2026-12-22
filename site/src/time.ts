@@ -9,3 +9,5 @@ export function shortKstDate(milliseconds: number): string {
   const day = kstDay(milliseconds);
   return `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 }
+
+export { formatRelative } from "../../local/dashboard/time.ts";

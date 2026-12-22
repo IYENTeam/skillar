@@ -18,8 +18,9 @@ function publicationSummary(receipt: PrivatePackReceipt): string {
   }
 }
 
-export function PrivatePacks({ signal: parentSignal, onUnauthorized }: {
+export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal }: {
   readonly signal: AbortSignal; readonly onUnauthorized: () => void;
+  readonly onTotal?: (total: number) => void;
 }) {
   const [definition, setDefinition] = useState<PrivatePackDefinition | null>(null);
   const [filename, setFilename] = useState("");
@@ -76,7 +77,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized }: {
         <h2 id="private-packs-title">비공개 팩</h2>
         <button className="button secondary" type="button" disabled={busy} onClick={() => void run(async () => {
           const result = await readPrivatePacks(signal);
-          if (!signal.aborted) setCatalog(result);
+          if (!signal.aborted) { setCatalog(result); onTotal?.(result.totalMatches); }
         })}>팩 새로 고침</button>
       </div>
       <p className="note">팩은 명시적으로 게시하고 고정한 비공개 스킬 버전을 모아 놓은 것입니다. 로컬 스킬 파일을 업로드하거나 실행 권한을 부여하지는 않습니다.</p>

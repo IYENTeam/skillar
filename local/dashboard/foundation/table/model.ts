@@ -3,6 +3,7 @@ import type {ReactNode as ComponentChildren} from "react";
 export type TableColumn<Row> = {
   readonly id: string;
   readonly label: string;
+  readonly hideLabel?: boolean;
   readonly hideable?: boolean;
   readonly value: (row: Row) => string | number | null;
   readonly render?: (row: Row) => ComponentChildren;

@@ -5,7 +5,7 @@
 }
 .hosted-screen #skills-app .library-heading .cluster { gap: var(--lf-space-2); }
 .hosted-screen #skills-app .library-heading .button { position: static; min-height: var(--lf-control-height); }
-.hosted-screen .skills-table-layout { grid-template-columns: 240px minmax(0,1fr); gap: var(--lf-space-4); }
+.hosted-screen .skills-table-layout { grid-template-columns: minmax(0,1fr); }
 .hosted-screen .skills-distribution { padding: 0; background: transparent; margin-bottom: var(--lf-space-2); }
 .hosted-screen .skills-distribution > summary { color: var(--lf-muted-foreground); font-weight: var(--lf-weight-regular); }
 .hosted-screen .skills-distribution .lf-chart { margin-top: var(--lf-space-2); }

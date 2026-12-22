@@ -4,6 +4,8 @@ import {
   renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { dbPath } from "../config.js";
+import { bindSource } from "./cloud-prepare.js";
 import { z } from "zod";
 import { CloudSyncError } from "./cloud-blobs.js";
 import { CloudHttp, cloudOriginSchema } from "./cloud-http.js";
@@ -88,6 +90,9 @@ export async function connectCloud(
     deviceId: self.deviceId, generation: self.generation,
     token: credential.token, expiresAt: credential.expiresAt, scopes: [...self.scopes],
   });
+  if (self.consent.mode === "managed-content") {
+    bindSource(dbPath(home), connection, self.consent.version);
+  }
   atomicCloudJson(home, "connection.json", connection);
   // A fresh browser approval is the explicit act that (re)starts sync. A pause
   // flag left over from an earlier `sync pause`/`sync rollback`/`sync disconnect`

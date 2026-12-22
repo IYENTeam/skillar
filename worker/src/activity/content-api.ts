@@ -1,5 +1,6 @@
-import { readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
+import { readOverview, readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
 import { z } from "zod";
+import { readSessionEventDetail } from "./session-event-detail.ts";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
 import {
   accountIdSchema, ActivityContractError, deviceIdSchema, MAX_BATCH_BYTES, sourceDomainSchema,
@@ -190,6 +191,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     if (path === "/v1/activity/skill-usage/backfill") {
       return Response.json(await backfillSkillUsage(env, principal, await body(request)), { headers });
     }
+    if (path === "/v1/activity/overview") {
+      return Response.json(await readOverview(env, principal, await body(request)), { headers });
+    }
     if (path === "/v1/activity/sessions") {
       return Response.json(await readSessionList(env, principal, await body(request)), { headers });
     }
@@ -204,6 +208,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     }
     if (path === "/v1/activity/skills/reads") {
       return Response.json(await readSkillReads(env, principal, await body(request)), { headers });
+    }
+    if (path === "/v1/activity/sessions/event-detail") {
+      return Response.json(await readSessionEventDetail(env, principal, await body(request)), { headers });
     }
     if (path === "/v1/activity/sessions/events") {
       return Response.json(await readSessionEvents(env, principal, await body(request)), { headers });
