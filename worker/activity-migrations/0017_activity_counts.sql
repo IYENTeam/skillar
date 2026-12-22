@@ -1,0 +1,16 @@
+CREATE TABLE activity_count_events (
+  account_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  device_id TEXT NOT NULL,
+  source_domain TEXT NOT NULL,
+  event_key TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  batch_id TEXT NOT NULL,
+  kind TEXT CHECK (kind IN ('search', 'load')),
+  session_ref TEXT,
+  timestamp_ms INTEGER,
+  PRIMARY KEY (account_id, generation, device_id, source_domain, event_key)
+);
+
+CREATE INDEX activity_count_events_by_batch ON activity_count_events
+  (account_id, generation, device_id, source_domain, batch_id);

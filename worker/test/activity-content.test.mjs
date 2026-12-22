@@ -135,3 +135,31 @@ test("explicit counting consent rejects other event kinds before R2 storage", { 
   const accepted = await packet(count("search"));
   assert.equal((await f.upload(accepted)).status, 200);
 });
+
+test("count index unifies full and opaque keys and applies an opaque delete durably", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const rawKey = JSON.stringify(["event-1"]);
+  const opaqueKey = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`events\0${rawKey}`))).toString("hex");
+  const send = async (row, sequence) => {
+    const p = await packet({ schemaVersion: 2, rows: [{ table: "events", revision: sequence, sourceOrder: null, ...row }] },
+      { sequence, through: sequence, from: sequence - 1, batchId: `count-${sequence}` });
+    assert.equal((await f.upload(p)).status, 200);
+    return p;
+  };
+  await send({ key: rawKey, operation: "upsert", values: { id: "event-1", kind: "search", ts: 100, session_id: "session-1" } }, 1);
+  await send({ key: JSON.stringify(["event-2"]), operation: "upsert",
+    values: { id: "event-2", kind: "search", ts: 100, session_id: "session-1" } }, 2);
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'))`).run();
+  const same = await send({ key: opaqueKey, operation: "upsert", values: {},
+    counting: { kind: "search", ts: 100, sessionRef: null, textLength: null } }, 3);
+  assert.equal((await f.upload(same)).status, 200);
+  const active = () => f.rows("SELECT event_key FROM activity_count_events WHERE kind='search' ORDER BY event_key");
+  assert.equal((await active()).length, 2);
+  await send({ key: opaqueKey, operation: "delete", values: null }, 4);
+  const remaining = await active();
+  assert.equal(remaining.length, 1);
+  assert.notEqual(remaining[0].event_key, opaqueKey);
+  assert.equal((await f.upload(same)).status, 200);
+  assert.deepEqual(await active(), remaining);
+});

@@ -1,5 +1,6 @@
 import { parseActivityBatch, timestampSchema } from "../../../shared/activity-schema.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
+import { activityCountStatements } from "./activity-counts.ts";
 import { commitGuard, projectMutation } from "./projections.ts";
 import { skillUsageStatements, skillUsageTombstoneStatements } from "./skill-usage.ts";
 import { ActivityLedgerError, receiptSchema } from "./types.ts";
@@ -51,6 +52,8 @@ export async function commitActivityBatch(
       { ...stream, batchId: batch.batchId, journalFrom: batch.journal.from,
         journalThrough: batch.journal.through },
       input.durableContent.contentRows);
+  const activityCounts = await activityCountStatements(
+    db, { ...stream, batchId: batch.batchId }, input.durableContent?.contentRows ?? [], batch.mutations);
   const statements: D1PreparedStatement[] = [
     db.prepare(`INSERT INTO ingest_receipts
       (account_id,generation,device_id,source_domain,batch_id,payload_hash,metadata_json,sequence,
@@ -80,6 +83,7 @@ export async function commitActivityBatch(
       .bind(...identity, batch.batchId, commitId),
     // 스킬 사용 평문 집계(콘텐츠 커밋이 있을 때만, 멱등).
     ...skillUsage,
+    ...activityCounts,
     db.prepare(`INSERT INTO account_heads(account_id,generation,head_seq)
       SELECT ?,?,0 WHERE ${commitGuard}
       ON CONFLICT(account_id,generation) DO NOTHING`)
