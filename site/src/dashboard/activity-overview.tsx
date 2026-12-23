@@ -64,10 +64,10 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
   }
 }
 
-async function readTotals(profiles: DashboardProfiles, days: number, signal: AbortSignal, expire: () => void): Promise<Result> {
+async function readTotals(profiles: DashboardProfiles, days: number, window: ReturnType<typeof kstActivityWindow>,
+    signal: AbortSignal, expire: () => void): Promise<Result> {
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
-  const window = kstActivityWindow(Date.now(), days);
   const counting = await readCountingActivity(profiles, days, signal, window);
   const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[]) =>
     profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
@@ -130,32 +130,46 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
 export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSignal; onUnauthorized: () => void }) {
   const [period, setPeriod] = useState<Period>("7");
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result }>();
-  const result = loaded?.period === period && loaded.attempt === attempt ? loaded.result : undefined;
+  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean }>();
+  const current = loaded?.period === period && loaded.attempt === attempt ? loaded : undefined;
+  const result = current?.result;
   useEffect(() => {
     const controller = new AbortController();
     const request = AbortSignal.any([signal, controller.signal]);
     const expire = () => { if (!request.aborted) onUnauthorized(); };
     let refresh: ReturnType<typeof setTimeout> | undefined;
-    let pending = false;
-    const scheduleRefresh = () => { refresh = setTimeout(load, 30_000); };
-    const update = (next: Result) => {
-      if (request.aborted) return;
-      setLoaded({ period, attempt, result: next });
-      pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
-      if (pending) scheduleRefresh();
+    let lastResult: Result | undefined;
+    const scheduleRefresh = (delay: number) => { refresh = setTimeout(load, delay); };
+    const update = (next: Result, excluded = false) => {
+      lastResult = next;
+      setLoaded({ period, attempt, result: next, excluded });
     };
-    const load = () => readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
+    async function load() {
       if (request.aborted) return;
-      if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
-      if (pending && (error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
-          error.status >= 500 && error.status < 600) {
-        // Keep the last pending result visible while retrying the background read.
-        scheduleRefresh();
-        return;
+      try {
+        const days = Number(period);
+        const window = kstActivityWindow(Date.now(), days);
+        const profiles = await readProfiles(request, window);
+        const next = await readTotals(profiles, days, window, request, expire);
+        if (request.aborted) return;
+        update(next, profiles.revokedHistoricalActivity === true);
+        if (profiles.ingestEnabled) {
+          const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
+          scheduleRefresh(pending ? 30_000 : 60_000);
+        }
+      } catch (error) {
+        if (request.aborted) return;
+        if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
+        if ((error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
+            error.status >= 500 && error.status < 600) {
+          // Keep a pending result visible, but never present stale counts as confirmed zero after a failed read.
+          if (!((lastResult?.kind === "ready" || lastResult?.kind === "mixed") && lastResult.pending)) update({ kind: "failed" });
+          scheduleRefresh(30_000);
+          return;
+        }
+        update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
       }
-      update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
-    });
+    }
     void load();
     return () => { clearTimeout(refresh); controller.abort(); };
   }, [signal, onUnauthorized, period, attempt]);
@@ -192,6 +206,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       {(result?.kind === "mixed" || result?.kind === "ready") && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
       {(result?.kind === "mixed" || result?.kind === "ready") && result.pending && <p className="note">이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p>}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
+      {current?.excluded && <p className="note">집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
     </div>

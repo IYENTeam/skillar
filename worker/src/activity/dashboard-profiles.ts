@@ -2,10 +2,11 @@ import { z } from "zod";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
 import { accountIdSchema, contentKinds } from "../../../shared/activity-schema.ts";
 import { consentSchema, defaultConsent } from "../../../shared/activity-consent.ts";
-import { dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
+import { dashboardActivityWindowSchema, dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
 import type { DashboardProfile } from "../../../shared/activity-dashboard.ts";
 import type { ContentEnv } from "./content-env.ts";
 import { ActivityLedgerError } from "./types.ts";
+import { hasRevokedHistoricalActivity } from "./historical-overview.ts";
 
 const browserSchema = z.strictObject({
   kind: z.literal("browser"), accountId: accountIdSchema, deviceId: z.null(),
@@ -32,7 +33,8 @@ async function browserFence(env: ContentEnv, principal: BrowserPrincipal) {
 }
 
 /** Only the private Pages binding supplies the browser principal, never request JSON. */
-export async function dashboardProfiles(env: ContentEnv, identity: unknown) {
+export async function dashboardProfiles(env: ContentEnv, identity: unknown, input: unknown) {
+  const { activityWindow } = z.strictObject({ activityWindow: dashboardActivityWindowSchema.optional() }).parse(input);
   const principal = browserSchema.parse(identity);
   if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
   await browserFence(env, principal);
@@ -91,8 +93,13 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown) {
     }
     profiles.push({ ...source, availability });
   }
+  const ingestEnabled = env.ACTIVITY_INGEST_ENABLED === "true";
+  const revokedHistoricalActivity = ingestEnabled && activityWindow !== undefined && await hasRevokedHistoricalActivity(
+    env, principal.accountId, principal.generation,
+    devices.filter(device => device.revokedAt !== null).map(device => device.deviceId), activityWindow);
   await browserFence(env, principal);
   return dashboardProfilesSchema.parse({
-    schemaVersion: 1, ingestEnabled: env.ACTIVITY_INGEST_ENABLED === "true", devices, profiles,
+    schemaVersion: 1, ingestEnabled, devices, profiles,
+    ...(revokedHistoricalActivity ? { revokedHistoricalActivity: true } : {}),
   });
 }

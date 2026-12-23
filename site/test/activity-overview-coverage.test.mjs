@@ -21,7 +21,7 @@ for (const full of [false, true]) {
       });
       t.after(() => { delete globalThis.__t10Cloud; });
       t.mock.method(globalThis, "fetch", async path => {
-        if (path === "/api/dashboard/profiles") return Response.json({
+        if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
           schemaVersion: 1, ingestEnabled: true,
           devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent }],
           profiles: [{ deviceId, sourceDomain, availability: full ? "ready" : "partial", sourceSequence: 1,
@@ -61,7 +61,7 @@ for (const [pendingHistoricalActivity, searches] of [[true, 0], [true, 3], [unde
     });
     t.after(() => { delete globalThis.__t10Cloud; });
     t.mock.method(globalThis, "fetch", async path => {
-      if (path === "/api/dashboard/profiles") return Response.json({
+      if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
         schemaVersion: 1, ingestEnabled: true,
         devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent }],
         profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
@@ -86,13 +86,13 @@ for (const [pendingHistoricalActivity, searches] of [[true, 0], [true, 3], [unde
   });
 }
 
-test("overview keeps polling after a 503 during historical aggregation and renders the completed counts", async t => {
+test("open overview recovers from a first-load 503, then follows zero through pending, another 503, and completion", async t => {
   const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";');
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const deviceId = "device-a", sourceDomain = "source-a";
   let overviewRequests = 0;
   t.mock.method(globalThis, "fetch", async path => {
-    if (path === "/api/dashboard/profiles") return Response.json({
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
       schemaVersion: 1, ingestEnabled: true,
       devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
         mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
@@ -109,9 +109,10 @@ test("overview keeps polling after a 503 during historical aggregation and rende
     });
     if (path === "/api/dashboard/overview") {
       overviewRequests++;
-      if (overviewRequests === 2) return new Response(null, { status: 503 });
-      const pending = overviewRequests === 1;
-      return Response.json({ schemaVersion: 1, sessions: pending ? 0 : 1, searches: pending ? 0 : 3,
+      if (overviewRequests === 1 || overviewRequests === 4) return new Response(null, { status: 503 });
+      const pending = overviewRequests === 3;
+      const complete = overviewRequests === 5;
+      return Response.json({ schemaVersion: 1, sessions: complete ? 1 : 0, searches: complete ? 3 : 0,
         reads: 0, searchWithoutRead: 0, trend: [], ...(pending ? { pendingHistoricalActivity: true } : {}) });
     }
     return new Response(null, { status: 403 });
@@ -120,21 +121,28 @@ test("overview keeps polling after a 503 during historical aggregation and rende
     signal: new AbortController().signal, onUnauthorized() { assert.fail("unexpected unauthorized callback"); },
   });
   const values = () => byTag(container, "dd").map(node => node.textContent);
-  const poll = () => act(async () => { t.mock.timers.tick(30_000); });
+  const poll = ms => act(async () => { t.mock.timers.tick(ms); });
   assert.equal(overviewRequests, 1);
+  assert.deepEqual(values(), Array(4).fill("—"));
+  assert.match(container.textContent, /활동 지표를 불러오지 못했습니다/);
+
+  await poll(30_000);
+  assert.equal(overviewRequests, 2);
+  assert.deepEqual(values(), Array(4).fill("0"));
+
+  await poll(60_000);
+  assert.equal(overviewRequests, 3);
   assert.deepEqual(values(), Array(4).fill("집계 중"));
 
-  await poll();
-  assert.equal(overviewRequests, 2);
+  await poll(30_000);
+  assert.equal(overviewRequests, 4);
   assert.deepEqual(values(), Array(4).fill("집계 중"));
   assert.doesNotMatch(container.textContent, /다시 시도/);
 
-  await poll();
-  assert.equal(overviewRequests, 3);
+  await poll(30_000);
+  assert.equal(overviewRequests, 5);
   assert.deepEqual(values(), ["1", "3", "0", "0"]);
   assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
-  await poll();
-  assert.equal(overviewRequests, 3, "polling stops after aggregation completes");
 });
 
 test("overview leaves an actual chart gap and distinguishes missing, zero, and measured dates in the same table", async t => {
@@ -147,7 +155,7 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   t.after(() => { delete globalThis.__t10Cloud; });
   let countsRequest;
   t.mock.method(globalThis, "fetch", async (path, options) => {
-    if (path === "/api/dashboard/profiles") return Response.json({
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
       schemaVersion: 1, ingestEnabled: true,
       devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
         mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
@@ -176,4 +184,26 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   assert.match(paths[0].getAttribute("d"), /^M [\d.]+ 100 C /);
   assert.match(paths[1].getAttribute("d"), /^M [\d.]+ 5 C /);
   assert.match(container.textContent, /그래프의 빈 구간과 표의 —/);
+});
+
+
+test("overview shows an exclusion without fetching any revoked source contents", async t => {
+  const deviceId = "device-a", sourceDomain = "source-a";
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async path => {
+    requests.push(path);
+    return Response.json({ schemaVersion: 1, ingestEnabled: true, revokedHistoricalActivity: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: 2, consentVersion: 0, consent: { mode: "local-only" } }],
+      profiles: [{ deviceId, sourceDomain, availability: "revoked", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+  });
+  const { container, dom } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  await waitFor(dom, () => container.textContent.includes("집계 제외"), "excluded historical activity");
+  assert.deepEqual(byTag(container, "dd").map(node => node.textContent), Array(4).fill("—"));
+  assert.doesNotMatch(container.textContent, /집계 중/);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /^\/api\/dashboard\/profiles\?fromMs=\d+&toMs=\d+$/);
 });

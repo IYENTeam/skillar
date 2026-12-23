@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  dashboardActivityCountsRequestSchema, dashboardActivityCountsResultSchema,
+  dashboardActivityCountsRequestSchema, dashboardActivityCountsResultSchema, dashboardActivityWindowSchema,
   dashboardEvalReceiptSchema, dashboardEvalRequestSchema, dashboardPaths,
   dashboardOverviewRequestSchema, dashboardOverviewResultSchema, dashboardProfilesSchema, dashboardQuerySchema, dashboardReferenceSchema,
   dashboardReportStatusSchema, dashboardResultPartRequestSchema, dashboardResultPartSchema,
@@ -120,7 +120,14 @@ export async function dashboardRequest(
     return Response.json({ ok: true, version: "cloud", transport: "snapshot" }, { headers: noStore });
   }
   if (path === dashboardPaths.profiles && request.method === "GET") {
-    const response = await service(env, principal, dashboardServicePaths.profiles, {});
+    const query = new URL(request.url).searchParams;
+    const fromMs = query.get("fromMs"), toMs = query.get("toMs");
+    const activityWindow = fromMs === null && toMs === null ? undefined : dashboardActivityWindowSchema.parse({
+      fromMs: fromMs === null || fromMs.trim() === "" ? undefined : Number(fromMs),
+      toMs: toMs === null || toMs.trim() === "" ? undefined : Number(toMs),
+    });
+    const response = await service(env, principal, dashboardServicePaths.profiles,
+      env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {});
     const checked = await release(request, env, principal, response, dashboardProfilesSchema);
     if (!checked.ok) return checked;
     const profiles = dashboardProfilesSchema.parse(await checked.json());

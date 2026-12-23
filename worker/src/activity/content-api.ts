@@ -146,7 +146,7 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     const identity = request.headers.get("x-skillar-principal");
     if (identity === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
     if (url.pathname === dashboardServicePaths.profiles) {
-      return Response.json(await dashboardProfiles(env, JSON.parse(identity)), { headers });
+      return Response.json(await dashboardProfiles(env, JSON.parse(identity), await body(request)), { headers });
     }
     const principal = internalPrincipalSchema.parse(JSON.parse(identity));
     if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");

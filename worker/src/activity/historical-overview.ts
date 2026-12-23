@@ -32,6 +32,21 @@ export const pendingHistoricalOverviewSql = `SELECT 1 ${pending}
   AND json_extract(r.begin_json,'$.range.fromMs')<=?
   AND json_extract(r.begin_json,'$.range.toMs')>? LIMIT 1`;
 
+/** Account-level status only; revoked source content stays inaccessible. */
+export async function hasRevokedHistoricalActivity(env: ContentEnv, accountId: string, generation: number,
+    revokedDeviceIds: readonly string[], { fromMs, toMs }: { fromMs: number; toMs: number }): Promise<boolean> {
+  for (let offset = 0; offset < revokedDeviceIds.length; offset += 90) {
+    const ids = revokedDeviceIds.slice(offset, offset + 90);
+    const row = await env.ACTIVITY.prepare(`SELECT 1 ${pending}
+      AND r.account_id=? AND r.generation=? AND r.device_id IN (${ids.map(() => "?").join(",")})
+      AND json_extract(r.begin_json,'$.range.fromMs')<=?
+      AND json_extract(r.begin_json,'$.range.toMs')>? LIMIT 1`)
+      .bind(accountId, generation, ...ids, toMs, fromMs).first();
+    if (row !== null) return true;
+  }
+  return false;
+}
+
 const candidateSchema = z.object({ account_id: accountIdSchema, begin_json: z.string(), attempts: z.number() });
 
 export async function projectPendingHistoricalOverviews(env: ContentEnv): Promise<void> {

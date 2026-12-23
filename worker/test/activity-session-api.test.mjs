@@ -44,10 +44,10 @@ fixtureActions.tick=async(env)=>{
     migrations: ["0004_reports.sql", "0005_runtime.sql", "0006_dashboard_eval.sql"],
   });
 }
-async function publish(f, documents) {
+async function publish(f, documents, range = { fromMs: -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 }) {
   const migration = await snapshot(f, documents, {
     cut: 1, snapshotId: randomUUID(), projectId: "device:device-a",
-    range: { fromMs: -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 },
+    range,
   });
   await f.consent(migration.begin, { scope: {
     deviceId: "device-a", projectIds: ["device:device-a"], rootIds: [],
@@ -367,3 +367,34 @@ for (const [name, kinds, pages] of [
     assert.deepEqual(await read(f, overview, begin, window), projected);
   });
 }
+
+
+test("revoked historical activity is excluded for the owning browser and never projected", async t => {
+  const f = await fixture(t, { scheduled: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1),
+    ev("search", "search", 1100, "codex", { revision: 1, sessionId: "history" })] }], { fromMs: 1000, toMs: 1200 });
+  const sessionId = randomUUID();
+  await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+    .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+  const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+    shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read"] };
+  const activityWindow = { fromMs: 1000, toMs: 1200 };
+  const profiles = (input, who = browser) => f.api("/v1/activity/dashboard/profiles", input, who);
+  const before = await profiles({ activityWindow });
+  assert.equal(before.status, 200);
+  assert.equal((await before.json()).revokedHistoricalActivity, undefined);
+  await f.accounts.prepare("UPDATE devices SET revoked_at=1201 WHERE device_id='device-a'").run();
+  assert.equal((await f.send("tick", {})).body.scheduled, 1);
+  assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow })).status, 403);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches WHERE batch_id LIKE 'snapshot:%'"))[0].n, 0);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM event_facts"))[0].n, 0);
+  assert.ok((await f.rows("SELECT 1 FROM content_uploads WHERE state='committed'")).length > 0);
+  const excluded = await profiles({ activityWindow });
+  assert.equal(excluded.status, 200);
+  const status = await excluded.json();
+  assert.equal(status.revokedHistoricalActivity, true);
+  assert.equal(status.profiles[0].availability, "revoked");
+  assert.equal((await (await profiles({})).json()).revokedHistoricalActivity, undefined);
+  assert.equal((await (await profiles({ activityWindow: { fromMs: 1200, toMs: 1300 } })).json()).revokedHistoricalActivity, undefined);
+  assert.equal((await profiles({ activityWindow }, { ...browser, sessionId: randomUUID() })).status, 403);
+});

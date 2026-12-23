@@ -208,7 +208,7 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
             <>
               <button className="button primary" type="button" disabled={busy} onClick={revoke}>연결 해제 확인</button>
               <button ref={keepButton} className="button secondary" type="button" disabled={busy} onClick={() => setConfirming(false)}>기기 유지</button>
-              <span className="note">연결을 해제하면 업로드가 멈추고 기기의 토큰이 만료됩니다. 되돌릴 수 없습니다.</span>
+              <span className="note">연결을 해제하면 업로드가 멈추고 기기의 토큰이 만료됩니다. 이미 받은 과거 기록도 아직 집계되지 않았다면 처리하지 않습니다. 되돌릴 수 없습니다.</span>
             </>
           ) : (
             <button ref={revokeButton} className="button secondary" type="button" disabled={busy} onClick={() => setConfirming(true)}>기기 연결 해제{"\u2026"}</button>

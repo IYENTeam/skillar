@@ -150,8 +150,10 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
   return parsed.data.user === null ? { kind: "signed-out" } : { kind: "signed-in", user: parsed.data.user };
 }
 
-export function readProfiles(signal?: AbortSignal): Promise<DashboardProfiles> {
-  return call(routes.profiles, dashboardProfilesSchema, { signal });
+export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }): Promise<DashboardProfiles> {
+  const path = activityWindow === undefined ? routes.profiles :
+    `${routes.profiles}?fromMs=${activityWindow.fromMs}&toMs=${activityWindow.toMs}`;
+  return call(path, dashboardProfilesSchema, { signal });
 }
 
 export async function readDevices(signal?: AbortSignal): Promise<readonly DeviceRecord[]> {

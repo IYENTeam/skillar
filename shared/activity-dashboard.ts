@@ -51,6 +51,7 @@ export const dashboardProfileSchema = dashboardSourceHeadSchema.unwrap().extend(
 export const dashboardProfilesSchema = z.strictObject({
   schemaVersion: z.literal(1), ingestEnabled: z.boolean(),
   devices: z.array(dashboardDeviceSchema).readonly(), profiles: z.array(dashboardProfileSchema).readonly(),
+  revokedHistoricalActivity: z.literal(true).optional(),
 }).readonly();
 export type DashboardProfiles = z.infer<typeof dashboardProfilesSchema>;
 export type DashboardProfile = z.infer<typeof dashboardProfileSchema>;
