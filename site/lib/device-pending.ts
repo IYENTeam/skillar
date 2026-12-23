@@ -4,6 +4,7 @@ import { ActivityRequestError } from "./activity-body.ts";
 import { ACTIVITY_AUDIENCE, connectorScopeSchema } from "./activity-auth.ts";
 import type { ActivityEnv, BrowserPrincipal } from "./activity-auth.ts";
 import { consentSchema } from "../../shared/dist/activity-consent.js";
+import { countingKindsSchema } from "../../shared/dist/activity-counting.js";
 import { contentKindSchema } from "../../shared/dist/activity-schema.js";
 import {
   PENDING_CODE_RETENTION_SECONDS, SWEEP_PENDING_CODES_SQL,
@@ -40,6 +41,7 @@ const consentChoiceSchema = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("metadata") }),
   z.strictObject({ mode: z.literal("managed-content"),
     contentKinds: z.array(contentKindSchema).min(1).max(7).readonly(),
+    countingKinds: countingKindsSchema.optional(),
     serverProcessingAcknowledged: z.literal(true) }),
 ]);
 const approveSchema = z.strictObject({
@@ -215,6 +217,7 @@ export async function approvePendingCode(
       mode: "managed-content", version: 1, grantedAtMs: nowMs, scope, retention,
       serverProcessingAcknowledged: true,
       contentKinds: request.consent.contentKinds,
+      ...(request.consent.countingKinds === undefined ? {} : { countingKinds: request.consent.countingKinds }),
       externalModelTransfer: false,
     });
     consentPayload = JSON.stringify(consent);

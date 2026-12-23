@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { CountingChoices } from "./counting-choices";
+import type { CountingKind } from "../../../shared/dist/activity-counting.js";
 import { z } from "zod";
 import { approvePending, describeFailure, readPending } from "./api";
 import type { PendingConsentChoice, PendingSummary } from "./api";
@@ -51,6 +53,7 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
   const [mode, setMode] = useState<Mode>(uploadPreset ? "managed-content" : "local-only");
   const [kinds, setKinds] = useState<readonly ContentKind[]>(CONTENT_KINDS);
   const [acknowledged, setAcknowledged] = useState(uploadPreset);
+  const [countingKinds, setCountingKinds] = useState<readonly CountingKind[]>([]);
   const [busy, setBusy] = useState(false);
   const cancelled = useRef(false);
   // The master checkbox has three states: on (the whole grant: managed-content
@@ -135,7 +138,8 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
         summary.upgrade === true || mode === "local-only" ? undefined :
         mode === "metadata" ? { mode: "metadata" } :
         { mode: "managed-content", serverProcessingAcknowledged: true,
-          contentKinds: CONTENT_KINDS.filter(kind => kinds.includes(kind)) };
+          contentKinds: CONTENT_KINDS.filter(kind => kinds.includes(kind)),
+          ...(countingKinds.length === 0 ? {} : { countingKinds }) };
       if (consent !== undefined && managedBlocked) return;
       await approvePending(code, consent);
       if (!cancelled.current) setPhase({ kind: "done", uploads: consent?.mode === "managed-content" });
@@ -217,6 +221,9 @@ export function PendingApproval({ code, uploadPreset = false }: { readonly code:
             )}
           </details>
         </fieldset>
+        )}
+        {summary.upgrade !== true && summary.scopes.includes("activity:ingest") && mode === "managed-content" && (
+          <CountingChoices value={countingKinds} onChange={setCountingKinds} disabled={busy} />
         )}
         <button className="button button--primary" type="submit" disabled={busy || managedBlocked}>
           {busy ? "승인하는 중…" : summary.upgrade === true ? "권한 추가 승인" : "연결 승인"}

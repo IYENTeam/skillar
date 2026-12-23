@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CountingChoices } from "./counting-choices";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
 import { describeFailure, isUnauthorized, writeConsent } from "./api";
@@ -111,6 +112,9 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
             </span>
           </label>
         </fieldset>
+      )}
+      {draft.mode === "managed-content" && (
+        <CountingChoices value={draft.countingKinds} onChange={countingKinds => patch({ countingKinds })} disabled={busy} />
       )}
       {uploads && (
         <fieldset className="consent__group" disabled={busy}>

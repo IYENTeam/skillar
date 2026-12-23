@@ -57,6 +57,17 @@ test("a full content consent matches the shared schema, the device scope and the
   assert.equal(built.consent.backfill, undefined);
 });
 
+test("activity counting requires an explicit choice and does not carry over from a legacy grant", () => {
+  const old = buildConsent({ ...fullDraft, kinds: ["query"] }, deviceId, 0, now).consent;
+  const draft = draftFromConsent(old);
+  assert.deepEqual(draft.countingKinds, []);
+  assert.equal(buildConsent(draft, deviceId, 1, now).consent.countingKinds, undefined);
+  const selected = buildConsent({ ...draft, countingKinds: ["search"] }, deviceId, 1, now).consent;
+  assert.deepEqual(selected.countingKinds, ["search"]);
+  assert.deepEqual(draftFromConsent(selected).countingKinds, ["search"]);
+  assert.equal(buildConsent({ ...draft, countingKinds: ["search", "search"] }, deviceId, 1, now).ok, false);
+});
+
 test("content consent needs at least one category and the processing acknowledgement", () => {
   const built = buildConsent({ ...fullDraft, kinds: [], serverProcessing: false }, deviceId, 0, now);
   assert.equal(built.ok, false);

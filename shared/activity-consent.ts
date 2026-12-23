@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { countingKindsSchema } from "./activity-counting.js";
 import {
   ActivityContractError, backfillReferenceSchema, contentKindSchema, deviceIdSchema,
   revisionSchema, timeRangeSchema, timestampSchema,
@@ -31,6 +32,7 @@ export const consentSchema = z.discriminatedUnion("mode", [
     ...common, mode: z.literal("managed-content"), grantedAtMs: timestampSchema,
     serverProcessingAcknowledged: z.literal(true),
     contentKinds: z.array(contentKindSchema).min(1).max(7).readonly(),
+    countingKinds: countingKindsSchema.optional(),
     externalModelTransfer: z.literal(false).default(false),
   }),
 ]).readonly();

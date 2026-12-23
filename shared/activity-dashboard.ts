@@ -12,6 +12,7 @@ export const dashboardPaths = {
   skillUsageBackfill: "/api/dashboard/skill-usage/backfill",
   sessions: "/api/dashboard/sessions",
   overview: "/api/dashboard/overview",
+  activityCounts: "/api/dashboard/activity-counts",
   sessionsCount: "/api/dashboard/sessions/count",
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
@@ -24,6 +25,7 @@ export const dashboardPaths = {
 } as const;
 export const dashboardServicePaths = {
   profiles: "/v1/activity/dashboard/profiles",
+  activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",
 } as const;
 export const dashboardSourceSchema = z.strictObject({
@@ -96,6 +98,17 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
 /** 세션 화면 요청(평문 요약/인덱스만 읽는다; 브라우저는 POST만 쓴다). 기간 필터는 최근 활동 시각 범위다. */
 export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
   .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 90 * 86_400_000);
+export const dashboardActivityCountsRequestSchema = z.strictObject({
+  profile: dashboardSourceSchema, activityWindow: dashboardActivityWindowSchema, includeDailyCoverage: z.literal(true).optional(),
+});
+const activityCounts = { searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative() };
+export const dashboardActivityCountsResultSchema = z.strictObject({
+  ...activityCounts, omitted: z.boolean(), hasCoverage: z.boolean(),
+  // Offsets from activityWindow.fromMs, returned only when requested.
+  incompleteDays: z.array(z.number().int().min(0).max(90)).max(91).optional(),
+  sessions: z.array(z.strictObject({ ...activityCounts, sessionRef: z.string().uuid(), lastEventMs: timestamp })).max(50),
+  moreSessions: z.boolean(),
+});
 export const dashboardOverviewRequestSchema = z.strictObject({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
   activityWindow: dashboardActivityWindowSchema,
@@ -137,13 +150,21 @@ export const dashboardSessionEventsRequestSchema = z.strictObject({
 }).readonly();
 export const sessionEventSelectionSchema = z.strictObject({
   sessionId: z.string().min(1).max(256), entityKey: z.string().min(1).max(512),
-  timestampMs: timestamp, kind: z.enum(["search", "read_file"]),
+  timestampMs: timestamp, kind: z.enum(["search", "read_file", "load"]),
 });
 export const dashboardSessionEventDetailRequestSchema = sessionEventSelectionSchema.extend({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
 });
+const sessionEventDetailSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("search"), value: z.string().min(1).max(16_384) }),
+  z.strictObject({ kind: z.literal("read_file"), value: z.string().min(1).max(16_384).nullable() }),
+  z.strictObject({ kind: z.literal("load"), value: z.null() }),
+]);
+export const serviceSessionEventDetailResultSchema = z.strictObject({
+  detail: sessionEventDetailSchema.nullable(), skillId: z.uuid().optional(),
+});
 export const dashboardSessionEventDetailResultSchema = z.strictObject({
-  detail: z.strictObject({ kind: sessionEventSelectionSchema.shape.kind, value: z.string().min(1).max(16_384) }).nullable(),
+  detail: sessionEventDetailSchema.nullable(), skillName: z.string().min(1).max(128).optional(),
 });
 /** rowsRead: 요청이 D1에서 읽은 행 수(D1 meta.rows_read 합). 값이 없으면 null(지어내지 않는다). */
 const rowsReadField = z.number().int().nonnegative().nullable();

@@ -13,7 +13,7 @@ export {
 export {
   contentDocumentSchema, contentChunkRefSchema, parseContentBatch,
   parseContentChunkUpload, transformContentRows, MAX_CONTENT_CHUNK_BYTES,
-  MAX_CONTENT_BYTES, ContentContractError,
+  MAX_CONTENT_BYTES, ContentContractError, usesCountingTransport,
 } from "../../../shared/dist/activity-content.js";
 export type {
   ContentBatch, ContentChunkUpload, ContentDocument, ContentRow,

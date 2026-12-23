@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { sessionEventSelectionSchema } from "../../../shared/activity-dashboard.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
+import { privateSkillIdSchema } from "../../../shared/private-skills.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
@@ -12,11 +13,11 @@ import { sourceBatchExpiry } from "./content-retention.ts";
 import { exportMigration } from "./migrations.ts";
 import { ActivityLedgerError, type IngestPrincipal } from "./types.ts";
 
-const requestSchema = reportScopeSchema.extend(sessionEventSelectionSchema.shape);
+const requestSchema = reportScopeSchema.extend({ ...sessionEventSelectionSchema.shape, includeSkillId: z.literal(true).optional() });
 const versionSchema = z.object({ revision: z.number().int() });
 const receiptSchema = z.object({ sequence: z.number().int().positive() });
 const eventSchema = z.object({ id: z.string(), kind: z.string(), ts: z.number(),
-  session_id: z.string(), data_json: z.string() });
+  session_id: z.string(), skill_uri: z.string().nullish(), data_json: z.string() });
 const fieldsSchema = z.object({ query: z.unknown().optional(), uri: z.unknown().optional() });
 const detailValueSchema = z.string().min(1).max(16_384);
 const unknown = { detail: null } as const;
@@ -81,7 +82,7 @@ export async function readSessionEventDetail(env: ContentEnv, principal: IngestP
       AND journal_from<=? AND journal_through>=?
       AND json_extract(metadata_json,'$.projectId')=? AND json_extract(metadata_json,'$.rootId') IS ? LIMIT 1`)
     .bind(...identity, revision, revision, request.projectId, request.rootId).first());
-  const { sessionId: _sessionId, entityKey: _entityKey, timestampMs: _timestampMs, kind: _kind, ...scope } = request;
+  const { sessionId: _sessionId, entityKey: _entityKey, timestampMs: _timestampMs, kind: _kind, includeSkillId, ...scope } = request;
   const matchesSelection = (row: ContentRow) => row.table === "events" && row.revision === revision &&
     row.operation === "upsert" && row.key === JSON.stringify([request.entityKey]);
   let rows: readonly ContentRow[];
@@ -100,14 +101,25 @@ export async function readSessionEventDetail(env: ContentEnv, principal: IngestP
   const event = eventSchema.safeParse(matches[0]?.values);
   if (!event.success || event.data.id !== request.entityKey || event.data.kind !== request.kind ||
       event.data.session_id !== request.sessionId || event.data.ts !== request.timestampMs) return unknown;
-  let fields: unknown;
-  try { fields = JSON.parse(event.data.data_json); } catch { return unknown; }
-  const data = fieldsSchema.safeParse(fields);
-  if (!data.success) return unknown;
-  const value = detailValueSchema.safeParse(request.kind === "search" ? data.data.query : data.data.uri);
-  if (!value.success) return unknown;
+  const kind = request.kind;
+  const skillId = !includeSkillId || kind === "search" ? undefined : privateSkillIdSchema.safeParse(
+    /^skill(?:ar)?:\/\/private\/([^/]+)\//.exec(event.data.skill_uri ?? "")?.[1],
+  ).data;
+  let detail;
+  if (kind === "load") {
+    if (skillId === undefined) return unknown;
+    detail = { kind, value: null };
+  } else {
+    let fields: unknown;
+    try { fields = JSON.parse(event.data.data_json); } catch { return unknown; }
+    const data = fieldsSchema.safeParse(fields);
+    if (!data.success) return unknown;
+    const value = detailValueSchema.safeParse(kind === "search" ? data.data.query : data.data.uri);
+    if (!value.success && skillId === undefined) return unknown;
+    detail = { kind, value: value.data ?? null };
+  }
   const current = versionSchema.safeParse(await lookup());
   await authorize();
-  return current.success && current.data.revision === revision ?
-    { detail: { kind: request.kind, value: value.data } } : unknown;
+  if (!current.success || current.data.revision !== revision) return unknown;
+  return { detail, ...(skillId === undefined ? {} : { skillId }) };
 }

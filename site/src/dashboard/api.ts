@@ -3,6 +3,7 @@ import { privateSkillScopes } from "../../../shared/dist/private-skills.js";
 import { dashboardPaths, dashboardProfilesSchema } from "../../../shared/dist/activity-dashboard.js";
 import type { DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { consentSchema, retentionSchema } from "../../../shared/dist/activity-consent.js";
+import type { CountingKind } from "../../../shared/dist/activity-counting.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import { contentKindSchema } from "../../../shared/dist/activity-schema.js";
 import type { ContentKind } from "../../../shared/dist/activity-schema.js";
@@ -182,7 +183,7 @@ export function readPending(code: string, signal?: AbortSignal): Promise<Pending
 /** The user's upload-consent choice on the approval page; the server builds the full consent record from it. */
 export type PendingConsentChoice =
   | { mode: "metadata" }
-  | { mode: "managed-content"; contentKinds: ContentKind[]; serverProcessingAcknowledged: true };
+  | { mode: "managed-content"; contentKinds: ContentKind[]; serverProcessingAcknowledged: true; countingKinds?: readonly CountingKind[] };
 
 /** Approves a pending connection in this browser session; consent is recorded only from this explicit submission. */
 export function approvePending(

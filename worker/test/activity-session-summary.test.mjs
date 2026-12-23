@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { CHIP_ID_CHUNK, D1_MAX_BOUND_PARAMETERS, chipsSql, filterOptionsSql, sessionCountSql, sessionListSql } from "../src/activity/session-sql.ts";
+import { CHIP_ID_CHUNK, D1_MAX_BOUND_PARAMETERS, chipsSql, filterOptionsSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "../src/activity/session-sql.ts";
 
 const sql = name => readFile(new URL(`../activity-migrations/${name}`, import.meta.url), "utf8");
 async function open() {
   const db = new DatabaseSync(":memory:");
-  for (const n of ["0001_activity_ledger.sql", "0014_session_index.sql", "0016_session_activity.sql"]) db.exec(await sql(n));
+  for (const n of ["0001_activity_ledger.sql", "0014_session_index.sql", "0016_session_activity.sql", "0017_activity_counts.sql"]) db.exec(await sql(n));
   return db;
 }
 const SCOPE = ["a", 1, "d", "x"];
@@ -70,26 +70,27 @@ test("scopes are isolated and a mixed random workload always equals a fresh reco
   assert.equal(summary(db, "b").length, 1);
 });
 
-test("list/count/facet/filter-options plans: summary indexes only, no table or event scans; keyset pages", async () => {
+test("list/count/facet/filter-options plans use scoped indexes; keyset pages", async () => {
   const db = await open();
   for (let s = 0; s < 120; s++) {
     for (let k = 0; k < 20; k++) putEvent(db, `e${s}-${k}`, `s${String(s).padStart(3, "0")}`, k === 0 && s % 3 === 0 ? "load" : "search", s * 1000 + k);
   }
   const plan = (q, args) => db.prepare(`EXPLAIN QUERY PLAN ${q}`).all(...args).map(r => r.detail).join("|");
   const cases = [
-    ["list", sessionListSql({}, false), [...SCOPE, 50], /session_activity_recent/],
-    ["list cursor", sessionListSql({}, true), [...SCOPE, 5000, 5000, "s010", 50], /session_activity_recent/],
-    ["list period", sessionListSql({ activeFromMs: 0, activeToMs: 9e9 }, false), [...SCOPE, 0, 9e9, 50], /session_activity_recent/],
+    ["list", sessionListSql({}, false), [...sessionListFilterArgs(SCOPE, {}), 50], /session_activity_recent/],
+    ["list cursor", sessionListSql({}, true), [...sessionListFilterArgs(SCOPE, {}, [5000, 5000, "s010"]), 50], /session_activity_recent/],
+    ["list period", sessionListSql({ activeFromMs: 0, activeToMs: 9e9 }, false), [...sessionListFilterArgs(SCOPE, { activeFromMs: 0, activeToMs: 9e9 }), 50], /session_activity_recent/],
     ["list facet", sessionListSql({ searchWithoutRead: true }, false), [...SCOPE, 50], /session_activity_search_no_read/],
-    ["count", sessionCountSql({}), SCOPE, /session_activity/],
+    ["count", sessionCountSql({}), sessionListFilterArgs(SCOPE, {}), /session_activity/],
     ["count facet", sessionCountSql({ searchWithoutRead: true }), SCOPE, /session_activity_search_no_read/],
-    ["filter-options", filterOptionsSql, SCOPE, /session_activity/],
+    ["filter-options", filterOptionsSql, sessionListFilterArgs(SCOPE, {}), /session_activity/],
   ];
   for (const [name, q, args, want] of cases) {
     const p = plan(q, args);
     assert.match(p, want, `${name}: ${p}`);
     assert.doesNotMatch(p, /SCAN (event_facts|session_facts)|SCAN session_activity(?! USING)/, `${name}: ${p}`);
     assert.doesNotMatch(p, /event_facts/, `${name}: ${p}`);
+    if (!name.includes("facet")) assert.match(p, /activity_count_deleted_full_sessions/, `${name}: ${p}`);
   }
   const ins = (t, sid, skill, dg, ms, n) => db.prepare(`INSERT INTO ${t} (account_id,generation,device_id,source_domain,session_id,skill_id,digest,first_read_ms,reads)
     VALUES ('a',1,'d','x',?,?,?,?,?)`).run(sid, skill, dg, ms, n);
@@ -109,7 +110,7 @@ test("list/count/facet/filter-options plans: summary indexes only, no table or e
     const U = "00000000-0000-4000-8000-000000000001";
     for (const [name, q] of [["list", sessionListSql({ skillId: U }, true)], ["count", sessionCountSql({ skillId: U })]]) {
       const n = (q.match(/\?/g) ?? []).length;
-      const args = [...SCOPE, ...(name === "list" ? [5000, 5000, "s010"] : []), ...Array(8).fill("skill://x"), ...(name === "list" ? [100] : [])];
+      const args = [...SCOPE, ...Array(8).fill("skill://x"), ...(name === "list" ? [5000, 5000, "s010"] : []), ...(name === "list" ? [100] : [])];
       assert.equal(args.length, n, name);
       assert.ok(n <= D1_MAX_BOUND_PARAMETERS, `${name} binds ${n}`);
       const sp = plan(q, args);
@@ -126,17 +127,38 @@ test("list/count/facet/filter-options plans: summary indexes only, no table or e
     }
   }
   assert.ok((sessionListSql({ runtimes: Array(20).fill("r"), activeFromMs: 1, activeToMs: 2 }, true).match(/\?/g) ?? []).length + 4 <= D1_MAX_BOUND_PARAMETERS);
-  const first = db.prepare(sessionListSql({}, false)).all(...SCOPE, 50).map(r => r.sessionId);
+  const first = db.prepare(sessionListSql({}, false)).all(...sessionListFilterArgs(SCOPE, {}), 50).map(r => r.sessionId);
   assert.equal(first.length, 50);
   assert.deepEqual(first.slice(0, 2), ["s119", "s118"]);
   const last = db.prepare("SELECT last_event_ms l FROM session_activity WHERE session_id=?").get(first[49]).l;
-  const next = db.prepare(sessionListSql({}, true)).all(...SCOPE, last, last, first[49], 50).map(r => r.sessionId);
+  const next = db.prepare(sessionListSql({}, true)).all(...sessionListFilterArgs(SCOPE, {}, [last, last, first[49]]), 50).map(r => r.sessionId);
   assert.equal(next[0], "s069");
   assert.equal(db.prepare(sessionCountSql({ searchWithoutRead: true })).get(...SCOPE).total, 80);
-  assert.equal(db.prepare(sessionCountSql({})).get(...SCOPE).total, 120);
+  assert.equal(db.prepare(sessionCountSql({})).get(...sessionListFilterArgs(SCOPE, {})).total, 120);
   // 2400 이벤트 행이어도 목록은 세션 요약 행만 본다(요약 표 행 수 = 세션 수).
   assert.equal(db.prepare("SELECT COUNT(*) c FROM session_activity").get().c, 120);
   // facet 의미: 검색≥1, 읽기 0
   const facet = db.prepare(sessionListSql({ searchWithoutRead: true }, false)).all(...SCOPE, 200);
   assert.ok(facet.every(r => r.searches > 0 && r.reads === 0));
+});
+
+
+test("empty sessions merge into live pages without reviving hidden or unconfirmed sessions", async () => {
+  const db = await open();
+  putSession(db, "empty", 2, "codex");
+  putEvent(db, "live", "middle", "search", 10);
+  putEvent(db, "outside", "outside", "search", 30);
+  const deletion = db.prepare(`INSERT INTO activity_count_events
+    (account_id,generation,device_id,source_domain,event_key,revision,batch_id,session_ref,full_event_id,timestamp_ms,partial_count,deleted)
+    VALUES (?,1,'d','x',?,2,'batch',?, ?,?, ?,1)`);
+  for (const [account, id, at, partial] of [["a", "empty", 10, 0], ["a", "outside", 10, 0],
+    ["a", "opaque", 10, 1], ["b", "foreign", 10, 0], ["a", "older", 8, 0]])
+    deletion.run(account, id, id, partial ? null : id, at, partial);
+  const list = (filter, cursor = [], limit = 10) => db.prepare(sessionListSql(filter, cursor.length > 0))
+    .all(...sessionListFilterArgs(SCOPE, filter, cursor), limit).map(r => [r.sessionId, r.events, r.runtime]);
+  const f = { activityWindow: { fromMs: 7, toMs: 11 } };
+  assert.deepEqual(list(f, [], 1), [["empty", 0, "codex"]]);
+  assert.deepEqual(list(f, [10, 10, "empty"]), [["middle", 1, null], ["older", 0, null]]);
+  assert.deepEqual(list({ ...f, runtimes: ["codex"], activeFromMs: 10 }), [["empty", 0, "codex"]]);
+  assert.equal(db.prepare(sessionCountSql(f)).get(...sessionListFilterArgs(SCOPE, f)).total, 3);
 });

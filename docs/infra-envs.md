@@ -31,6 +31,13 @@ Record the checked source SHA, Cloudflare version and Pages deployment IDs, and 
 
 The site Google callback is `/auth/google/callback`: dev uses `https://dev.skillar.sh/auth/google/callback`. For the new prod client, use the same callback path on the verified new Pages origin only (the template assumes `https://skillar-prod-web-pages.pages.dev`); do not register the active production domain in this rollout.
 
+## Dev-only QA sign-in
+
+1. In Cloudflare Zero Trust, create a self-hosted Access app for `dev.skillar.sh/auth/dev-qa` only. Enable email one-time PIN and use an Allow policy for the approved QA operators' individual email addresses. Do not add Bypass, Service Auth, or an entire email domain. No other dev path or production hostname should be covered by this app.
+2. On `skillar-dev-web-pages` only, set `DEV_QA_ACCESS_TEAM` to the team's `cloudflareaccess.com` subdomain (without the suffix), `DEV_QA_ACCESS_AUDIENCE` to the app's AUD tag, and `DEV_QA_ACCESS_EMAILS` to the same comma-separated approved emails. Keep that list in a Pages secret, not in Git. The dev template provides `DEV_QA_LOGIN_ENABLED`; the route remains unavailable if any required setting is absent. Keep the dev `SESSION_KEY` separate from production, and verify the live D1 and service bindings before anyone signs in.
+3. Share `https://dev.skillar.sh/auth/dev-qa` with approved QA operators. After Access authentication, choose QA A or B. Use separate browser profiles for the two accounts and open the CLI-provided device approval URL in the corresponding signed-in profile. The test accounts have stable IDs; there is no post-QA wholesale purge. Record the dev SHA and redacted evidence; never record Access JWTs, cookies, device codes, or credentials.
+4. Confirm an unapproved user cannot reach account selection, both accounts can sign in, and the existing device approval flow works against dev. Removing `DEV_QA_ACCESS_EMAILS` and redeploying closes issuance. This does not revoke already-issued Skillar sessions or device credentials; sign out and use the existing device revocation flow when immediate cleanup is needed.
+
 ## Approved dev deployment
 
 1. Configure `skillar-dev` to permit only the `main` workflow ref, require an independent reviewer, and disable admin bypass. Set the environment variable `CLOUDFLARE_ACCOUNT_ID` and its scoped secret `CLOUDFLARE_API_TOKEN` there. A tag is a source selector, not a ref allowed to run the deployment workflow. Do not put deploy credentials in repository-wide secrets.
