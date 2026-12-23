@@ -23,7 +23,7 @@ const sess = (id, clientName, revision) =>
   (revision === undefined ? row2 : (t, k, v) => row(t, k, v, revision))("sessions", id,
     { id, runtime: "unknown", client_name: clientName, started_at: 1000, ended_at: null });
 
-async function fixture(t, { lifecycle = false } = {}) {
+async function fixture(t, { lifecycle = false, scheduled = false } = {}) {
   return migrationFixture(t, {
     ...(lifecycle ? { sourceSuffix: `
 import { sweepSourceContent } from "./src/activity/content-retention.ts";
@@ -31,6 +31,15 @@ let nowMs=10000;
 Date.now=()=>nowMs;
 fixtureActions.clock=(_env,_principal,input)=>{nowMs=input.nowMs;return {nowMs};};
 fixtureActions.sourceSweep=(env,_principal,input)=>sweepSourceContent(env,input);
+` } : {}),
+    ...(scheduled ? { sourceSuffix: `
+import worker from "./src/activity/content-api.ts";
+fixtureActions.tick=async(env)=>{
+  const tasks=[];
+  worker.scheduled({cron:"*/2 * * * *"}, {...env,ACTIVITY_INGEST_ENABLED:"true"}, {waitUntil(task){tasks.push(task);}});
+  await Promise.all(tasks);
+  return {scheduled:tasks.length};
+};
 ` } : {}),
     migrations: ["0004_reports.sql", "0005_runtime.sql", "0006_dashboard_eval.sql"],
   });
@@ -322,3 +331,39 @@ test("selected event detail releases only the matching retained snapshot or CDC 
   assert.deepEqual(await detail(search), { status: 403, body: { error: "consent_required" } });
   assert.deepEqual(await detail(snapshotSearch), { status: 403, body: { error: "consent_required" } });
 });
+
+for (const [name, kinds, pages] of [
+  ["existing search-only snapshot", ["search"], 1],
+  ["new search and read snapshot", ["search", "load"], 1],
+  ["multi-page historical snapshot", ["load", "search", "search"], 5],
+]) {
+  test(`scheduled overview projection: ${name}`, async t => {
+    const f = await fixture(t, { scheduled: true });
+    if (name.startsWith("new")) assert.equal((await f.send("tick", {})).body.scheduled, 1);
+    const rows = [sess("history", "codex", 1), ...kinds.map((kind, i) =>
+      ev(`history-${i}`, kind, 1100 + i, "codex", { revision: 1, sessionId: "history", uri: kind === "load" ? SKILL : null }))];
+    const docs = Array.from({length: pages}, (_, index) => ({schemaVersion: 2, rows: index === pages - 1 ? rows : []}));
+    const begin = await publish(f, docs);
+    const overview = "/v1/activity/overview";
+    const window = { activityWindow: { fromMs: 1000, toMs: 1200 } };
+    const pending = await read(f, overview, begin, window);
+    assert.equal(pending.status, 200);
+    assert.equal(pending.body.searches, 0);
+    assert.equal(pending.body.pendingHistoricalActivity, true);
+    assert.equal((await f.send("status", ref(begin))).body.state, "complete");
+    assert.equal((await f.send("tick", {})).body.scheduled, 1);
+    if (pages > 4) {
+      assert.equal((await read(f, overview, begin, window)).body.pendingHistoricalActivity, true);
+      assert.equal((await f.send("tick", {})).body.scheduled, 1);
+    }
+    const projected = await read(f, overview, begin, window);
+    assert.equal(projected.status, 200);
+    assert.equal(projected.body.pendingHistoricalActivity, undefined);
+    assert.equal(projected.body.sessions, 1);
+    assert.equal(projected.body.searches, kinds.filter(kind => kind === "search").length);
+    assert.equal(projected.body.reads, kinds.filter(kind => kind === "load").length);
+    assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches WHERE batch_id LIKE 'snapshot:%'"))[0].n, pages);
+    await f.send("tick", {});
+    assert.deepEqual(await read(f, overview, begin, window), projected);
+  });
+}

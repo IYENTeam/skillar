@@ -50,6 +50,7 @@ import { sweepDeletions } from "./deletion-cleanup.ts";
 import { sweepPendingCodes } from "./pending-cleanup.ts";
 import { sweepRuntimeContexts } from "./runtime-cleanup.ts";
 import { sweepPrivateSkills } from "../private-skills/retention.ts";
+import { projectPendingHistoricalOverviews } from "./historical-overview.ts";
 import { sweepSourceContent } from "./content-retention.ts";
 
 const internalPrincipalSchema = z.strictObject({
@@ -256,6 +257,10 @@ export default {
     return response;
   },
   scheduled(event: ScheduledController, env: ReportEnv, context: ExecutionContext) {
+    if (event.cron === "*/2 * * * *") {
+      context.waitUntil(projectPendingHistoricalOverviews(env));
+      return;
+    }
     if (event.cron === "* * * * *") {
       context.waitUntil(sweepDeletions(env));
       context.waitUntil(sweepPendingCodes(env));

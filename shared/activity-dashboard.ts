@@ -117,6 +117,7 @@ export const dashboardOverviewResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
   sessions: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
   reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
+  pendingHistoricalActivity: z.literal(true).optional(),
   trend: z.array(z.strictObject({
     day: z.number().int().min(0).max(90), searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative(),
   })).max(91),

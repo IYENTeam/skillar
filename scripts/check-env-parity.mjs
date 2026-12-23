@@ -44,8 +44,9 @@ for (const { suffix, name, config } of configs) {
   if (suffix === 'activity' || suffix === 'mcp-auth') {
     for (const env of ['dev', 'prod']) {
       const crons = config.env?.[env]?.triggers?.crons;
-      if (!Array.isArray(crons) || crons.length !== 0) {
-        fail(`env.${env} must explicitly set triggers.crons to [] for the initial binding audit`);
+      const expected = suffix === 'activity' ? ['*/2 * * * *'] : [];
+      if (JSON.stringify(crons) !== JSON.stringify(expected)) {
+        fail(`env.${env} must explicitly set triggers.crons to ${JSON.stringify(expected)}`);
       }
     }
   }

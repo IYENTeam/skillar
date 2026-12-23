@@ -46,6 +46,46 @@ for (const full of [false, true]) {
 }
 
 
+for (const [pendingHistoricalActivity, searches] of [[true, 0], [true, 3], [undefined, 0]]) {
+  test(`overview pending historical activity=${pendingHistoricalActivity} searches=${searches}`, async t => {
+    const deviceId = "device-a", sourceDomain = "source-a";
+    const consent = {
+      mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+      scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] },
+      contentKinds,
+    };
+    globalThis.__t10Cloud = () => ({
+      overview: async () => ({ sessions: 0, searches, reads: 0, searchWithoutRead: 0, trend: [],
+        ...(pendingHistoricalActivity ? { pendingHistoricalActivity } : {}) }),
+      sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+    });
+    t.after(() => { delete globalThis.__t10Cloud; });
+    t.mock.method(globalThis, "fetch", async path => {
+      if (path === "/api/dashboard/profiles") return Response.json({
+        schemaVersion: 1, ingestEnabled: true,
+        devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent }],
+        profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+          journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+      });
+      if (path === "/api/dashboard/activity-counts") return Response.json({
+        searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+      });
+      return new Response(null, { status: 403 });
+    });
+    const { container, dom } = await mount(t, ActivityOverview, {
+      signal: new AbortController().signal, onUnauthorized() {},
+    });
+    const values = () => byTag(container, "dd").map(node => node.textContent);
+    const pending = pendingHistoricalActivity === true;
+    const counts = [pending && searches === 0 ? "집계 중" : String(searches), pending ? "집계 중" : "0"];
+    const expected = [pending ? "집계 중" : "0", ...counts, pending ? "집계 중" : "0"];
+    await waitFor(dom, () => JSON.stringify(values()) === JSON.stringify(expected) &&
+      !container.textContent.includes("불러오는 중"), "settled activity counters");
+    assert.deepEqual(values(), expected);
+    assert.equal(container.textContent.includes("이전 활동을 집계하는 중"), pending);
+  });
+}
+
 test("overview leaves an actual chart gap and distinguishes missing, zero, and measured dates in the same table", async t => {
   const deviceId = "device-a", sourceDomain = "source-a";
   globalThis.__t10Cloud = () => ({

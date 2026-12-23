@@ -219,8 +219,8 @@ export function sessionIndexStatements(
   rows: readonly ContentRow[],
 ): D1PreparedStatement[] {
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
-  const guard = stream.commitId === null ? "1=1" : commitGuard;
-  const guardArgs = stream.commitId === null ? [] : [stream.commitId];
+  const guard = stream.commitId === null ? replayFence : commitGuard;
+  const guardArgs = stream.commitId === null ? identity.slice(0, 2) : [stream.commitId];
   type Pending = { revision: number; sql: "upsert" | "delete"; values: (string | number)[] };
   const sessions = new Map<string, Pending>();
   const events = new Map<string, Pending>();
@@ -294,6 +294,9 @@ export function sessionIndexStatements(
   return statements;
 }
 
+const replayFence = `EXISTS (SELECT 1 FROM tenant_fences
+  WHERE account_id=? AND generation=? AND state='active')`;
+
 /** 이미 수신된 보관 배치 하나를 세션 인덱스에 재생하는 원자적 커밋(백필 전용).
  *  사실 upsert(키 기반 revision-gated, 멱등) + 세션 읽음 증분 + session_index_batches 영수증.
  *  읽음 증분은 영수증이 없을 때만 더해지므로 같은 배치를 두 번 재생해도, 수집 경로가 이미 센 배치도
@@ -309,7 +312,7 @@ export function sessionReplayStatements(
   for (const acc of sessionSkillReadCounts(skillUsageDeltas(rows)).values()) {
     statements.push(db.prepare(`INSERT INTO ${readsTable}
       (account_id,generation,device_id,source_domain,session_id,skill_id,digest,first_read_ms,reads,digest_source)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM session_index_batches i
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${replayFence} AND NOT EXISTS (SELECT 1 FROM session_index_batches i
         WHERE i.account_id=? AND i.batch_id=?)
       ON CONFLICT(account_id,generation,device_id,source_domain,session_id,skill_id,digest)
       DO UPDATE SET reads=reads+excluded.reads,
@@ -317,12 +320,12 @@ export function sessionReplayStatements(
         digest_source=CASE WHEN digest_source='event' OR excluded.digest_source='event' THEN 'event'
           ELSE COALESCE(digest_source,excluded.digest_source) END`)
       .bind(...identity, acc.sessionId, acc.skillId, acc.digest, acc.firstReadMs, acc.reads,
-        acc.digestSource, stream.accountId, stream.batchId));
+        acc.digestSource, stream.accountId, stream.generation, stream.accountId, stream.batchId));
   }
   statements.push(...sessionIndexStatements(db, { ...stream, commitId: null }, rows));
   statements.push(db.prepare(`INSERT OR IGNORE INTO session_index_batches
-    (account_id,generation,device_id,source_domain,batch_id,applied_at) VALUES (?,?,?,?,?,?)`)
-    .bind(...identity, stream.batchId, Date.now()));
+    (account_id,generation,device_id,source_domain,batch_id,applied_at) SELECT ?,?,?,?,?,? WHERE ${replayFence}`)
+    .bind(...identity, stream.batchId, Date.now(), stream.accountId, stream.generation));
   return statements;
 }
 
