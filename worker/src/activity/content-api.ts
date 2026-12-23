@@ -1,3 +1,4 @@
+import { readCountingActivity } from "./activity-counts.ts";
 import { readOverview, readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
 import { z } from "zod";
 import { readSessionEventDetail } from "./session-event-detail.ts";
@@ -190,6 +191,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     }
     if (path === "/v1/activity/skill-usage/backfill") {
       return Response.json(await backfillSkillUsage(env, principal, await body(request)), { headers });
+    }
+    if (path === dashboardServicePaths.activityCounts) {
+      return Response.json(await readCountingActivity(env, principal, await body(request)), { headers });
     }
     if (path === "/v1/activity/overview") {
       return Response.json(await readOverview(env, principal, await body(request)), { headers });

@@ -119,3 +119,88 @@ test("missing or crypto-version-tampered R2 data never receives a durable batch 
   assert.equal(denied.body.error, "unsupported_version");
   assert.equal((await f.rows("SELECT count(*) n FROM ingest_receipts"))[0].n, 0);
 });
+
+test("explicit counting consent rejects other event kinds before R2 storage", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'))`).run();
+  const count = kind => ({ schemaVersion: 2, rows: [{
+    table: "events", key: "a".repeat(64), revision: 7, operation: "upsert", sourceOrder: null,
+    values: {}, counting: { kind, ts: 100, sessionRef: null, textLength: null },
+  }] });
+  const denied = await packet(count("load"));
+  assert.equal((await f.send("/v1/activity/chunks", denied.uploads[0])).status, 403);
+  assert.equal((await f.rows("SELECT count(*) n FROM content_uploads"))[0].n, 0);
+  assert.equal((await f.bucket.list()).objects.length, 0);
+  const accepted = await packet(count("search"));
+  assert.equal((await f.upload(accepted)).status, 200);
+});
+
+test("count index unifies full and opaque keys and applies an opaque delete durably", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const rawKey = JSON.stringify(["event-1"]);
+  const opaqueKey = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`events\0${rawKey}`))).toString("hex");
+  const send = async (row, sequence) => {
+    const p = await packet({ schemaVersion: 2, rows: [{ table: "events", revision: sequence, sourceOrder: null, ...row }] },
+      { sequence, through: sequence, from: sequence - 1, batchId: `count-${sequence}` });
+    assert.equal((await f.upload(p)).status, 200);
+    return p;
+  };
+  await send({ key: rawKey, operation: "upsert", values: { id: "event-1", kind: "search", ts: 100, session_id: "session-1" } }, 1);
+  await send({ key: JSON.stringify(["event-2"]), operation: "upsert",
+    values: { id: "event-2", kind: "search", ts: 100, session_id: "session-1" } }, 2);
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'))`).run();
+  const same = await send({ key: opaqueKey, operation: "upsert", values: {},
+    counting: { kind: "search", ts: 100, sessionRef: null, textLength: null } }, 3);
+  assert.equal((await f.upload(same)).status, 200);
+  const active = () => f.rows("SELECT event_key FROM activity_count_events WHERE kind='search' AND deleted=0 ORDER BY event_key");
+  assert.equal((await active()).length, 2);
+  await send({ key: opaqueKey, operation: "delete", values: null }, 4);
+  const remaining = await active();
+  assert.equal(remaining.length, 1);
+  assert.notEqual(remaining[0].event_key, opaqueKey);
+  assert.equal((await f.upload(same)).status, 200);
+  assert.deepEqual(await active(), remaining);
+});
+
+test("count-only dashboard reads isolate source, session and tenant and persist deletion across rereads", { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const owner = principal(), other = principal({ accountId: "account-b" });
+  await f.seed(other);
+  const now = Date.now(), fromMs = now - 5000, toMs = now + 5000;
+  const projectId = `device:${owner.deviceId}`;
+  await f.accounts.prepare(`UPDATE device_consents SET consent_json=json_set(consent_json,
+    '$.contentKinds',json('["query"]'),'$.countingKinds',json('["search"]'),
+    '$.scope.projectIds',json_array(?),'$.grantedAtMs',?)`).bind(projectId, fromMs).run();
+  const path = "/v1/activity/dashboard/activity-counts";
+  const request = { sourceDomain: "source", activityWindow: { fromMs: fromMs - 1, toMs } };
+  const read = (who = owner, input = request) => f.send(path, input, who);
+  const sessionRef = "96182a0a-6311-4130-a630-05c6eacdb75b", key = "a".repeat(64);
+  const send = async (operation, sequence, grantStart = fromMs, consentVersion = 1) => {
+    const row = { table: "events", key, revision: sequence, sourceOrder: null, operation,
+      ...(operation === "delete" ? { values: null } : { values: {}, counting: { kind: "search", ts: now, sessionRef, textLength: 5 } }) };
+    const p = await packet({ schemaVersion: 2, rows: [row] },
+      { projectId, consentVersion, range: { fromMs: grantStart, toMs }, batchId: `dash-${sequence}`, sequence, through: sequence, from: sequence - 1 });
+    assert.equal((await f.upload(p)).status, 200);
+    return p;
+  };
+  const first = await send("upsert", 1);
+  const counted = await read();
+  assert.equal(counted.status, 200);
+  assert.deepEqual(counted.body, { searches: 1, reads: 0, omitted: true, hasCoverage: true, moreSessions: false,
+    sessions: [{ sessionRef, lastEventMs: now, searches: 1, reads: 0 }] });
+  assert.equal((await read(other)).body.searches, 0);
+  assert.equal((await read(owner, { ...request, sourceDomain: "other" })).body.searches, 0);
+  const nextGrant = now + 1;
+  await f.accounts.prepare(`UPDATE device_consents SET version=2, consent_json=json_set(consent_json,
+    '$.version',2,'$.grantedAtMs',?,'$.countingKinds',json('["search","load"]')) WHERE account_id=?`)
+    .bind(nextGrant, owner.accountId).run();
+  assert.deepEqual((await read()).body.sessions, counted.body.sessions);
+  await send("delete", 2, nextGrant, 2);
+  assert.equal((await f.send("/v1/activity/batches", first.batch)).status, 403);
+  const zero = { searches: 0, reads: 0, omitted: true, hasCoverage: true, moreSessions: false,
+    sessions: [{ sessionRef, lastEventMs: now, searches: 0, reads: 0 }] };
+  assert.deepEqual((await read()).body, zero);
+  assert.deepEqual((await read()).body, zero);
+});

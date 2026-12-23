@@ -83,7 +83,7 @@ export type MigrationPageResult = { readonly staged: true; readonly page: Migrat
 export type MigrationExport = MigrationStatus & { readonly document: ContentDocument | null };
 export const snapshotPageDocumentSchema = z.strictObject({
   schemaVersion: contentDocumentSchema.unwrap().shape.schemaVersion,
-  rows: z.array(contentRowSchema)
+  rows: z.array(contentRowSchema.refine(row => row.counting === undefined, "counting rows are live only"))
     .max(MAX_SNAPSHOT_PAGE_ROWS).readonly(),
 }).refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= MAX_SNAPSHOT_PAGE_BYTES,
   "snapshot page exceeds byte limit").readonly();

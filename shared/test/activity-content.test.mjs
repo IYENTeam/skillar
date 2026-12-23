@@ -348,3 +348,48 @@ test("reassembly rejects changed immutable scope refs order whole hash and inval
     totalBytes: 1, contentHash: hash,
   }, [{ ...common, index: 0, revision: 7, bytes: 1, plaintextHash: hash, body: "/w==" }], consent), TypeError);
 });
+
+test("explicit partial counting sends only the selected kind and no raw event data", async () => {
+  const alias = "96182a0a-6311-4130-a630-05c6eacdb75b";
+  const contentKinds = ["query", "path"];
+  const selectedScope = { ...scope, contentKinds };
+  const events = ["search", "load", "read_file"].map(kind => row("events", {
+    id: sentinel, kind, ts: 1234, session_id: sentinel, text: sentinel, text_length: 5,
+  }, { key: JSON.stringify([kind, sentinel]) }));
+  for (const kind of ["search", "load"]) {
+    const selected = consentSchema.parse({ ...grant, contentKinds, countingKinds: [kind] });
+    const document = await transformContentRows(selected, selectedScope, events, id => {
+      assert.equal(id, sentinel);
+      return alias;
+    });
+    assert.equal(document.rows.length, 1);
+    const [sent] = document.rows;
+    assert.match(sent.key, /^[a-f0-9]{64}$/);
+    assert.equal(sent.sourceOrder, null);
+    assert.deepEqual(sent.values, {});
+    assert.deepEqual(sent.counting, { kind, ts: 1234, sessionRef: alias, textLength: kind === "search" ? 5 : null });
+    assert.equal(JSON.stringify(document).includes(sentinel), false);
+    const { batch, uploads } = await packet(document);
+    assert.deepEqual(await verifyContentBatch(batch, uploads, selected), document);
+    await assert.rejects(transformContentRows(selected, selectedScope, [row("events", { kind, ts: 999 })],
+      () => assert.fail("must not assign an alias outside the consent window")), { code: "range_not_allowed" });
+  }
+});
+
+test("counting receiver rejects rows outside the selected kind or live consent window", () => {
+  const contentKinds = ["query"];
+  const selectedScope = { ...scope, contentKinds };
+  const selected = consentSchema.parse({ ...grant, contentKinds, countingKinds: ["search"] });
+  const legacy = consentSchema.parse({ ...grant, contentKinds });
+  const pack = event => ({ schemaVersion: 2, rows: [event] });
+  const base = row("events", {}, { key: "a".repeat(64), sourceOrder: null });
+  const counting = { kind: "search", ts: 1234, sessionRef: null, textLength: 0 };
+  assert.throws(() => parseContentDocument(pack({ ...base, counting }), legacy, selectedScope), { code: "content_not_allowed" });
+  assert.throws(() => parseContentDocument(pack(base), selected, selectedScope), { code: "content_not_allowed" });
+  assert.throws(() => parseContentDocument(pack({ ...base, counting: { ...counting, kind: "load", textLength: null } }),
+    selected, selectedScope), { code: "content_not_allowed" });
+  assert.throws(() => parseContentDocument(pack({ ...base, values: { ts: 1234 }, counting }), selected, selectedScope),
+    { code: "content_not_allowed" });
+  assert.throws(() => parseContentDocument(pack({ ...base, counting: { ...counting, ts: 999 } }), selected, selectedScope),
+    { code: "range_not_allowed" });
+});

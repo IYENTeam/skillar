@@ -91,7 +91,9 @@ export async function connectCloud(
     token: credential.token, expiresAt: credential.expiresAt, scopes: [...self.scopes],
   });
   if (self.consent.mode === "managed-content") {
-    bindSource(dbPath(home), connection, self.consent.version);
+    bindSource(dbPath(home), connection, self.consent.version, self.consent.countingKinds === undefined ? undefined : {
+      kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
+    });
   }
   atomicCloudJson(home, "connection.json", connection);
   // A fresh browser approval is the explicit act that (re)starts sync. A pause

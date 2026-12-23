@@ -170,8 +170,12 @@ export async function sweepSourceContent(
           await sourceBatchExpiry(env, row, lineage.consent_version) <= (options.now?.() ?? Date.now()))) {
       // Source retention owns retirement of pinned pages, not orphan GC. As in
       // runtime retention, write a terminal identity BEFORE awaited R2 DELETE.
-      await env.ACTIVITY.prepare("UPDATE content_uploads SET state='purged' WHERE object_key=?")
-        .bind(row.object_key).run();
+      await env.ACTIVITY.batch([
+        env.ACTIVITY.prepare("UPDATE content_uploads SET state='purged' WHERE object_key=?").bind(row.object_key),
+        env.ACTIVITY.prepare(`DELETE FROM activity_count_events
+          WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND batch_id=?`)
+          .bind(...identityArgs(row)),
+      ]);
       if (lineage !== null && lineage.pending_mutations > 0) {
         const active = `EXISTS (SELECT 1 FROM tenant_fences f
           WHERE f.account_id=?1 AND f.generation=?2 AND f.state='active')`;

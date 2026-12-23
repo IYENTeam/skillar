@@ -36,8 +36,8 @@ export async function contentScopeHash(input: ContentScopeInput): Promise<string
   return contentDigest(new TextEncoder().encode(JSON.stringify(contentScope(input))));
 }
 
-async function currentContentConsent(
-  accounts: D1Database, principal: IngestPrincipal, scope: UploadScope,
+export async function currentContentConsent(
+  accounts: D1Database, principal: IngestPrincipal, scope: Pick<UploadScope, "deviceId">,
 ): Promise<GrantedContentConsent> {
   if (principal.deviceId !== scope.deviceId) throw new ActivityLedgerError("forbidden");
   const row = await accounts.prepare(`SELECT c.version,c.consent_json

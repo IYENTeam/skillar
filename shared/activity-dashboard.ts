@@ -12,6 +12,7 @@ export const dashboardPaths = {
   skillUsageBackfill: "/api/dashboard/skill-usage/backfill",
   sessions: "/api/dashboard/sessions",
   overview: "/api/dashboard/overview",
+  activityCounts: "/api/dashboard/activity-counts",
   sessionsCount: "/api/dashboard/sessions/count",
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
@@ -24,6 +25,7 @@ export const dashboardPaths = {
 } as const;
 export const dashboardServicePaths = {
   profiles: "/v1/activity/dashboard/profiles",
+  activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",
 } as const;
 export const dashboardSourceSchema = z.strictObject({
@@ -96,6 +98,17 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
 /** 세션 화면 요청(평문 요약/인덱스만 읽는다; 브라우저는 POST만 쓴다). 기간 필터는 최근 활동 시각 범위다. */
 export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
   .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 90 * 86_400_000);
+export const dashboardActivityCountsRequestSchema = z.strictObject({
+  profile: dashboardSourceSchema, activityWindow: dashboardActivityWindowSchema, includeDailyCoverage: z.literal(true).optional(),
+});
+const activityCounts = { searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative() };
+export const dashboardActivityCountsResultSchema = z.strictObject({
+  ...activityCounts, omitted: z.boolean(), hasCoverage: z.boolean(),
+  // Offsets from activityWindow.fromMs, returned only when requested.
+  incompleteDays: z.array(z.number().int().min(0).max(90)).max(91).optional(),
+  sessions: z.array(z.strictObject({ ...activityCounts, sessionRef: z.string().uuid(), lastEventMs: timestamp })).max(50),
+  moreSessions: z.boolean(),
+});
 export const dashboardOverviewRequestSchema = z.strictObject({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
   activityWindow: dashboardActivityWindowSchema,

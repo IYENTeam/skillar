@@ -11,6 +11,7 @@ import {
   atomicCloudJson, cloudHome, readConnection,
 } from "./cloud-connection.js";
 import type { CloudConnection } from "./cloud-connection.js";
+import type { Consent } from "./cloud-wire.js";
 import { journalHead } from "./journal.js";
 
 export const preparedSchema = z.strictObject({
@@ -26,7 +27,7 @@ export function preparedPath(home: string, snapshotId: string): string {
 }
 
 /** A new device binding forks future recording, not the original row vectors. */
-export function bindSource(path: string, connection: CloudConnection, consentVersion?: number): void {
+export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }): void {
   const db = openDb(path);
   try {
     const readMarker = (key: string): unknown =>
@@ -65,8 +66,9 @@ export function bindSource(path: string, connection: CloudConnection, consentVer
       if (needsBoundary) {
         // Record the committed boundary while holding the source write lock.
         db.prepare(`INSERT OR IGNORE INTO meta(key,value) SELECT ?, json_object(
-          'sourceDomain', source_domain, 'cut', COALESCE((SELECT MAX(seq) FROM sync_journal),0))
-          FROM sync_identity`).run(boundaryKey);
+          'sourceDomain', source_domain, 'cut', COALESCE((SELECT MAX(seq) FROM sync_journal),0),
+          'counting', json(?))
+          FROM sync_identity`).run(boundaryKey, JSON.stringify(counting ?? null));
       }
       if (grantKey !== undefined) {
         db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.directGrant',?)

@@ -57,3 +57,29 @@ test("portable export and import never carry direct-activity provenance", () => 
     removeDir(dir);
   }
 });
+
+test("direct deletion is journaled only for observations made under the selected grant", () => {
+  const db = openDb(":memory:");
+  const store = createStore(db);
+  try {
+    const sessionId = store.upsertSession({ runtime: "codex" }, 1);
+    db.exec("INSERT INTO meta(key,value) VALUES ('cloud.directGrant','grant-1')");
+    const append = (id, grant) => store.append({ id, ts: 2, kind: "search", source: "mcp", ref: { runtime: "codex" }, data: {} },
+      { sessionId, method: "runtime_id" }, grant);
+    append("direct", store.directActivityGrant());
+    append("local-only");
+    const before = journalHead(db).cut;
+    db.exec("DELETE FROM events");
+    const after = journalHead(db).cut;
+    const [deleted, ...rest] = readDirectActivity(db, "grant-1", before, after);
+    assert.equal(rest.length, 0);
+    assert.equal(deleted.operation, "delete");
+    assert.equal(deleted.key, '["direct"]');
+    assert.equal(deleted.values, null);
+    assert.equal(deleted.beforeValues.kind, "search");
+    assert.deepEqual(readDirectActivity(db, "other-grant", before, after), []);
+    assert.deepEqual(readDirectActivity(db, "grant-1", after, after), []);
+  } finally {
+    store.close();
+  }
+});

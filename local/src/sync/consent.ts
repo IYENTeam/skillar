@@ -37,7 +37,9 @@ export const consentSchema = z.discriminatedUnion("mode", [
   z.strictObject({ ...common, mode: z.literal("managed-content"),
     serverProcessingAcknowledged: z.literal(true),
     contentKinds: z.array(kind).min(1).max(7).readonly(),
-    externalModelTransfer: z.literal(false).default(false) }),
+    externalModelTransfer: z.literal(false).default(false),
+    countingKinds: z.array(z.enum(["search", "load"])).min(1).max(2)
+      .refine(kinds => new Set(kinds).size === kinds.length).readonly().optional() }),
 ]);
 export type Consent = z.infer<typeof consentSchema>;
 export const uploadScopeSchema = z.strictObject({

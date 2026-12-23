@@ -17,7 +17,8 @@ import { DevicesSection } from "./devices";
 import { SnapshotSection, SourcesSection } from "./sources";
 import { HomeChecklist } from "./home-checklist";
 import { ActivityOverview } from "./activity-overview";
-import { hasLimitedActivity, LimitedActivityNotice } from "./limited-activity";
+import { hasLimitedActivity } from "./limited-activity";
+import { CountingSessions } from "./counting-activity";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
 import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
@@ -205,7 +206,9 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           </details>
         </aside>}
         <div className="dash-activity">
-          {limitedSessions && <p className="note session-status" role="status"><LimitedActivityNotice /></p>}
+          {emptyView === "sessions" && profiles.status === "ready" && profiles.data?.ingestEnabled &&
+            (limitedSessions || hasViewableSources || list.some(profile => profile.availability === "awaiting-runtime")) &&
+            <CountingSessions profiles={profiles.data} signal={signal} onUnauthorized={onUnauthorized} showWhileLoading={limitedSessions} />}
           {/* 세션 화면은 출처가 보이면 자동으로 연다. 그 사이에 예전 "출처를 선택하세요" 화면을 보이지 않고 로딩으로 둔다.
               사용자가 닫은 뒤(dismissed)에는 직접 고르도록 선택 화면을 둔다. */}
           {selected === null && openingSessions && <p className="note session-status" role="status" aria-live="polite">세션을 여는 중{"\u2026"}</p>}

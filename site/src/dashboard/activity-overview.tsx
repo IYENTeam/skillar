@@ -10,7 +10,7 @@ import { formatWhen, shortId } from "./status";
 import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
 import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
-import { hasLimitedActivity, LimitedActivityNotice } from "./limited-activity";
+import { readCountingActivity } from "./counting-activity";
 import "./activity-overview.css";
 
 const metrics = [
@@ -19,12 +19,13 @@ const metrics = [
 ] as const;
 type Overview = Awaited<ReturnType<CloudApi["overview"]>>;
 type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
-type TrendDay = { date: number; searches: number; reads: number };
+type TrendDay = { date: number; counts: { searches: number; reads: number } | null };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
-  | { kind: "disconnected" | "limited" | "unavailable" | "disabled" | "failed" };
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
+  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
+  | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
 const dayMs = 86_400_000;
@@ -59,11 +60,27 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
 async function readTotals(profiles: DashboardProfiles, days: number, signal: AbortSignal, expire: () => void): Promise<Result> {
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
-  if (hasLimitedActivity(profiles)) return { kind: "limited" };
+  const window = kstActivityWindow(Date.now(), days);
+  const counting = await readCountingActivity(profiles, days, signal, window);
+  const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[]) =>
+    profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
+      counting.coverageBySource.get(JSON.stringify([deviceId, sourceDomain])) !== false);
+  const hasCountingCoverage = counting.results.some(({ result }) => result.hasCoverage);
+  if (counting.hasPartial || (counting.results.length > 0 && active.some(source => source.availability === "awaiting-runtime"))) {
+    const full = active.filter(profile => profile.availability === "ready");
+    const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
+    try {
+      const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
+      const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
+      return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+    } finally {
+      for (const source of sources) source.dispose();
+    }
+  }
   if (!profiles.ingestEnabled || active.length === 0 || active.some(item => item.availability !== "ready")) {
     return { kind: "unavailable" };
   }
-  const window = kstActivityWindow(Date.now(), days);
   const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
   try {
     const [result, recentPages, top] = await Promise.all([
@@ -77,18 +94,27 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       readTopSkills(active, days, signal, expire),
     ]);
     const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
-    const trend = Array.from({ length: days }, (_, day) => ({ date: window.fromMs + day * dayMs, searches: 0, reads: 0 }));
+    const incompleteDays = new Set(counting.results.flatMap(({ result }) => result.incompleteDays ?? []));
+    // Older Workers can report omissions without identifying the affected dates.
+    const unknownCoverage = counting.results.some(({ result }) => result.omitted && result.incompleteDays === undefined);
+    const trend: TrendDay[] = Array.from({ length: days }, (_, day) => ({ date: window.fromMs + day * dayMs,
+      counts: unknownCoverage || incompleteDays.has(day) ? null : { searches: 0, reads: 0 } }));
     for (const row of result) {
       for (const [key] of metrics) totals[key] += row[key];
       for (const day of row.trend) {
-        const bucket = trend[day.day];
-        if (bucket === undefined) continue;
+        const bucket = trend[day.day]?.counts;
+        if (!bucket) continue;
         bucket.searches += day.searches;
         bucket.reads += day.reads;
       }
     }
     const recent = recentPages?.flat().sort((a, b) => b.lastEventMs - a.lastEventMs).slice(0, recentLimit) ?? null;
-    return { kind: "ready", totals, trend, recent, top };
+    for (const { result } of counting.results) {
+      totals.searches += result.searches;
+      totals.reads += result.reads;
+    }
+    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted, hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+      hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
   }
@@ -106,7 +132,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     const update = (next: Result) => { if (!request.aborted) setLoaded({ period, attempt, result: next }); };
     readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
       if (request.aborted) return;
-      if (isUnauthorized(error)) { expire(); return; }
+      if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
       update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
     });
     return () => controller.abort();
@@ -125,25 +151,30 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         <option value="7">최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option>
       </select></label>
     </div>
-    {result?.kind !== "limited" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
+    {result?.kind !== "mixed" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
       {metrics.map(([key, label]) => <div key={key}>
-        <dt>{label}</dt><dd>{result?.kind !== "ready" ? "—" : key !== "searchWithoutRead"
+        <dt>{label}</dt><dd>{result?.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
           ? result.totals[key].toLocaleString("ko-KR")
           : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}</a>}</dd>
       </div>)}
     </dl>}
+    {result?.kind === "mixed" && <dl className="activity-overview__metrics">
+      <div><dt>스킬 검색</dt><dd>{!result.hasCoverage ? "—" : result.searches.toLocaleString("ko-KR")}</dd></div>
+      <div><dt>스킬 읽기</dt><dd>{!result.hasCoverage ? "—" : result.reads.toLocaleString("ko-KR")}</dd></div>
+    </dl>}
     <div className="activity-overview__status" role="status">
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
-      {result?.kind === "limited" && <LimitedActivityNotice />}
+      {(result?.kind === "mixed" || result?.kind === "ready") && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
     </div>
-    {result?.kind === "ready" && <div className="activity-overview__lower">
+    {result?.kind === "ready" && result.hasCoverage && <div className="activity-overview__lower">
       <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
         <h2 id="activity-trend-title">활동 추이</h2>
-        {result.totals.searches + result.totals.reads === 0 ? <p className="note">선택 기간에 검색·읽기 기록이 없습니다.</p>
+        {result.hasHistoricalCounts && <p className="note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}
+        {result.trend.every(({ counts }) => counts !== null && counts.searches + counts.reads === 0) ? <p className="note">선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다.</p>
           : <ActivityTrend trend={result.trend} />}
       </section>
       <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
@@ -183,7 +214,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
 }
 
 function ActivityTrend({ trend }: { trend: TrendDay[] }) {
-  const peak = Math.max(1, ...trend.flatMap(day => [day.searches, day.reads]));
+  const peak = Math.max(1, ...trend.flatMap(({ counts }) => counts ? [counts.searches, counts.reads] : []));
   const step = Math.ceil(peak / 4);
   const tickCount = Math.ceil(peak / step);
   const ticks = Array.from({ length: tickCount + 1 }, (_, level) => level * step);
@@ -194,34 +225,43 @@ function ActivityTrend({ trend }: { trend: TrendDay[] }) {
   const x = (index: number) => left + (right - left) * (index + .5) / trend.length;
   const y = (value: number) => bottom - 95 * value / unit;
   const series = (["searches", "reads"] as const).map(key => {
-    const points = trend.map((day, index) => ({ x: x(index), y: y(day[key]) }));
-    // Horizontal control handles keep the curve between adjacent measured values.
-    const path = points.map((p, i) => {
-      const prev = points[i - 1];
-      if (!prev) return `M ${p.x} ${p.y}`;
-      const middle = (prev.x + p.x) / 2;
-      return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
-    }).join(" ");
-    return { key, points, path };
+    const runs: { x: number; y: number }[][] = [];
+    trend.forEach(({ counts }, index) => {
+      if (!counts) return;
+      if (!trend[index - 1]?.counts) runs.push([]);
+      runs.at(-1)!.push({ x: x(index), y: y(counts[key]) });
+    });
+    const paths = runs.filter(points => points.length > 1).map(points => {
+      // Horizontal control handles keep the curve between adjacent measured values.
+      const line = points.map((p, i) => {
+        const prev = points[i - 1];
+        if (!prev) return `M ${p.x} ${p.y}`;
+        const middle = (prev.x + p.x) / 2;
+        return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
+      }).join(" ");
+      return { line, area: `${line} L ${points.at(-1)!.x} ${bottom} H ${points[0]!.x} Z` };
+    });
+    return { key, points: runs.filter(run => trend.length <= 7 || run.length === 1).flat(), paths };
   });
   const labels = trend.map((day, index) => ({ ...day, index }))
     .filter(({ index }) => index % Math.ceil(trend.length / 7) === 0 || index === trend.length - 1);
   return <div className="activity-overview__chart">
     <p className="activity-overview__legend"><span>검색</span><span>읽기</span></p>
+    {trend.some(day => day.counts === null) && <p className="note">그래프의 빈 구간과 표의 —는 집계할 수 없는 날짜입니다.</p>}
     <div className="activity-overview__plot" aria-hidden="true">
       <svg viewBox="0 0 100 105" preserveAspectRatio="none">
         {ticks.map(tick => <line key={tick} x1={left} x2={right} y1={y(tick)} y2={y(tick)} />)}
-        {series.map(({ key, path }) => <path key={key} className={`trend-area trend-${key}`} d={`${path} L ${x(trend.length - 1)} ${bottom} H ${x(0)} Z`} />)}
-        {series.map(({ key, path }) => <path key={key} className={`trend-line trend-${key}`} d={path} vectorEffect="non-scaling-stroke" />)}
+        {series.flatMap(({ key, paths }) => paths.map(({ area }, i) => <path key={`${key}-${i}`} className={`trend-area trend-${key}`} d={area} />))}
+        {series.flatMap(({ key, paths }) => paths.map(({ line }, i) => <path key={`${key}-${i}`} className={`trend-line trend-${key}`} d={line} vectorEffect="non-scaling-stroke" />))}
       </svg>
-      {trend.length <= 7 && series.flatMap(({ key, points }) => points.map((point, index) =>
+      {series.flatMap(({ key, points }) => points.map((point, index) =>
         <span key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y / 1.05}%` }} />))}
       {ticks.map(tick => <span key={tick} className="trend-value" style={{ top: `${y(tick) / 1.05}%` }}>{tick}</span>)}
       {labels.map(({ index, date }) => <span key={date} className="trend-date" style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "")}</span>)}
     </div>
     <details className="activity-overview__chart-data"><summary aria-label="일별 활동 수 보기">표 보기</summary>
       <table><thead><tr><th scope="col">날짜</th><th scope="col">스킬 검색</th><th scope="col">스킬 읽기</th></tr></thead>
-        <tbody>{trend.map(day => <tr key={day.date}><th scope="row">{dayFormat.format(day.date)}</th><td>{day.searches}</td><td>{day.reads}</td></tr>)}</tbody>
+        <tbody>{trend.map(day => <tr key={day.date}><th scope="row">{dayFormat.format(day.date)}</th><td>{day.counts?.searches ?? "—"}</td><td>{day.counts?.reads ?? "—"}</td></tr>)}</tbody>
       </table>
     </details>
   </div>;

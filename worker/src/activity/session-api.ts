@@ -1,12 +1,12 @@
 // AGPL-3.0-only. 대시보드 재디자인 2단계: 세션 단위 읽기 API(평문 인덱스만 읽는다).
 // 읽는 열은 승인된 평문(event_facts.session_id/kind/timestamp_ms)뿐이다. 본문·검색어는 복호화하지 않는다.
-// 모든 질의는 event_facts_session 인덱스 범위 읽기이며(테스트에서 EXPLAIN QUERY PLAN으로 확인),
+// 세션 지표는 event_facts와 삭제 색인의 범위 읽기를 사용하며,
 // 응답의 rowsRead는 D1 meta.rows_read의 합이다(없으면 null — 값을 지어내지 않는다).
 import { z } from "zod";
 import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
-import { CHIP_ID_CHUNK, chipTables, chipsSql, eventsSql, filterOptionsSql, filterSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListSql } from "./session-sql.ts";
+import { CHIP_ID_CHUNK, chipTables, chipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "./session-sql.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -53,21 +53,21 @@ const chipRow = z.object({
   sessionId: z.string(), skillId: z.string(), digest: z.string(), firstReadMs: z.number().int(), reads: z.number().int(),
 });
 
-/** 세션 목록(최근 활동순, 키셋 페이지네이션). 요약 표 인덱스 범위 읽기만 한다. */
+/** 세션 목록(최근 활동순, 키셋 페이지네이션). 요약 표와 삭제 색인의 범위를 읽는다. */
 export async function readSessionList(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   const request = sessionListSchema.parse(input);
   await authorize(env, principal, request);
   const after = request.cursor;
   const result = await env.ACTIVITY.prepare(sessionListSql(request, after !== undefined)).bind(
-    principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...filterSql(request).args,
-    ...(after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId]), request.limit + 1).all();
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request,
+      after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId]), request.limit + 1).all();
   const rows = z.array(listRow).parse(result.results);
   const page = rows.slice(0, request.limit);
   const last = page.at(-1);
   const merged = new Map<string, z.infer<typeof chipRow>>();
   const chipReads: (number | null)[] = [];
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
-  const pageIds = page.map(row => row.sessionId);
+  const pageIds = page.filter(row => row.events > 0).map(row => row.sessionId);
   for (const table of chipTables) {
     for (let from = 0; from < pageIds.length; from += CHIP_ID_CHUNK) {
       const ids = pageIds.slice(from, from + CHIP_ID_CHUNK);
@@ -113,12 +113,12 @@ export async function readOverview(env: ContentEnv, principal: IngestPrincipal, 
   return dashboardOverviewResultSchema.parse({ ...totals.results[0], trend: trend.results, schemaVersion: 1 });
 }
 
-/** 같은 필터의 총 개수. 요약 표(세션당 1행)만 읽는다: rows_read는 일치 세션 수에 비례한다(이벤트 수가 아니다). */
+/** 같은 필터의 총 개수. 목록과 동일한 live/삭제 세션 집합을 센다. */
 export async function readSessionCount(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   const request = sessionCountSchema.parse(input);
   await authorize(env, principal, request);
   const result = await env.ACTIVITY.prepare(sessionCountSql(request)).bind(
-    principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...filterSql(request).args).all();
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request)).all();
   const total = z.array(z.object({ total: z.number().int() })).parse(result.results)[0]?.total ?? 0;
   return { schemaVersion: 1 as const, total, rowsRead: rowsRead(result.meta) };
 }
@@ -128,7 +128,7 @@ export async function readSessionFilterOptions(env: ContentEnv, principal: Inges
   const request = reportScopeSchema.parse(input);
   await authorize(env, principal, request);
   const result = await env.ACTIVITY.prepare(filterOptionsSql).bind(
-    principal.accountId, request.generation, request.deviceId, request.sourceDomain).all();
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], {})).all();
   return {
     schemaVersion: 1 as const,
     runtimes: z.array(z.object({ runtime: z.string().nullable(), sessions: z.number().int() })).parse(result.results),
@@ -164,11 +164,17 @@ export async function readSessionMetrics(env: ContentEnv, principal: IngestPrinc
   const request = sessionMetricsSchema.parse(input);
   await authorize(env, principal, request);
   const ids = [...new Set(request.sessionIds)];
-  const result = await env.ACTIVITY.prepare(metricsSql(ids.length)).bind(principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...ids).all();
+  const args = [principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...ids];
+  const [live, deleted] = await env.ACTIVITY.batch([
+    env.ACTIVITY.prepare(metricsSql(ids.length)).bind(...args),
+    env.ACTIVITY.prepare(deletedSessionMetricsSql(ids.length)).bind(...args),
+  ]);
+  const rows = z.array(metricRow).parse(live.results);
+  const liveIds = new Set(rows.map(row => row.sessionId));
   return {
     schemaVersion: 1 as const,
-    rows: z.array(metricRow).parse(result.results),
-    rowsRead: rowsRead(result.meta),
+    rows: [...rows, ...z.array(metricRow).parse(deleted.results).filter(row => !liveIds.has(row.sessionId))],
+    rowsRead: sumRows([rowsRead(live.meta), rowsRead(deleted.meta)]),
   };
 }
 
