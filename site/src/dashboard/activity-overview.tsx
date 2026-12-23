@@ -23,8 +23,8 @@ type TrendDay = { date: number; counts: { searches: number; reads: number } | nu
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; pending: boolean; hasHistoricalCounts: boolean }
-  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean }
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
+  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
@@ -80,7 +80,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
       const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
     } finally {
       for (const source of sources) source.dispose();
     }
@@ -120,7 +120,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted, pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -130,7 +130,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
 export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSignal; onUnauthorized: () => void }) {
   const [period, setPeriod] = useState<Period>("7");
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean }>();
+  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean; checkedAt: number; historicalUpdated: boolean }>();
   const current = loaded?.period === period && loaded.attempt === attempt ? loaded : undefined;
   const result = current?.result;
   useEffect(() => {
@@ -140,19 +140,31 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     let refresh: ReturnType<typeof setTimeout> | undefined;
     let lastResult: Result | undefined;
     const scheduleRefresh = (delay: number) => { refresh = setTimeout(load, delay); };
-    const update = (next: Result, excluded = false) => {
+    let previousHistoricalRevision: number | undefined;
+    let historicalUpdated = false;
+    const update = (next: Result, excluded = false, checkedAt = Date.now()) => {
+      if (next.kind === "ready" || next.kind === "mixed") {
+        const revision = next.historicalRevision;
+        if (!next.pending && previousHistoricalRevision !== undefined &&
+            revision > previousHistoricalRevision) {
+          historicalUpdated = true;
+        }
+        if (next.pending) historicalUpdated = false;
+        previousHistoricalRevision = revision;
+      }
       lastResult = next;
-      setLoaded({ period, attempt, result: next, excluded });
+      setLoaded({ period, attempt, result: next, excluded, checkedAt, historicalUpdated });
     };
     async function load() {
       if (request.aborted) return;
       try {
         const days = Number(period);
-        const window = kstActivityWindow(Date.now(), days);
+        const checkedAt = Date.now();
+        const window = kstActivityWindow(checkedAt, days);
         const profiles = await readProfiles(request, window);
         const next = await readTotals(profiles, days, window, request, expire);
         if (request.aborted) return;
-        update(next, profiles.revokedHistoricalActivity === true);
+        update(next, profiles.revokedHistoricalActivity === true, checkedAt);
         if (profiles.ingestEnabled) {
           const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
           scheduleRefresh(pending ? 30_000 : 60_000);
@@ -205,6 +217,10 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
       {(result?.kind === "mixed" || result?.kind === "ready") && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
       {(result?.kind === "mixed" || result?.kind === "ready") && result.pending && <p className="note">이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p>}
+      {(result?.kind === "mixed" || result?.kind === "ready") && !result.pending && current && <>
+        {current.historicalUpdated && <p className="note">이전 활동 집계가 반영됐어요.</p>}
+        <p className="note">{formatWhen(current.checkedAt)} 조회 기준이에요. 이후 수신한 기록은 다음 조회에 반영돼요.</p>
+      </>}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
       {current?.excluded && <p className="note">집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}

@@ -145,6 +145,53 @@ test("open overview recovers from a first-load 503, then follows zero through pe
   assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
 });
 
+test("overview dates its zero and reports history that finishes entirely between polls", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 23, 5, 0) });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  let complete = false, requests = 0;
+  globalThis.__t10Cloud = () => ({
+    overview: async () => {
+      requests++;
+      return { sessions: complete ? 1 : 0, searches: complete ? 3 : 0, reads: 0,
+        searchWithoutRead: 0, trend: [], ...(complete ? { historicalRevision: 12 } : {}) };
+    },
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } }],
+      profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    return new Response(null, { status: 403 });
+  });
+  const { container } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  assert.deepEqual(values(), Array(4).fill("0"));
+  assert.match(container.textContent, /KST 조회 기준이에요/);
+  assert.doesNotMatch(container.textContent, /집계가 반영됐어요/);
+  await act(async () => { t.mock.timers.tick(20_000); });
+  complete = true;
+  await act(async () => { t.mock.timers.tick(39_999); });
+  assert.equal(requests, 1);
+  assert.match(container.textContent, /이후 수신한 기록은 다음 조회에 반영돼요/);
+  await act(async () => { t.mock.timers.tick(1); });
+  assert.equal(requests, 2);
+  assert.deepEqual(values(), ["1", "3", "0", "0"]);
+  assert.match(container.textContent, /이전 활동 집계가 반영됐어요/);
+  assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
+});
+
 test("overview leaves an actual chart gap and distinguishes missing, zero, and measured dates in the same table", async t => {
   const deviceId = "device-a", sourceDomain = "source-a";
   globalThis.__t10Cloud = () => ({

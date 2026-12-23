@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
-import { accountIdSchema, contentKinds } from "../../../shared/activity-schema.ts";
+import { accountIdSchema, contentKinds, deviceIdSchema } from "../../../shared/activity-schema.ts";
 import { consentSchema, defaultConsent } from "../../../shared/activity-consent.ts";
 import { dashboardActivityWindowSchema, dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
 import type { DashboardProfile } from "../../../shared/activity-dashboard.ts";
@@ -102,4 +102,26 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown, inpu
     schemaVersion: 1, ingestEnabled, devices, profiles,
     ...(revokedHistoricalActivity ? { revokedHistoricalActivity: true } : {}),
   });
+}
+
+/** Persist the disconnect fence before Pages revokes the device in ACCOUNTS. */
+export async function blockHistoricalProjection(env: ContentEnv, identity: unknown, input: unknown) {
+  const principal = browserSchema.parse(identity);
+  const { deviceId } = z.strictObject({ deviceId: deviceIdSchema }).parse(input);
+  if (!principal.scopes.includes("device:manage") || !isDeploymentOrigin(principal.issuer, env)) {
+    throw new ActivityLedgerError("forbidden");
+  }
+  const { accountId, generation, sessionId } = principal;
+  const device = await env.ACCOUNTS.prepare(`SELECT 1 FROM devices d
+    JOIN accounts a USING(account_id) JOIN sessions s ON s.user_sub=a.user_sub
+    WHERE d.account_id=? AND a.auth_generation=? AND d.device_id=?
+      AND a.state='active' AND s.id=? AND s.expires_at>?`)
+    .bind(accountId, generation, deviceId, sessionId, Math.floor(Date.now() / 1000)).first();
+  if (device === null) return false;
+  // A closed generation must not acquire new rows after account erasure.
+  await env.ACTIVITY.prepare(`INSERT OR IGNORE INTO historical_projection_blocks(account_id,generation,device_id)
+    SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM tenant_fences
+      WHERE account_id=? AND generation>=? AND state='closed')`)
+    .bind(accountId, generation, deviceId, accountId, generation).run();
+  return true;
 }

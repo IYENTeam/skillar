@@ -217,10 +217,11 @@ export function sessionIndexStatements(
   db: D1Database,
   stream: StreamIdentity & { readonly commitId: string | null },
   rows: readonly ContentRow[],
+  replay: "historical" | "retained" = "retained",
 ): D1PreparedStatement[] {
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
-  const guard = stream.commitId === null ? replayFence : commitGuard;
-  const guardArgs = stream.commitId === null ? identity.slice(0, 2) : [stream.commitId];
+  const { sql: guard, args: guardArgs } = stream.commitId === null ? replayGuard(stream, replay) :
+    { sql: commitGuard, args: [stream.commitId] };
   type Pending = { revision: number; sql: "upsert" | "delete"; values: (string | number)[] };
   const sessions = new Map<string, Pending>();
   const events = new Map<string, Pending>();
@@ -294,8 +295,16 @@ export function sessionIndexStatements(
   return statements;
 }
 
-const replayFence = `EXISTS (SELECT 1 FROM tenant_fences
-  WHERE account_id=? AND generation=? AND state='active')`;
+function replayGuard(stream: StreamIdentity, replay: "historical" | "retained") {
+  const fence = `EXISTS (SELECT 1 FROM tenant_fences
+    WHERE account_id=? AND generation=? AND state='active')`;
+  const args = [stream.accountId, stream.generation];
+  return replay === "retained" ? { sql: fence, args } : {
+    sql: `${fence} AND NOT EXISTS (SELECT 1 FROM historical_projection_blocks
+      WHERE account_id=? AND generation=? AND device_id=?)`,
+    args: [...args, ...args, stream.deviceId],
+  };
+}
 
 /** 이미 수신된 보관 배치 하나를 세션 인덱스에 재생하는 원자적 커밋(백필 전용).
  *  사실 upsert(키 기반 revision-gated, 멱등) + 세션 읽음 증분 + session_index_batches 영수증.
@@ -306,7 +315,9 @@ export function sessionReplayStatements(
   stream: StreamIdentity & { readonly batchId: string },
   rows: readonly ContentRow[],
   readsTable: "session_skill_reads" | "session_skill_reads_backfill",
+  replay: "historical" | "retained" = "retained",
 ): D1PreparedStatement[] {
+  const { sql: replayFence, args: guardArgs } = replayGuard(stream, replay);
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
   const statements: D1PreparedStatement[] = [];
   for (const acc of sessionSkillReadCounts(skillUsageDeltas(rows)).values()) {
@@ -320,12 +331,12 @@ export function sessionReplayStatements(
         digest_source=CASE WHEN digest_source='event' OR excluded.digest_source='event' THEN 'event'
           ELSE COALESCE(digest_source,excluded.digest_source) END`)
       .bind(...identity, acc.sessionId, acc.skillId, acc.digest, acc.firstReadMs, acc.reads,
-        acc.digestSource, stream.accountId, stream.generation, stream.accountId, stream.batchId));
+        acc.digestSource, ...guardArgs, stream.accountId, stream.batchId));
   }
-  statements.push(...sessionIndexStatements(db, { ...stream, commitId: null }, rows));
+  statements.push(...sessionIndexStatements(db, { ...stream, commitId: null }, rows, replay));
   statements.push(db.prepare(`INSERT OR IGNORE INTO session_index_batches
     (account_id,generation,device_id,source_domain,batch_id,applied_at) SELECT ?,?,?,?,?,? WHERE ${replayFence}`)
-    .bind(...identity, stream.batchId, Date.now(), stream.accountId, stream.generation));
+    .bind(...identity, stream.batchId, Date.now(), ...guardArgs));
   return statements;
 }
 

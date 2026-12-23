@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dashboardServicePaths } from "../../shared/dist/activity-dashboard.js";
 import { AuthenticationError } from "./auth.ts";
 import {
   activityConfig, activityError, browserPrincipal, noStore,
@@ -168,6 +169,18 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   const revoke = /^\/api\/devices\/([^/]+)\/revoke$/.exec(path);
   if (revoke?.[1] !== undefined && request.method === "POST") {
     const deviceId = z.string().min(1).max(512).parse(decodeURIComponent(revoke[1]));
+    if (env.ACTIVITY_SERVICE !== undefined) {
+      const response = await env.ACTIVITY_SERVICE.fetch(new Request(
+        `https://activity.internal${dashboardServicePaths.blockHistoricalProjection}`, {
+          method: "POST", headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify(principal) },
+          body: JSON.stringify({ deviceId }),
+        },
+      ));
+      if (response.status === 404) return activityError(404, "not_found");
+      if (!response.ok) return activityError(503, "activity_unavailable");
+    } else if (env.ACTIVITY_INGEST_ENABLED === "true") {
+      return activityError(503, "activity_unavailable");
+    }
     const changed = await revokeDevice(principal, deviceId, env);
     return changed ? Response.json({ revoked: true }, { headers: noStore }) : activityError(404, "not_found");
   }

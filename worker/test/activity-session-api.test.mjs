@@ -34,7 +34,27 @@ fixtureActions.sourceSweep=(env,_principal,input)=>sweepSourceContent(env,input)
 ` } : {}),
     ...(scheduled ? { sourceSuffix: `
 import worker from "./src/activity/content-api.ts";
+let pauseProjection=false, projectionReached=false, releaseProjection=false;
+fixtureActions.armProjectionWrite=()=>{pauseProjection=true;return {armed:true};};
+fixtureActions.projectionWriteReached=()=>({reached:projectionReached});
+fixtureActions.resumeProjectionWrite=()=>{releaseProjection=true;return {resumed:true};};
 fixtureActions.tick=async(env)=>{
+  if(pauseProjection){
+    const db=env.ACTIVITY;
+    const receipts=new WeakSet();
+    env.ACTIVITY={prepare(sql){
+      const statement=db.prepare(sql);
+      if(!sql.includes("INSERT OR IGNORE INTO session_index_batches"))return statement;
+      return {bind(...args){const bound=statement.bind(...args);receipts.add(bound);return bound;}};
+    },async batch(statements){
+      if(pauseProjection && statements.some(s=>receipts.has(s))){
+        pauseProjection=false;
+        projectionReached=true;
+        while(!releaseProjection) await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      return db.batch(statements);
+    }};
+  }
   const tasks=[];
   worker.scheduled({cron:"*/2 * * * *"}, {...env,ACTIVITY_INGEST_ENABLED:"true"}, {waitUntil(task){tasks.push(task);}});
   await Promise.all(tasks);
@@ -166,13 +186,13 @@ test("overview counts events in the window and agrees with the no-read list and 
     ev("c1", "load", 13, "codex", { sessionId: "c", uri: SKILL, revision: 0 }),
     ev("d1", "search", 9, "codex", { sessionId: "d", revision: 0 }),
     ev("d2", "prompt", 15, "codex", { sessionId: "d", revision: 0 }),
-  ] }]);
+  ] }], { fromMs: 0, toMs: 25 });
   assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
   const overview = "/v1/activity/overview", sessions = "/v1/activity/sessions";
   const window = { activityWindow: { fromMs: 10, toMs: 20 } };
   const facet = { ...window, searchWithoutRead: true };
   const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1,
-    trend: [{ day: 0, searches: 3, reads: 3 }] };
+    historicalRevision: (await f.send("status", ref(begin))).body.cursor.changeSeq, trend: [{ day: 0, searches: 3, reads: 3 }] };
   assert.deepEqual(await read(f, overview, begin, window), { status: 200, body: expected });
   assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions.map(s => s.sessionId), ["a"]);
   assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 1);
@@ -350,6 +370,7 @@ for (const [name, kinds, pages] of [
     assert.equal(pending.status, 200);
     assert.equal(pending.body.searches, 0);
     assert.equal(pending.body.pendingHistoricalActivity, true);
+    assert.equal(pending.body.historicalRevision, undefined);
     assert.equal((await f.send("status", ref(begin))).body.state, "complete");
     assert.equal((await f.send("tick", {})).body.scheduled, 1);
     if (pages > 4) {
@@ -359,6 +380,7 @@ for (const [name, kinds, pages] of [
     const projected = await read(f, overview, begin, window);
     assert.equal(projected.status, 200);
     assert.equal(projected.body.pendingHistoricalActivity, undefined);
+    assert.ok(projected.body.historicalRevision > 0);
     assert.equal(projected.body.sessions, 1);
     assert.equal(projected.body.searches, kinds.filter(kind => kind === "search").length);
     assert.equal(projected.body.reads, kinds.filter(kind => kind === "load").length);
@@ -397,4 +419,41 @@ test("revoked historical activity is excluded for the owning browser and never p
   assert.equal((await (await profiles({})).json()).revokedHistoricalActivity, undefined);
   assert.equal((await (await profiles({ activityWindow: { fromMs: 1200, toMs: 1300 } })).json()).revokedHistoricalActivity, undefined);
   assert.equal((await profiles({ activityWindow }, { ...browser, sessionId: randomUUID() })).status, 403);
+});
+
+
+test("disconnect fences an in-flight historical page after its last consent read", async t => {
+  const f = await fixture(t, { scheduled: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1),
+    ev("search", "search", 1100, "codex", { revision: 1, sessionId: "history" }),
+    ev("read", "load", 1101, "codex", { revision: 1, sessionId: "history", uri: SKILL })] }]);
+  const sessionId = randomUUID();
+  await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+    .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+  const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+    shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read", "device:manage"] };
+  const block = (deviceId, principal = browser) => f.api("/v1/activity/historical-projection/block", { deviceId }, principal);
+  assert.equal((await block("device-a", { ...browser, scopes: ["activity:read"] })).status, 403);
+  assert.equal((await block("foreign-device")).status, 404);
+  const activityWindow = { fromMs: 1000, toMs: 1200 };
+  assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow })).body.pendingHistoricalActivity, true);
+  await f.send("armProjectionWrite", {});
+  const tick = f.send("tick", {});
+  try {
+    for (let i = 0; ; i++) {
+      if ((await f.send("projectionWriteReached", {})).body.reached) break;
+      assert.ok(i < 100, "projection must reach its write batch");
+    }
+    assert.equal((await block("device-a")).status, 200);
+    assert.equal((await block("device-a")).status, 200, "disconnect fence is idempotent");
+    await f.accounts.prepare("UPDATE devices SET revoked_at=1201 WHERE device_id='device-a'").run();
+  } finally {
+    await f.send("resumeProjectionWrite", {});
+    await tick;
+  }
+  for (const table of ["event_facts", "session_facts", "session_activity", "session_skill_reads_backfill", "session_index_batches"]) {
+    assert.equal((await f.rows(`SELECT COUNT(*) n FROM ${table}`))[0].n, 0, table);
+  }
+  assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow })).status, 403);
+  assert.equal((await (await f.api("/v1/activity/dashboard/profiles", { activityWindow }, browser)).json()).revokedHistoricalActivity, true);
 });

@@ -24,6 +24,7 @@ export const dashboardPaths = {
   evalCases: "/api/dashboard/eval-cases",
 } as const;
 export const dashboardServicePaths = {
+  blockHistoricalProjection: "/v1/activity/historical-projection/block",
   profiles: "/v1/activity/dashboard/profiles",
   activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",
@@ -119,6 +120,7 @@ export const dashboardOverviewResultSchema = z.strictObject({
   sessions: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
   reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
   pendingHistoricalActivity: z.literal(true).optional(),
+  historicalRevision: z.number().int().positive().optional(),
   trend: z.array(z.strictObject({
     day: z.number().int().min(0).max(90), searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative(),
   })).max(91),

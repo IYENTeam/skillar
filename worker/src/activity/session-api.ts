@@ -7,7 +7,7 @@ import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "..
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
 import { CHIP_ID_CHUNK, chipTables, chipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "./session-sql.ts";
-import { pendingHistoricalOverviewSql } from "./historical-overview.ts";
+import { historicalOverviewRevisionSql, pendingHistoricalOverviewSql } from "./historical-overview.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -107,12 +107,14 @@ export async function readOverview(env: ContentEnv, principal: IngestPrincipal, 
   await authorize(env, principal, request);
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const { fromMs, toMs } = request.activityWindow;
-  const [totals, trend, pending] = await env.ACTIVITY.batch<Record<string, unknown>>([
+  const [totals, trend, pending, history] = await env.ACTIVITY.batch<Record<string, unknown>>([
     env.ACTIVITY.prepare(overviewSql).bind(...identity, fromMs, toMs, ...identity),
     env.ACTIVITY.prepare(overviewTrendSql).bind(fromMs, ...identity, fromMs, toMs),
     env.ACTIVITY.prepare(pendingHistoricalOverviewSql).bind(...identity, request.projectId, request.rootId, toMs, fromMs),
+    env.ACTIVITY.prepare(historicalOverviewRevisionSql).bind(...identity, request.projectId, request.rootId, toMs, fromMs),
   ]);
   return dashboardOverviewResultSchema.parse({ ...totals.results[0], trend: trend.results, schemaVersion: 1,
+    ...(history.results[0]?.revision != null ? { historicalRevision: history.results[0].revision } : {}),
     ...(pending.results.length > 0 ? { pendingHistoricalActivity: true } : {}) });
 }
 

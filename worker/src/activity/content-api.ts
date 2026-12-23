@@ -30,7 +30,7 @@ import {
 } from "./migrations.ts";
 import { MigrationContractError } from "../../../shared/activity-sync.ts";
 import { dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
-import { dashboardProfiles } from "./dashboard-profiles.ts";
+import { blockHistoricalProjection, dashboardProfiles } from "./dashboard-profiles.ts";
 import { DashboardEvalError, storeDashboardEvalCase } from "./dashboard-eval.ts";
 import { sweepDashboardEvalCases } from "./dashboard-eval-cleanup.ts";
 import { accountEventsRequest } from "./account-events.ts";
@@ -130,13 +130,14 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     return await accountEventsRequest(request, { ...env, ACCOUNT_HUB: env.ACCOUNT_HUB }) ??
       Response.json({ error: "not_found" }, { status: 404, headers });
   }
+  const blockHistorical = url.pathname === dashboardServicePaths.blockHistoricalProjection;
   const readOnly = url.pathname === dashboardServicePaths.profiles || url.pathname === "/v1/activity/migrations/status" ||
     url.pathname === "/v1/activity/migrations/export" || url.pathname === "/v1/activity/export" ||
     url.pathname === "/v1/activity/query" || url.pathname === "/v1/activity/reports/status" ||
     url.pathname === "/v1/activity/reports/result" || url.pathname === "/v1/activity/context/read" ||
     url.pathname === "/v1/activity/skill-usage" ||
     url.pathname === acceleratorStatusPath;
-  if (!readOnly && env.ACTIVITY_INGEST_ENABLED !== "true") {
+  if (!readOnly && !blockHistorical && env.ACTIVITY_INGEST_ENABLED !== "true") {
     return Response.json({ error: "not_found" }, { status: 404, headers });
   }
   if (url.origin !== "https://activity.internal" || request.method !== "POST") {
@@ -145,6 +146,10 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
   try {
     const identity = request.headers.get("x-skillar-principal");
     if (identity === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+    if (blockHistorical) {
+      const blocked = await blockHistoricalProjection(env, JSON.parse(identity), await body(request));
+      return Response.json({ blocked }, { status: blocked ? 200 : 404, headers });
+    }
     if (url.pathname === dashboardServicePaths.profiles) {
       return Response.json(await dashboardProfiles(env, JSON.parse(identity), await body(request)), { headers });
     }
