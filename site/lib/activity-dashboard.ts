@@ -139,11 +139,11 @@ export async function dashboardRequest(
   }
   if (request.method !== "POST") return activityError(404, "not_found");
   if (path === dashboardPaths.activityCounts) {
-    const { profile, activityWindow } = dashboardActivityCountsRequestSchema.parse(await readBody(request, 4096));
+    const { profile, activityWindow, includeDailyCoverage } = dashboardActivityCountsRequestSchema.parse(await readBody(request, 4096));
     const saved = await ownedConsent(env, principal, profile);
     if (saved === null) return activityError(404, "not_found");
     const response = await service(env, principal, dashboardServicePaths.activityCounts,
-      { sourceDomain: profile.sourceDomain, activityWindow }, profile);
+      { sourceDomain: profile.sourceDomain, activityWindow, ...(includeDailyCoverage ? { includeDailyCoverage } : {}) }, profile);
     return release(request, env, principal, response, dashboardActivityCountsResultSchema, profile, saved.version);
   }
   if (![dashboardPaths.query, dashboardPaths.reportStatus, dashboardPaths.reportResult,

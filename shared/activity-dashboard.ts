@@ -99,11 +99,13 @@ export const dashboardSkillUsageBackfillResultSchema = z.union([
 export const dashboardActivityWindowSchema = z.strictObject({ fromMs: timestamp, toMs: timestamp })
   .refine(({ fromMs, toMs }) => toMs >= fromMs && toMs - fromMs <= 90 * 86_400_000);
 export const dashboardActivityCountsRequestSchema = z.strictObject({
-  profile: dashboardSourceSchema, activityWindow: dashboardActivityWindowSchema,
+  profile: dashboardSourceSchema, activityWindow: dashboardActivityWindowSchema, includeDailyCoverage: z.literal(true).optional(),
 });
 const activityCounts = { searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative() };
 export const dashboardActivityCountsResultSchema = z.strictObject({
   ...activityCounts, omitted: z.boolean(), hasCoverage: z.boolean(),
+  // Offsets from activityWindow.fromMs, returned only when requested.
+  incompleteDays: z.array(z.number().int().min(0).max(90)).max(91).optional(),
   sessions: z.array(z.strictObject({ ...activityCounts, sessionRef: z.string().uuid(), lastEventMs: timestamp })).max(50),
   moreSessions: z.boolean(),
 });

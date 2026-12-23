@@ -487,6 +487,10 @@ test('full consent keeps earlier count-only sessions without uploading unshared 
   const grantedAtMs = now + 1;
   await f.setConsent(grant(null, { version: 2, grantedAtMs }));
   assert.deepEqual(await counts(), { ...before, omitted: true });
+  const dayMs = 86_400_000;
+  const days = await read('dashboard/activity-counts', { sourceDomain, includeDailyCoverage: true,
+    activityWindow: { fromMs: now - 500 - dayMs, toMs: now - 500 + 2 * dayMs } });
+  assert.deepEqual(days.incompleteDays, [0, 1]);
   const chunkCount = () => f.calls.filter(call => call.path === '/v1/activity/chunks').length;
   const chunksBefore = chunkCount();
   for (let i = 0; i < 5; i++) if ((await step()).phase === 'caught-up') break;

@@ -5,7 +5,8 @@ import { postDashboard, isMetricsUnauthorized } from "../skills/version-metrics"
 import { kstActivityWindow } from "../../../local/dashboard/time";
 import { formatWhen, shortId } from "./status";
 
-export async function readCountingActivity(profiles: DashboardProfiles, days: number, signal: AbortSignal) {
+export async function readCountingActivity(profiles: DashboardProfiles, days: number, signal: AbortSignal, overviewWindow?: ReturnType<typeof kstActivityWindow>) {
+  const activityWindow = overviewWindow ?? kstActivityWindow(Date.now(), days);
   const devices = profiles.devices.filter(({ revokedAt, deviceId, consent, consentVersion }) => revokedAt === null &&
     consent.mode === "managed-content" && consent.version === consentVersion && consent.scope.deviceId === deviceId &&
     consent.scope.projectIds.includes(`device:${deviceId}`) && consent.scope.rootIds.length === 0);
@@ -13,14 +14,13 @@ export async function readCountingActivity(profiles: DashboardProfiles, days: nu
     contentKinds.every(kind => consent.contentKinds.includes(kind))).map(({ deviceId }) => deviceId));
   const selected = devices.filter(({ consent, deviceId }) => fullIds.has(deviceId) ||
     (consent.mode === "managed-content" && consent.countingKinds !== undefined));
-  const activityWindow = kstActivityWindow(Date.now(), days);
   const sources = profiles.profiles.filter(profile => selected.some(device => device.deviceId === profile.deviceId));
   const results = await Promise.all(sources.map(async ({ deviceId, sourceDomain }) => ({
     key: JSON.stringify([deviceId, sourceDomain]),
     full: fullIds.has(deviceId),
     label: devices.find(device => device.deviceId === deviceId)?.label ?? `기기 ${shortId(deviceId)}`,
     result: dashboardActivityCountsResultSchema.parse(await postDashboard(dashboardPaths.activityCounts,
-      { profile: { deviceId, sourceDomain }, activityWindow }, signal)),
+      { profile: { deviceId, sourceDomain }, activityWindow, ...(overviewWindow && fullIds.has(deviceId) ? { includeDailyCoverage: true } : {}) }, signal)),
   })));
   const visible = results.filter(({ full, result }) => !full ||
     result.sessions.length > 0 || result.searches > 0 || result.reads > 0 || result.omitted);

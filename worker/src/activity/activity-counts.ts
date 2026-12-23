@@ -72,11 +72,11 @@ export async function activityCountStatements(
     .bind(...identity, stream.commitId, JSON.stringify(opaqueDeletes), ...identity)])];
 }
 
-const readRequest = z.strictObject({ sourceDomain: sourceDomainSchema, activityWindow: dashboardActivityWindowSchema });
+const readRequest = z.strictObject({ sourceDomain: sourceDomainSchema, activityWindow: dashboardActivityWindowSchema, includeDailyCoverage: z.literal(true).optional() });
 
 export async function readCountingActivity(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   if (!principal.scopes.includes("activity:read")) throw new ActivityLedgerError("forbidden");
-  const { sourceDomain, activityWindow: { fromMs, toMs } } = readRequest.parse(input);
+  const { sourceDomain, includeDailyCoverage, activityWindow: { fromMs, toMs } } = readRequest.parse(input);
   await activeFence(env.ACTIVITY, principal);
   const consent = await currentContentConsent(env.ACCOUNTS, principal, principal);
   const full = contentKinds.every(kind => consent.contentKinds.includes(kind));
@@ -84,16 +84,18 @@ export async function readCountingActivity(env: ContentEnv, principal: IngestPri
       !consent.scope.projectIds.includes(`device:${principal.deviceId}`) || consent.scope.rootIds.length !== 0) {
     throw new ActivityLedgerError("forbidden");
   }
-  const cutoff = Date.now() - Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000;
+  const dayMs = 86_400_000;
+  const cutoff = Date.now() - Math.min(consent.retention.contentDays, consent.retention.projectionDays) * dayMs;
   // Grant history flags incomplete coverage, including legacy rows without a kind or session.
-  const priorPartial = full && fromMs < consent.grantedAtMs && await env.ACCOUNTS.prepare(`WITH grants AS (
+  const priorPartial = full && fromMs < consent.grantedAtMs ? (await env.ACCOUNTS.prepare(`WITH grants AS (
     SELECT consent_json, json_extract(consent_json,'$.grantedAtMs') AS starts,
       LEAD(json_extract(consent_json,'$.grantedAtMs')) OVER (ORDER BY version) AS ends
     FROM device_consents WHERE account_id=? AND generation=? AND device_id=? AND version<=?
-  ) SELECT 1 FROM grants WHERE starts<=? AND (ends>? OR ends IS NULL)
+  ) SELECT starts, ends FROM grants WHERE starts<=? AND (ends>? OR ends IS NULL)
     AND json_extract(consent_json,'$.mode')='managed-content'
-    AND json_array_length(consent_json,'$.contentKinds')<? LIMIT 1`)
-    .bind(principal.accountId, principal.generation, principal.deviceId, consent.version, toMs, fromMs, contentKinds.length).first() !== null;
+    AND json_array_length(consent_json,'$.contentKinds')<?`)
+    .bind(principal.accountId, principal.generation, principal.deviceId, consent.version, toMs, fromMs, contentKinds.length)
+    .all<{ starts: number; ends: number | null }>()).results : [];
   const args = [principal.accountId, principal.generation, principal.deviceId, sourceDomain,
     Math.max(cutoff, fromMs), toMs, ...(["search", "load"] as const).map(kind => full || consent.countingKinds?.includes(kind) ? kind : "")];
   // An older full projection can coexist with a newer count-only revision.
@@ -117,8 +119,18 @@ export async function readCountingActivity(env: ContentEnv, principal: IngestPri
   ]);
   const { retained, ...activity } = totals.results[0]!;
   const coverageStart = Math.max(cutoff, consent.grantedAtMs);
-  const omitted = full ? priorPartial || fromMs < cutoff : fromMs < coverageStart;
+  const omitted = full ? priorPartial.length > 0 || fromMs < cutoff : fromMs < coverageStart;
+  const incompleteDays = [];
+  if (full && includeDailyCoverage) {
+    for (let day = 0, start = fromMs; start <= toMs; day++, start += dayMs) {
+      const end = Math.min(start + dayMs - 1, toMs);
+      if (start < cutoff || priorPartial.some(grant => grant.starts <= end && (grant.ends === null || grant.ends > start))) {
+        incompleteDays.push(day);
+      }
+    }
+  }
   return dashboardActivityCountsResultSchema.parse({ ...activity, omitted,
     hasCoverage: !omitted || toMs >= coverageStart || Number(retained) > 0,
+    ...(full && includeDailyCoverage ? { incompleteDays } : {}),
     sessions: sessions.results.slice(0, 50), moreSessions: sessions.results.length > 50 });
 }
