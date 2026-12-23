@@ -23,7 +23,7 @@ type TrendDay = { date: number; searches: number; reads: number };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking }
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
@@ -61,7 +61,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
   const counting = await readCountingActivity(profiles, days, signal);
-  if (counting.results.length > 0 || counting.omitted) {
+  if (counting.hasPartial || (counting.results.length > 0 && active.some(source => source.availability === "awaiting-runtime"))) {
     const window = kstActivityWindow(Date.now(), days);
     const full = active.filter(profile => profile.availability === "ready");
     const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
@@ -102,7 +102,12 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       }
     }
     const recent = recentPages?.flat().sort((a, b) => b.lastEventMs - a.lastEventMs).slice(0, recentLimit) ?? null;
-    return { kind: "ready", totals, trend, recent, top };
+    for (const { result } of counting.results) {
+      totals.searches += result.searches;
+      totals.reads += result.reads;
+    }
+    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted,
+      hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
   }
@@ -153,7 +158,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     <div className="activity-overview__status" role="status">
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
-      {result?.kind === "mixed" && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
+      {(result?.kind === "mixed" || result?.kind === "ready") && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
@@ -161,7 +166,8 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     {result?.kind === "ready" && <div className="activity-overview__lower">
       <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
         <h2 id="activity-trend-title">활동 추이</h2>
-        {result.totals.searches + result.totals.reads === 0 ? <p className="note">선택 기간에 검색·읽기 기록이 없습니다.</p>
+        {result.hasHistoricalCounts && <p className="note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}
+        {result.trend.every(day => day.searches + day.reads === 0) ? <p className="note">선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다.</p>
           : <ActivityTrend trend={result.trend} />}
       </section>
       <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">

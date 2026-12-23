@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dashboardActivityCountsResultSchema, dashboardActivityWindowSchema } from "../../../shared/activity-dashboard.ts";
-import { sourceDomainSchema } from "../../../shared/activity-schema.ts";
+import { contentKinds, sourceDomainSchema } from "../../../shared/activity-schema.ts";
 import { usesCountingTransport } from "../../../shared/activity-content.ts";
 import { currentContentConsent } from "./content-consent.ts";
 import { activeFence } from "./content-db.ts";
@@ -74,28 +74,47 @@ export async function activityCountStatements(
 
 const readRequest = z.strictObject({ sourceDomain: sourceDomainSchema, activityWindow: dashboardActivityWindowSchema });
 
-export async function readPartialActivityCounts(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
+export async function readCountingActivity(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   if (!principal.scopes.includes("activity:read")) throw new ActivityLedgerError("forbidden");
   const { sourceDomain, activityWindow: { fromMs, toMs } } = readRequest.parse(input);
   await activeFence(env.ACTIVITY, principal);
   const consent = await currentContentConsent(env.ACCOUNTS, principal, principal);
-  if (!usesCountingTransport(consent) || consent.scope.deviceId !== principal.deviceId ||
+  const full = contentKinds.every(kind => consent.contentKinds.includes(kind));
+  if ((!full && !usesCountingTransport(consent)) || consent.scope.deviceId !== principal.deviceId ||
       !consent.scope.projectIds.includes(`device:${principal.deviceId}`) || consent.scope.rootIds.length !== 0) {
     throw new ActivityLedgerError("forbidden");
   }
   const cutoff = Date.now() - Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000;
+  // Grant history flags incomplete coverage, including legacy rows without a kind or session.
+  const priorPartial = full && fromMs < consent.grantedAtMs && await env.ACCOUNTS.prepare(`WITH grants AS (
+    SELECT consent_json, json_extract(consent_json,'$.grantedAtMs') AS starts,
+      LEAD(json_extract(consent_json,'$.grantedAtMs')) OVER (ORDER BY version) AS ends
+    FROM device_consents WHERE account_id=? AND generation=? AND device_id=? AND version<=?
+  ) SELECT 1 FROM grants WHERE starts<=? AND (ends>? OR ends IS NULL)
+    AND json_extract(consent_json,'$.mode')='managed-content'
+    AND json_array_length(consent_json,'$.contentKinds')<? LIMIT 1`)
+    .bind(principal.accountId, principal.generation, principal.deviceId, consent.version, toMs, fromMs, contentKinds.length).first() !== null;
   const args = [principal.accountId, principal.generation, principal.deviceId, sourceDomain,
-    Math.max(cutoff, fromMs), toMs, ...(["search", "load"] as const).map(kind => consent.countingKinds?.includes(kind) ? kind : "")];
+    Math.max(cutoff, fromMs), toMs, ...(["search", "load"] as const).map(kind => full || consent.countingKinds?.includes(kind) ? kind : "")];
+  // An older full projection can coexist with a newer count-only revision.
   const where = `account_id=? AND generation=? AND device_id=? AND source_domain=?
-    AND partial_count=1 AND timestamp_ms BETWEEN ? AND ? AND kind IN (?,?)`;
+    AND partial_count=1 AND timestamp_ms BETWEEN ? AND ? AND kind IN (?,?)${full ? `
+    AND NOT EXISTS (SELECT 1 FROM event_facts e JOIN session_activity s
+      ON s.account_id=e.account_id AND s.generation=e.generation AND s.device_id=e.device_id
+      AND s.source_domain=e.source_domain AND s.session_id=e.session_id
+      WHERE e.account_id=c.account_id
+      AND e.generation=c.generation AND e.device_id=c.device_id AND e.source_domain=c.source_domain
+      AND e.entity_key=c.full_event_id AND e.session_id IS NOT NULL
+      AND e.timestamp_ms BETWEEN ? AND ? AND e.kind IN ('search','load'))` : ""}`;
+  if (full) args.push(fromMs, toMs);
   const counts = `COUNT(CASE WHEN deleted=0 AND kind='search' THEN 1 END) AS searches,
     COUNT(CASE WHEN deleted=0 AND kind='load' THEN 1 END) AS reads`;
   const [totals, sessions] = await env.ACTIVITY.batch<Record<string, unknown>>([
-    env.ACTIVITY.prepare(`SELECT ${counts} FROM activity_count_events WHERE ${where}`).bind(...args),
+    env.ACTIVITY.prepare(`SELECT ${counts} FROM activity_count_events c WHERE ${where}`).bind(...args),
     env.ACTIVITY.prepare(`SELECT session_ref AS sessionRef, MAX(timestamp_ms) AS lastEventMs, ${counts}
-      FROM activity_count_events WHERE ${where} AND session_ref IS NOT NULL
+      FROM activity_count_events c WHERE ${where} AND session_ref IS NOT NULL
       GROUP BY session_ref ORDER BY lastEventMs DESC,sessionRef LIMIT 51`).bind(...args),
   ]);
-  return dashboardActivityCountsResultSchema.parse({ ...totals.results[0], omitted: fromMs < Math.max(cutoff, consent.grantedAtMs),
+  return dashboardActivityCountsResultSchema.parse({ ...totals.results[0], omitted: full ? priorPartial : fromMs < Math.max(cutoff, consent.grantedAtMs),
     sessions: sessions.results.slice(0, 50), moreSessions: sessions.results.length > 50 });
 }

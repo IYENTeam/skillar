@@ -459,6 +459,51 @@ test('direct activity deleted across consent versions keeps its zero-count sessi
   assert.deepEqual(await read(), after);
 });
 
+test('full consent keeps earlier count-only sessions without uploading unshared activity', async t => {
+  const f = await fixture(t);
+  const now = Date.now(), store = createStore(f.db);
+  await f.setConsent(grant(null, { grantedAtMs: now - 1000, contentKinds: ['query'], countingKinds: ['search'] }));
+  const step = () => runCloudStep(f.home, f.source, { fetcher: f.fetcher });
+  for (let i = 0; i < 5; i++) if ((await step()).phase === 'caught-up') break;
+  const sessionId = store.upsertSession({ runtime: 'codex', runtimeSessionId: 'before-full' }, now);
+  const append = (id, kind, ts) => assert.ok(store.append({ id, ts, kind, source: 'mcp', ref: { runtime: 'codex' }, data: {} },
+    { sessionId, method: 'runtime_id' }, store.directActivityGrant()));
+  append('previous-search', 'search', now);
+  append('previous-unshared-read', 'load', now);
+  assert.equal((await step()).phase, 'queued');
+  const oldBatch = f.calls.findLast(call => call.path === '/v1/activity/batches');
+  const sourceDomain = journalHead(f.db).sourceDomain;
+  const activityWindow = { fromMs: now - 500, toMs: now + 500 };
+  const read = async (path, input) => {
+    const res = await f.remote.api(`/v1/activity/${path}`, input);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const counts = (window = activityWindow) => read('dashboard/activity-counts', { sourceDomain, activityWindow: window });
+  const before = await counts();
+  assert.equal(before.searches, 1);
+  assert.equal(before.reads, 0);
+  assert.equal(before.sessions.length, 1);
+  const grantedAtMs = now + 1;
+  await f.setConsent(grant(null, { version: 2, grantedAtMs }));
+  assert.deepEqual(await counts(), { ...before, omitted: true });
+  const chunkCount = () => f.calls.filter(call => call.path === '/v1/activity/chunks').length;
+  const chunksBefore = chunkCount();
+  for (let i = 0; i < 5; i++) if ((await step()).phase === 'caught-up') break;
+  assert.equal(chunkCount(), chunksBefore);
+  append('new-shared-read', 'load', now + 10);
+  assert.equal((await step()).phase, 'queued');
+  const full = await read('overview', { deviceId: f.connection.deviceId, sourceDomain, generation: 1,
+    consentVersion: 2, projectId: `device:${f.connection.deviceId}`, rootId: null,
+    range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null, activityWindow });
+  assert.deepEqual([full.searches, full.reads], [0, 1]);
+  assert.deepEqual(await counts({ fromMs: grantedAtMs, toMs: activityWindow.toMs }),
+    { searches: 0, reads: 0, omitted: false, sessions: [], moreSessions: false });
+  assert.equal((await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body))).status, 403);
+  assert.deepEqual(await counts(), { ...before, omitted: true });
+  assert.deepEqual(await f.remote.rows('SELECT entity_key FROM event_facts'), [{ entity_key: 'new-shared-read' }]);
+});
+
 for (const partialFirst of [true, false]) test(`deletes an uploaded search after switching ${partialFirst ? 'partial to full' : 'full to partial'}`, async t => {
   const f = await fixture(t);
   const now = Date.now(), store = createStore(f.db);
