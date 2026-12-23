@@ -6,7 +6,7 @@ import type { Consent } from "../../../shared/dist/activity-consent.js";
 
 export const CONTENT_KIND_COPY: Record<ContentKind, { readonly label: string; readonly detail: string }> = {
   prompt: { label: "프롬프트", detail: "에이전트에 입력한 텍스트입니다." },
-  query: { label: "스킬 검색어", detail: "일부 항목만 허용할 때는 검색어 원문을 보내지 않습니다. 검색 활동을 전송할 때는 검색 시각과 글자 수만 기록합니다. 모든 항목을 허용하면 검색어 원문도 전송될 수 있습니다." },
+  query: { label: "스킬 검색어", detail: "일부 항목만 허용할 때는 검색어 원문을 보내지 않습니다. 검색어 항목에는 검색 시각과 글자 수가 포함됩니다. 스킬 검색 집계에도 동의하면 검색 활동이라는 표시와 이 기기·기록 출처에서만 쓰는 임의의 세션 연결값도 함께 보냅니다. 모든 항목을 허용하면 검색어 원문도 전송될 수 있습니다." },
   args: { label: "도구 인자", detail: "세션 중 도구에 전달된 입력입니다." },
   error: { label: "오류 메시지", detail: "도구와 실행 환경이 보고한 실패입니다." },
   path: { label: "파일 경로", detail: "읽었거나 불러온 파일의 경로입니다." },

@@ -110,11 +110,15 @@ export async function readCountingActivity(env: ContentEnv, principal: IngestPri
   const counts = `COUNT(CASE WHEN deleted=0 AND kind='search' THEN 1 END) AS searches,
     COUNT(CASE WHEN deleted=0 AND kind='load' THEN 1 END) AS reads`;
   const [totals, sessions] = await env.ACTIVITY.batch<Record<string, unknown>>([
-    env.ACTIVITY.prepare(`SELECT ${counts} FROM activity_count_events c WHERE ${where}`).bind(...args),
+    env.ACTIVITY.prepare(`SELECT ${counts}, COUNT(*) AS retained FROM activity_count_events c WHERE ${where}`).bind(...args),
     env.ACTIVITY.prepare(`SELECT session_ref AS sessionRef, MAX(timestamp_ms) AS lastEventMs, ${counts}
       FROM activity_count_events c WHERE ${where} AND session_ref IS NOT NULL
       GROUP BY session_ref ORDER BY lastEventMs DESC,sessionRef LIMIT 51`).bind(...args),
   ]);
-  return dashboardActivityCountsResultSchema.parse({ ...totals.results[0], omitted: full ? priorPartial : fromMs < Math.max(cutoff, consent.grantedAtMs),
+  const { retained, ...activity } = totals.results[0]!;
+  const coverageStart = Math.max(cutoff, consent.grantedAtMs);
+  const omitted = full ? priorPartial || fromMs < cutoff : fromMs < coverageStart;
+  return dashboardActivityCountsResultSchema.parse({ ...activity, omitted,
+    hasCoverage: !omitted || toMs >= coverageStart || Number(retained) > 0,
     sessions: sessions.results.slice(0, 50), moreSessions: sessions.results.length > 50 });
 }

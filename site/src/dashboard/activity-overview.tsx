@@ -23,7 +23,7 @@ type TrendDay = { date: number; searches: number; reads: number };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasHistoricalCounts: boolean }
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
@@ -61,15 +61,19 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
   const counting = await readCountingActivity(profiles, days, signal);
+  const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[]) =>
+    profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
+      counting.coverageBySource.get(JSON.stringify([deviceId, sourceDomain])) !== false);
+  const hasCountingCoverage = counting.results.some(({ result }) => result.hasCoverage);
   if (counting.hasPartial || (counting.results.length > 0 && active.some(source => source.availability === "awaiting-runtime"))) {
     const window = kstActivityWindow(Date.now(), days);
     const full = active.filter(profile => profile.availability === "ready");
     const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
     try {
-      const totals = [...(await Promise.all(sources.map(source => source.overview(window, signal)))),
-        ...counting.results.map(({ result }) => result)];
+      const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
+      const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), hasCoverage: totals.length > 0, omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
     } finally {
       for (const source of sources) source.dispose();
     }
@@ -106,7 +110,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted,
+    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted, hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -146,7 +150,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     </div>
     {result?.kind !== "mixed" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
       {metrics.map(([key, label]) => <div key={key}>
-        <dt>{label}</dt><dd>{result?.kind !== "ready" ? "—" : key !== "searchWithoutRead"
+        <dt>{label}</dt><dd>{result?.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
           ? result.totals[key].toLocaleString("ko-KR")
           : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}</a>}</dd>
       </div>)}
@@ -163,7 +167,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
     </div>
-    {result?.kind === "ready" && <div className="activity-overview__lower">
+    {result?.kind === "ready" && result.hasCoverage && <div className="activity-overview__lower">
       <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
         <h2 id="activity-trend-title">활동 추이</h2>
         {result.hasHistoricalCounts && <p className="note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}

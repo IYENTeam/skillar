@@ -454,7 +454,7 @@ test('direct activity deleted across consent versions keeps its zero-count sessi
   const replay = await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body));
   assert.equal(replay.status, 403);
   const after = await read();
-  assert.deepEqual(after, { searches: 0, reads: 0, omitted: true, moreSessions: false,
+  assert.deepEqual(after, { searches: 0, reads: 0, omitted: true, hasCoverage: true, moreSessions: false,
     sessions: [{ ...before.sessions[0], searches: 0, reads: 0 }] });
   assert.deepEqual(await read(), after);
 });
@@ -493,15 +493,30 @@ test('full consent keeps earlier count-only sessions without uploading unshared 
   assert.equal(chunkCount(), chunksBefore);
   append('new-shared-read', 'load', now + 10);
   assert.equal((await step()).phase, 'queued');
-  const full = await read('overview', { deviceId: f.connection.deviceId, sourceDomain, generation: 1,
+  const fullScope = { deviceId: f.connection.deviceId, sourceDomain, generation: 1,
     consentVersion: 2, projectId: `device:${f.connection.deviceId}`, rootId: null,
-    range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null, activityWindow });
+    range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null, activityWindow };
+  const full = await read('overview', fullScope);
   assert.deepEqual([full.searches, full.reads], [0, 1]);
   assert.deepEqual(await counts({ fromMs: grantedAtMs, toMs: activityWindow.toMs }),
-    { searches: 0, reads: 0, omitted: false, sessions: [], moreSessions: false });
+    { searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false });
   assert.equal((await f.remote.api(oldBatch.path, JSON.parse(oldBatch.body))).status, 403);
   assert.deepEqual(await counts(), { ...before, omitted: true });
   assert.deepEqual(await f.remote.rows('SELECT entity_key FROM event_facts'), [{ entity_key: 'new-shared-read' }]);
+
+  // Model an older full projection coexisting with a newer count-only revision.
+  await f.remote.db.prepare(`UPDATE activity_count_events SET partial_count=1, session_ref=?
+    WHERE full_event_id='new-shared-read'`).bind(before.sessions[0].sessionRef).run();
+  assert.deepEqual(await f.remote.rows(`SELECT c.full_event_id AS id FROM activity_count_events c
+    JOIN event_facts e ON e.entity_key=c.full_event_id WHERE c.partial_count=1`), [{ id: 'new-shared-read' }]);
+  const retained = await counts();
+  assert.deepEqual(retained, { ...before, omitted: true });
+  const fullWithOverlap = await read('overview', fullScope);
+  assert.deepEqual([fullWithOverlap.searches + retained.searches, fullWithOverlap.reads + retained.reads], [1, 1]);
+  const fullSessionList = await read('sessions', fullScope);
+  assert.deepEqual(fullSessionList.sessions.map(row => [row.sessionId, row.searches, row.reads]), [[sessionId, 0, 1]]);
+  assert.deepEqual(await counts({ fromMs: now - 1000, toMs: now - 500 }),
+    { searches: 0, reads: 0, omitted: true, hasCoverage: false, sessions: [], moreSessions: false });
 });
 
 for (const partialFirst of [true, false]) test(`deletes an uploaded search after switching ${partialFirst ? 'partial to full' : 'full to partial'}`, async t => {

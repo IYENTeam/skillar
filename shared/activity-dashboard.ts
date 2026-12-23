@@ -103,7 +103,7 @@ export const dashboardActivityCountsRequestSchema = z.strictObject({
 });
 const activityCounts = { searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative() };
 export const dashboardActivityCountsResultSchema = z.strictObject({
-  ...activityCounts, omitted: z.boolean(),
+  ...activityCounts, omitted: z.boolean(), hasCoverage: z.boolean(),
   sessions: z.array(z.strictObject({ ...activityCounts, sessionRef: z.string().uuid(), lastEventMs: timestamp })).max(50),
   moreSessions: z.boolean(),
 });

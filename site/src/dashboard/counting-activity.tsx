@@ -24,7 +24,8 @@ export async function readCountingActivity(profiles: DashboardProfiles, days: nu
   })));
   const visible = results.filter(({ full, result }) => !full ||
     result.sessions.length > 0 || result.searches > 0 || result.reads > 0 || result.omitted);
-  return { results: visible, hasPartial: devices.length > fullIds.size,
+  return { results: visible, coverageBySource: new Map(results.map(({ key, result }) => [key, result.hasCoverage])),
+    hasPartial: devices.length > fullIds.size,
     omitted: selected.length !== devices.length || visible.some(({ result }) => result.omitted) };
 }
 

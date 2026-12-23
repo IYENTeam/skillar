@@ -188,7 +188,7 @@ test("count-only dashboard reads isolate source, session and tenant and persist 
   const first = await send("upsert", 1);
   const counted = await read();
   assert.equal(counted.status, 200);
-  assert.deepEqual(counted.body, { searches: 1, reads: 0, omitted: true, moreSessions: false,
+  assert.deepEqual(counted.body, { searches: 1, reads: 0, omitted: true, hasCoverage: true, moreSessions: false,
     sessions: [{ sessionRef, lastEventMs: now, searches: 1, reads: 0 }] });
   assert.equal((await read(other)).body.searches, 0);
   assert.equal((await read(owner, { ...request, sourceDomain: "other" })).body.searches, 0);
@@ -199,7 +199,7 @@ test("count-only dashboard reads isolate source, session and tenant and persist 
   assert.deepEqual((await read()).body.sessions, counted.body.sessions);
   await send("delete", 2, nextGrant, 2);
   assert.equal((await f.send("/v1/activity/batches", first.batch)).status, 403);
-  const zero = { searches: 0, reads: 0, omitted: true, moreSessions: false,
+  const zero = { searches: 0, reads: 0, omitted: true, hasCoverage: true, moreSessions: false,
     sessions: [{ sessionRef, lastEventMs: now, searches: 0, reads: 0 }] };
   assert.deepEqual((await read()).body, zero);
   assert.deepEqual((await read()).body, zero);
