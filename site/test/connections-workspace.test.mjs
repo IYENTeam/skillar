@@ -95,7 +95,7 @@ test("switching devices clears the previous consent draft and revoke confirmatio
   assert.deepEqual(calls, [{ path: "/api/dashboard/profiles", method: "GET" }]);
 });
 
-async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf } = {}) {
+async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf, activity } = {}) {
   const previous = Object.fromEntries(["window", "location", "history"].map(key => [key, globalThis[key]]));
   const win = new EventTarget();
   win.location = new URL(`https://skillar.sh/connections/${query}`);
@@ -111,6 +111,7 @@ async function workspaceFixture(t, { query = "", response, phase = "ready", conn
   t.mock.method(globalThis, "fetch", async (path, init) => {
     if (path === "/api/mcp/skill-shelf") return shelf(path, init);
     if (path === "/api/skills") return Response.json({ revision: 0, skills: [] });
+    if (activity) return activity(path, init);
     assert.equal(path, "/api/dashboard/profiles");
     return response ?? Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
       devices: [{ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: null,
@@ -129,6 +130,61 @@ async function workspaceFixture(t, { query = "", response, phase = "ready", conn
     }),
   };
 }
+
+test("connections show the accepted disconnect in both lists and the detail until it completes", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const css = globalThis.CSS;
+  globalThis.CSS = { escape: value => value };
+  const prototype = Object.getPrototypeOf(installFakeDom().body);
+  prototype.close = function () { this.open = false; };
+  prototype.show = function () { this.open = true; };
+  t.after(() => {
+    globalThis.CSS = css;
+    delete prototype.close;
+    delete prototype.show;
+  });
+  let posts = 0, reads = 0;
+  const fixture = await workspaceFixture(t, { query: "?connection=device%3Atest", activity: async (path, init) => {
+    if (path === "/api/devices/test/revoke") {
+      assert.equal(init.method, "POST");
+      posts++;
+      return Response.json({ revoked: false, state: "pending" }, { status: 202 });
+    }
+    if (path === "/api/devices") {
+      reads++;
+      if (reads === 1) return Response.json({ error: "activity_unavailable" }, { status: 503 });
+      return Response.json({ devices: [{ ...device, revokedAt: now }] });
+    }
+    assert.equal(path, "/api/dashboard/profiles");
+    return Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
+      devices: reads < 2 ? [{ deviceId: device.deviceId, createdAt: device.createdAt,
+        revokedAt: null, consent: device.consent, consentVersion: 1 }] : [],
+    });
+  } });
+  const mobileCard = () => all(fixture.container, node => node.getAttribute("class") === "connection-card")
+    .find(node => node.textContent.includes("이름 없음 · test"));
+  const desktopRow = () => fixture.rows().find(row => row.textContent.includes("이름 없음 · test"));
+  const detail = () => byTag(fixture.container, "dialog")[0];
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "기기 연결 해제…")[0], "selected device detail");
+  await act(() => buttonNamed(fixture.container, "기기 연결 해제…")[0].click());
+  await act(() => buttonNamed(fixture.container, "연결 해제 확인")[0].click());
+  const assertPending = () => {
+    for (const view of [desktopRow(), mobileCard(), detail()]) {
+      assert.match(view.textContent, /연결 해제 처리 중/);
+      assert.doesNotMatch(view.textContent, /활성/);
+    }
+    assert.equal(buttonNamed(fixture.container, "연결 해제 확인").length, 0);
+  };
+  assertPending();
+  await act(async () => { t.mock.timers.tick(5_000); });
+  assertPending();
+  await act(async () => { t.mock.timers.tick(5_000); });
+  assert.match(fixture.container.textContent, /연결 해제가 완료됐습니다/);
+  assert.equal(desktopRow(), undefined);
+  assert.equal(mobileCard(), undefined);
+  assert.doesNotMatch(fixture.container.textContent, /연결 해제 처리 중/);
+  assert.deepEqual({ posts, reads }, { posts: 1, reads: 2 });
+});
 
 test("an open OAuth detail switches to expiry guidance without user input", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: now * 1000 });

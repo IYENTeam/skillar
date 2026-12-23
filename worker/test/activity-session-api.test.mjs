@@ -35,6 +35,20 @@ fixtureActions.sourceSweep=(env,_principal,input)=>sweepSourceContent(env,input)
     ...(scheduled ? { sourceSuffix: `
 import worker from "./src/activity/content-api.ts";
 let pauseProjection=false, projectionReached=false, releaseProjection=false;
+let failDisconnectRead=false;
+fixtureActions.armDisconnectReadFailure=()=>{failDisconnectRead=true;return {armed:true};};
+fixtureActions.environment=env=>{
+  if(!failDisconnectRead)return;
+  const db=env.ACTIVITY;
+  env.ACTIVITY={prepare(sql){
+    const statement=db.prepare(sql);
+    if(!sql.includes("FROM historical_projection_blocks WHERE account_id=? AND generation=? AND device_id=?"))return statement;
+    return {bind(){return {async first(){
+      failDisconnectRead=false;
+      throw new Error("injected disconnect read failure");
+    }}}};
+  },batch(statements){return db.batch(statements);}};
+};
 fixtureActions.armProjectionWrite=()=>{pauseProjection=true;return {armed:true};};
 fixtureActions.projectionWriteReached=()=>({reached:projectionReached});
 fixtureActions.resumeProjectionWrite=()=>{releaseProjection=true;return {resumed:true};};
@@ -458,6 +472,29 @@ test("disconnect fences an in-flight historical page after its last consent read
   assert.equal((await (await f.api("/v1/activity/dashboard/profiles", { activityWindow }, browser)).json()).revokedHistoricalActivity, true);
 });
 
+
+test("a failed activity read after storing the disconnect returns accepted and recovers without another POST", async t => {
+  const f = await fixture(t, { scheduled: true });
+  await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1),
+    ev("search", "search", 1100, "codex", { revision: 1, sessionId: "history" })] }]);
+  const sessionId = randomUUID();
+  await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+    .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+  const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+    shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["device:manage"] };
+  const readDevice = () => f.accounts.prepare("SELECT revoked_at FROM devices WHERE device_id='device-a'").first();
+  await f.send("armDisconnectReadFailure", {});
+  const accepted = await f.api("/v1/activity/historical-projection/disconnect", { deviceId: "device-a" }, browser);
+  assert.equal(accepted.status, 202);
+  assert.deepEqual(await accepted.json(), { revoked: false, state: "pending" });
+  assert.equal((await readDevice()).revoked_at, null);
+  assert.equal((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
+  await f.send("tick", {});
+  assert.notEqual((await readDevice()).revoked_at, null);
+  assert.notEqual((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM event_facts"))[0].n, 0);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches"))[0].n, 0);
+});
 
 test("a failed account write after the disconnect fence recovers without the browser", async t => {
   const f = await fixture(t, { scheduled: true });

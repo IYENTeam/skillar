@@ -98,26 +98,30 @@ export function ConnectDevice({ origin, signal, onChanged, onUnauthorized }: Com
 }
 
 const DISCONNECT_POLL_MS = 5_000;
+export const DISCONNECT_PENDING_LABEL = "연결 해제 처리 중";
 
-export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnauthorized, onRevoked }: Common & {
-  readonly device: DeviceState; readonly ingestEnabled: boolean;
+export function useDisconnectStatus({ signal, onUnauthorized, onRevoked }: {
+  readonly signal?: AbortSignal;
+  readonly onUnauthorized: () => void;
   readonly onRevoked: (deviceId: string) => void;
 }) {
-  const [message, setMessage] = useState("");
-  const [disconnect, setDisconnect] = useState<"idle" | "pending" | "revoked">("idle");
+  const [pending, setPending] = useState<readonly string[]>([]);
+  const accept = useCallback((id: string) => setPending(ids => ids.includes(id) ? ids : [...ids, id]), []);
   useEffect(() => {
-    if (disconnect !== "pending" || signal.aborted) return;
+    if (pending.length === 0 || signal?.aborted) return;
     const poll = new AbortController();
     const stop = () => poll.abort();
-    signal.addEventListener("abort", stop, { once: true });
+    signal?.addEventListener("abort", stop, { once: true });
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
+      if (poll.signal.aborted) return;
       try {
         const devices = await readDevices(poll.signal);
         if (poll.signal.aborted) return;
-        if (devices.some(row => row.deviceId === device.deviceId && row.revokedAt !== null)) {
-          setDisconnect("revoked");
-          onRevoked(device.deviceId);
+        const completed = pending.filter(id => devices.some(row => row.deviceId === id && row.revokedAt !== null));
+        if (completed.length > 0) {
+          setPending(ids => ids.filter(id => !completed.includes(id)));
+          completed.forEach(onRevoked);
           return;
         }
       } catch (error) {
@@ -126,7 +130,6 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
           onUnauthorized();
           return;
         }
-        // The accepted operation still belongs to the server if a status read fails.
       }
       timer = setTimeout(check, DISCONNECT_POLL_MS);
     };
@@ -134,9 +137,19 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
     return () => {
       stop();
       clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
+      signal?.removeEventListener("abort", stop);
     };
-  }, [disconnect, device.deviceId, signal, onRevoked, onUnauthorized]);
+  }, [pending, signal, onRevoked, onUnauthorized]);
+  return { pending, accept };
+}
+
+export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnauthorized, onRevoked, disconnectPending, onDisconnectAccepted }: Common & {
+  readonly device: DeviceState; readonly ingestEnabled: boolean;
+  readonly disconnectPending: boolean;
+  readonly onDisconnectAccepted: (deviceId: string) => void;
+  readonly onRevoked: (deviceId: string) => void;
+}) {
+  const [message, setMessage] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const keepButton = useRef<HTMLButtonElement | null>(null);
@@ -203,9 +216,9 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
     setMessage("기기 연결 해제 요청 중…");
     try {
       const outcome = await revokeDevice(device.deviceId, signal);
-      setDisconnect(outcome);
       setMessage("");
-      if (outcome === "revoked") onRevoked(device.deviceId);
+      if (outcome === "pending") onDisconnectAccepted(device.deviceId);
+      else onRevoked(device.deviceId);
     } catch (error) {
       if (isUnauthorized(error)) onUnauthorized();
       else setMessage(describeFailure(error, "기기 연결 해제"));
@@ -214,11 +227,10 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
       setConfirming(false);
     }
   };
-  if (disconnect === "revoked") return null;
-  if (disconnect === "pending") return (
+  if (disconnectPending) return (
     <article className="device" aria-labelledby={titleId}>
       <h3 id={titleId}>기기 <span className="device-id">{shortId(device.deviceId)}</span></h3>
-      <p className="note" role="status">연결 해제 처리 중입니다. 요청이 접수됐으며, 완료되면 이 화면에 자동으로 표시됩니다.</p>
+      <p className="note" role="status">{DISCONNECT_PENDING_LABEL}입니다. 요청이 접수됐으며, 완료되면 이 화면에 자동으로 표시됩니다.</p>
     </article>
   );
   return (
@@ -283,11 +295,14 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
   readonly settled: boolean; readonly message: string;
 }) {
   const [lastRevoked, setLastRevoked] = useState<string | null>(null);
+  const [revokedIds, setRevokedIds] = useState<readonly string[]>([]);
   const { onChanged } = common;
   const onRevoked = useCallback((deviceId: string) => {
     setLastRevoked(deviceId);
+    setRevokedIds(ids => [...ids, deviceId]);
     onChanged();
   }, [onChanged]);
+  const { pending, accept } = useDisconnectStatus({ signal: common.signal, onUnauthorized: common.onUnauthorized, onRevoked });
   return (
     <section className="panel" aria-labelledby="devices-title">
       <h2 id="devices-title">기기와 동의</h2>
@@ -303,13 +318,13 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
       {(() => {
         // 해제된 기기는 화면에 보이지 않는다(서버 응답·감사 기록은 그대로). 연결 화면(PR#125) 및
         // 권한 요약 필터(PR#127)와 같은 기준 — 오너 ts 1795047419.028379.
-        const active = devices.filter(device => device.revokedAt === null);
+        const active = devices.filter(device => device.revokedAt === null && !revokedIds.includes(device.deviceId));
         return active.length === 0 ? (
           settled && <p className="note">이 계정에 연결된 기기가 아직 없습니다.</p>
         ) : (
           <div className="device-list">
             {active.map(device => <DeviceCard key={device.deviceId} device={device} ingestEnabled={ingestEnabled}
-              onRevoked={onRevoked} {...common} />)}
+              disconnectPending={pending.includes(device.deviceId)} onDisconnectAccepted={accept} onRevoked={onRevoked} {...common} />)}
           </div>
         );
       })()}

@@ -28,11 +28,11 @@ export async function disconnectHistoricalDevice(env: ContentEnv, identity: unkn
     SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM tenant_fences
       WHERE account_id=? AND generation>=? AND state='closed')`)
     .bind(accountId, generation, deviceId, now, accountId, generation).run();
-  const job = await env.ACTIVITY.prepare(`SELECT account_id,generation,device_id,disconnect_requested_at
-    FROM historical_projection_blocks WHERE account_id=? AND generation=? AND device_id=?`)
-    .bind(accountId, generation, deviceId).first<Disconnect>();
-  if (job === null) return "not_found";
   try {
+    const job = await env.ACTIVITY.prepare(`SELECT account_id,generation,device_id,disconnect_requested_at
+      FROM historical_projection_blocks WHERE account_id=? AND generation=? AND device_id=?`)
+      .bind(accountId, generation, deviceId).first<Disconnect>();
+    if (job === null) return "not_found";
     return await finishDisconnect(env, job) ? "revoked" : "not_found";
   } catch (error) {
     console.warn("historical disconnect deferred", error instanceof Error ? error.name : "unknown");
