@@ -115,3 +115,56 @@ test("CV-045 repeated initial submission sends one command and retry keeps its i
   assert.equal(calls.length, 2);
   assert.equal(calls[1].commandId, calls[0].commandId);
 });
+
+test("an accepted disconnect waits on the same screen and confirms completion without another POST", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const device = { deviceId: "device-test", createdAt: 1, revokedAt: null, label: null, lastUsedAt: null };
+  let posts = 0, reads = 0, reloads = 0;
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path === "/api/devices/device-test/revoke") {
+      posts++;
+      return Response.json({ revoked: false, state: "pending" }, { status: 202 });
+    }
+    assert.equal(path, "/api/devices");
+    reads++;
+    if (reads === 1) return Response.json({ devices: [device] });
+    if (reads === 2) return Response.json({ error: "activity_unavailable" }, { status: 503 });
+    return Response.json({ devices: [{ ...device, revokedAt: 2 }] });
+  });
+  const { dom, container } = await mount(t, DevicesSection, {
+    ...common, devices: [{ ...device, version: 0, consent: { mode: "local-only" } }],
+    ingestEnabled: true, origin: "https://skillar.sh", settled: true, message: "", onChanged() { reloads++; },
+  });
+  await act(() => buttonNamed(container, "기기 연결 해제…")[0].click());
+  await act(() => buttonNamed(container, "연결 해제 확인")[0].click());
+  const pending = () => container.textContent.includes("연결 해제 처리 중입니다");
+  await waitFor(dom, pending, "accepted disconnect");
+  assert.equal(container.textContent.includes("활성"), false);
+  assert.equal(buttonNamed(container, "기기 연결 해제…").length, 0);
+  for (let i = 0; i < 2; i++) {
+    await act(async () => { t.mock.timers.tick(5_000); });
+    assert.ok(pending());
+  }
+  await act(async () => { t.mock.timers.tick(5_000); });
+  await waitFor(dom, () => container.textContent.includes("연결 해제가 완료됐습니다"), "automatic confirmation");
+  assert.equal(pending(), false);
+  assert.equal(byTag(container, "article").length, 0);
+  await act(() => t.mock.timers.tick(30_000));
+  assert.deepEqual({ posts, reads, reloads }, { posts: 1, reads: 3, reloads: 1 });
+});
+
+test("a failed disconnect without acceptance keeps the active device and offers retry", async t => {
+  const device = { deviceId: "device-test", createdAt: 1, revokedAt: null, version: 0, consent: { mode: "local-only" } };
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "activity_unavailable" }, { status: 503 }));
+  const { dom, container } = await mount(t, DevicesSection, {
+    ...common, devices: [device], ingestEnabled: true, origin: "https://skillar.sh", settled: true, message: "",
+  });
+  await act(() => buttonNamed(container, "기기 연결 해제…")[0].click());
+  await act(() => buttonNamed(container, "연결 해제 확인")[0].click());
+  await waitFor(dom, () => container.textContent.includes("나중에 다시 시도하세요"), "request failure");
+  assert.ok(container.textContent.includes("활성"));
+  assert.equal(container.textContent.includes("연결 해제 처리 중입니다"), false);
+  assert.equal(buttonNamed(container, "기기 연결 해제…").length, 1);
+  assert.equal(fetch.mock.callCount(), 1);
+});

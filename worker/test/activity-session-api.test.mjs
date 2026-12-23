@@ -472,7 +472,9 @@ test("a failed account write after the disconnect fence recovers without the bro
   const readDevice = () => f.accounts.prepare("SELECT revoked_at FROM devices WHERE device_id='device-a'").first();
   await f.accounts.prepare(`CREATE TRIGGER fail_account_write BEFORE UPDATE OF revoked_at ON devices
     BEGIN SELECT RAISE(ABORT,'injected failure'); END`).run();
-  assert.equal((await revoke()).status, 503);
+  const accepted = await revoke();
+  assert.equal(accepted.status, 202);
+  assert.deepEqual(await accepted.json(), { revoked: false, state: "pending" });
   assert.equal((await readDevice()).revoked_at, null);
   assert.equal((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
   await f.send("tick", {});

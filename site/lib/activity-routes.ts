@@ -177,6 +177,9 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
         },
       ));
       if (response.status === 404) return activityError(404, "not_found");
+      if (response.status === 202) {
+        return Response.json({ revoked: false, state: "pending" }, { status: 202, headers: noStore });
+      }
       if (!response.ok) return activityError(503, "activity_unavailable");
       return Response.json({ revoked: true }, { headers: noStore });
     } else if (env.ACTIVITY_INGEST_ENABLED === "true") {

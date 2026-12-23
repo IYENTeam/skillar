@@ -148,8 +148,10 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     const identity = request.headers.get("x-skillar-principal");
     if (identity === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
     if (disconnectHistorical) {
-      const revoked = await disconnectHistoricalDevice(env, JSON.parse(identity), await body(request));
-      return Response.json({ revoked }, { status: revoked ? 200 : 404, headers });
+      const outcome = await disconnectHistoricalDevice(env, JSON.parse(identity), await body(request));
+      if (outcome === "not_found") return Response.json({ error: "not_found" }, { status: 404, headers });
+      if (outcome === "pending") return Response.json({ revoked: false, state: "pending" }, { status: 202, headers });
+      return Response.json({ revoked: true }, { headers });
     }
     if (url.pathname === dashboardServicePaths.profiles) {
       return Response.json(await dashboardProfiles(env, JSON.parse(identity), await body(request)), { headers });

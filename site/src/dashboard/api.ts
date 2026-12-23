@@ -42,7 +42,10 @@ const consentStateSchema = z.object({
 const grantSchema = z.object({
   grant: z.string().min(32).max(128), deviceId: z.string().min(1), expiresAt: z.number().int(),
 });
-const revokedSchema = z.object({ revoked: z.literal(true) });
+const revokedSchema = z.discriminatedUnion("revoked", [
+  z.object({ revoked: z.literal(true) }),
+  z.object({ revoked: z.literal(false), state: z.literal("pending") }),
+]);
 const pendingSummarySchema = z.object({
   deviceLabel: z.string().min(1), scopes: z.array(z.string()).min(1),
   upgrade: z.boolean().optional(), expiresAtMs: z.number().int(),
@@ -196,8 +199,9 @@ export function approvePending(
   });
 }
 
-export async function revokeDevice(deviceId: string, signal?: AbortSignal): Promise<void> {
-  await call(routes.revoke(deviceId), revokedSchema, { body: {}, signal });
+export async function revokeDevice(deviceId: string, signal?: AbortSignal): Promise<"revoked" | "pending"> {
+  const result = await call(routes.revoke(deviceId), revokedSchema, { body: {}, signal });
+  return result.revoked ? "revoked" : "pending";
 }
 
 /** Queues one source command; 202 answers with its durable status, which starts pending and never implies application. */

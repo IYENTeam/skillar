@@ -169,18 +169,23 @@ test("device revoke delegates the entire disconnect and can retry a failed RPC",
   assert.equal(grant.status, 201);
   const { deviceId } = await grant.json();
   const revoked = () => f.db.prepare("SELECT revoked_at FROM devices WHERE device_id=?").get(deviceId).revoked_at;
-  let fail = true;
+  let status = 503;
   f.env.ACTIVITY_SERVICE = { async fetch(request) {
     assert.equal(new URL(request.url).pathname, "/v1/activity/historical-projection/disconnect");
     assert.deepEqual(await request.json(), { deviceId });
     assert.equal(revoked(), null, "authority is not revoked before the fence");
-    if (!fail) f.db.prepare("UPDATE devices SET revoked_at=? WHERE device_id=?").run(now, deviceId);
-    return Response.json({ revoked: !fail }, { status: fail ? 503 : 200 });
+    if (status === 200) f.db.prepare("UPDATE devices SET revoked_at=? WHERE device_id=?").run(now, deviceId);
+    return Response.json({ revoked: status === 200 }, { status });
   } };
   const revoke = () => f.request(`/api/devices/${deviceId}/revoke`, { ...browser, method: "POST", origin });
   assert.equal((await revoke()).status, 503);
   assert.equal(revoked(), null);
-  fail = false;
+  status = 202;
+  const accepted = await revoke();
+  assert.equal(accepted.status, 202);
+  assert.deepEqual(await accepted.json(), { revoked: false, state: "pending" });
+  assert.equal(revoked(), null);
+  status = 200;
   assert.equal((await revoke()).status, 200);
   assert.equal(revoked(), now);
 });

@@ -20,7 +20,7 @@ export async function disconnectHistoricalDevice(env: ContentEnv, identity: unkn
     WHERE d.account_id=? AND a.auth_generation=? AND d.device_id=?
       AND a.state='active' AND s.id=? AND s.expires_at>?`)
     .bind(accountId, generation, deviceId, sessionId, Math.floor(Date.now() / 1000)).first();
-  if (device === null) return false;
+  if (device === null) return "not_found";
   // A closed generation must not acquire new rows after account erasure.
   const now = Math.floor(Date.now() / 1000);
   await env.ACTIVITY.prepare(`INSERT OR IGNORE INTO historical_projection_blocks
@@ -31,8 +31,13 @@ export async function disconnectHistoricalDevice(env: ContentEnv, identity: unkn
   const job = await env.ACTIVITY.prepare(`SELECT account_id,generation,device_id,disconnect_requested_at
     FROM historical_projection_blocks WHERE account_id=? AND generation=? AND device_id=?`)
     .bind(accountId, generation, deviceId).first<Disconnect>();
-  if (job === null) return false;
-  return await finishDisconnect(env, job);
+  if (job === null) return "not_found";
+  try {
+    return await finishDisconnect(env, job) ? "revoked" : "not_found";
+  } catch (error) {
+    console.warn("historical disconnect deferred", error instanceof Error ? error.name : "unknown");
+    return "pending";
+  }
 }
 
 async function finishDisconnect(env: ContentEnv, job: Disconnect): Promise<boolean> {

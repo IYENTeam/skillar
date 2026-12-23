@@ -59,7 +59,8 @@ function useLoad<T>(
     });
     return () => { active = false; };
   }, [tick, signal]);
-  return [state, () => setTick(current => current + 1)];
+  const reload = useCallback(() => setTick(current => current + 1), []);
+  return [state, reload];
 }
 
 function SignedOut({ phase }: { readonly phase: Exclude<Phase, { kind: "signed-in" | "checking" }> }) {
@@ -100,10 +101,10 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const sourceSummary = useRef<HTMLElement>(null);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
   const [devices, reloadDevices] = useLoad(loadDevices, "기기 읽기", signal, onUnauthorized);
-  const reload = () => {
+  const reload = useCallback(() => {
     reloadProfiles();
     reloadDevices();
-  };
+  }, [reloadProfiles, reloadDevices]);
   const list = profiles.data?.profiles ?? [];
   const hasViewableSources = list.some(profile => profile.availability === "ready");
   const sourcesLoad = profiles.completedLoads;

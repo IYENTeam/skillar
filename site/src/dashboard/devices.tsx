@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import { createGrant, describeFailure, isUnauthorized, revokeDevice, writeConsent } from "./api";
 import type { DeviceGrant } from "./api";
@@ -97,10 +97,46 @@ export function ConnectDevice({ origin, signal, onChanged, onUnauthorized }: Com
   );
 }
 
-export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnauthorized }: Common & {
+const DISCONNECT_POLL_MS = 5_000;
+
+export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnauthorized, onRevoked }: Common & {
   readonly device: DeviceState; readonly ingestEnabled: boolean;
+  readonly onRevoked: (deviceId: string) => void;
 }) {
   const [message, setMessage] = useState("");
+  const [disconnect, setDisconnect] = useState<"idle" | "pending" | "revoked">("idle");
+  useEffect(() => {
+    if (disconnect !== "pending" || signal.aborted) return;
+    const poll = new AbortController();
+    const stop = () => poll.abort();
+    signal.addEventListener("abort", stop, { once: true });
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const devices = await readDevices(poll.signal);
+        if (poll.signal.aborted) return;
+        if (devices.some(row => row.deviceId === device.deviceId && row.revokedAt !== null)) {
+          setDisconnect("revoked");
+          onRevoked(device.deviceId);
+          return;
+        }
+      } catch (error) {
+        if (poll.signal.aborted) return;
+        if (isUnauthorized(error)) {
+          onUnauthorized();
+          return;
+        }
+        // The accepted operation still belongs to the server if a status read fails.
+      }
+      timer = setTimeout(check, DISCONNECT_POLL_MS);
+    };
+    timer = setTimeout(check, DISCONNECT_POLL_MS);
+    return () => {
+      stop();
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+    };
+  }, [disconnect, device.deviceId, signal, onRevoked, onUnauthorized]);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const keepButton = useRef<HTMLButtonElement | null>(null);
@@ -162,7 +198,29 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
     await writeConsent(device.deviceId, device.version, LOCAL_ONLY, signal);
   });
   const initialDraft = reactivation?.version === device.version ? reactivation.draft : undefined;
-  const revoke = () => run("기기 연결 해제", () => revokeDevice(device.deviceId, signal));
+  const revoke = async () => {
+    setBusy(true);
+    setMessage("기기 연결 해제 요청 중…");
+    try {
+      const outcome = await revokeDevice(device.deviceId, signal);
+      setDisconnect(outcome);
+      setMessage("");
+      if (outcome === "revoked") onRevoked(device.deviceId);
+    } catch (error) {
+      if (isUnauthorized(error)) onUnauthorized();
+      else setMessage(describeFailure(error, "기기 연결 해제"));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+  if (disconnect === "revoked") return null;
+  if (disconnect === "pending") return (
+    <article className="device" aria-labelledby={titleId}>
+      <h3 id={titleId}>기기 <span className="device-id">{shortId(device.deviceId)}</span></h3>
+      <p className="note" role="status">연결 해제 처리 중입니다. 요청이 접수됐으며, 완료되면 이 화면에 자동으로 표시됩니다.</p>
+    </article>
+  );
   return (
     <article className="device" aria-labelledby={titleId}>
       <h3 id={titleId}>기기 <span className="device-id">{shortId(device.deviceId)}</span></h3>
@@ -224,6 +282,12 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
   readonly devices: readonly DeviceState[]; readonly ingestEnabled: boolean; readonly origin: string;
   readonly settled: boolean; readonly message: string;
 }) {
+  const [lastRevoked, setLastRevoked] = useState<string | null>(null);
+  const { onChanged } = common;
+  const onRevoked = useCallback((deviceId: string) => {
+    setLastRevoked(deviceId);
+    onChanged();
+  }, [onChanged]);
   return (
     <section className="panel" aria-labelledby="devices-title">
       <h2 id="devices-title">기기와 동의</h2>
@@ -232,6 +296,9 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
         <summary>고급: 일회성 파일로 연결(구 방식)</summary>
         <ConnectDevice origin={origin} {...common} />
       </details>
+      <p className="note" role="status" hidden={lastRevoked === null}>
+        {lastRevoked !== null && <>기기 <span className="device-id">{shortId(lastRevoked)}</span> 연결 해제가 완료됐습니다.</>}
+      </p>
       {message !== "" && <p className="note" role="status">{message}</p>}
       {(() => {
         // 해제된 기기는 화면에 보이지 않는다(서버 응답·감사 기록은 그대로). 연결 화면(PR#125) 및
@@ -241,7 +308,8 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
           settled && <p className="note">이 계정에 연결된 기기가 아직 없습니다.</p>
         ) : (
           <div className="device-list">
-            {active.map(device => <DeviceCard key={device.deviceId} device={device} ingestEnabled={ingestEnabled} {...common} />)}
+            {active.map(device => <DeviceCard key={device.deviceId} device={device} ingestEnabled={ingestEnabled}
+              onRevoked={onRevoked} {...common} />)}
           </div>
         );
       })()}

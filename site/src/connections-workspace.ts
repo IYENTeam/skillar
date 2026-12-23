@@ -1,7 +1,7 @@
 import type { RemovalTarget, RemovalView } from "./removal-result";
 import {createElement as h} from "react";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "./mcp-connections";
 import { connectionStatus } from "./mcp-connections";
 import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDisabled, isUnauthorized } from "./dashboard/api";
@@ -108,6 +108,12 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const [activityDisabled, setActivityDisabled] = useState(false);
   const [ingestEnabled, setIngestEnabled] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [lastRevoked, setLastRevoked] = useState<string | null>(null);
+  const onDeviceRevoked = useCallback((deviceId: string) => {
+    setLastRevoked(deviceId);
+    setDevices(current => current.filter(device => device.deviceId !== deviceId));
+    setRevision(value => value + 1);
+  }, []);
   const [, refreshClock] = useState(0);
   const refreshConnectionStatus = () => refreshClock(value => value + 1);
   const signal = useRef(new AbortController());
@@ -258,6 +264,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
           "data-assignment-connection": row.id, onClick: () => select(row.id) }, row.name))),
     filterTarget && createPortal(filters, filterTarget),
 
+    lastRevoked !== null && h("p", { role: "status", className: "note" }, `기기 ${lastRevoked} 연결 해제가 완료됐습니다.`),
     activityDisabled && h("p", { role: "status", className: "note" }, ACTIVITY_DISABLED_MESSAGE, " 연결 목록에는 브라우저 승인과 토큰 연결만 표시됩니다."),
     failure && h("p", { role: "status", className: "note" }, failure,
       h("button", { type: "button", className: "button secondary", onClick: common.onChanged }, "기기 다시 불러오기")),
@@ -306,7 +313,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
           { label: "활동 기록", value: current.mcp.recordActivity ? "켜짐 · 검색과 읽기를 기록합니다." : "꺼짐" },
         ] : []),
       ] }),
-      current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled }),
+      current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled, onRevoked: onDeviceRevoked }),
       selectedOAuth && current.status === "만료" && h("div", { role: "status", className: "note" },
         h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
         h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
