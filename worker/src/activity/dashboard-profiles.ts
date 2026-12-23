@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
-import { accountIdSchema, contentKinds, deviceIdSchema } from "../../../shared/activity-schema.ts";
+import { accountIdSchema, contentKinds } from "../../../shared/activity-schema.ts";
 import { consentSchema, defaultConsent } from "../../../shared/activity-consent.ts";
 import { dashboardActivityWindowSchema, dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
 import type { DashboardProfile } from "../../../shared/activity-dashboard.ts";
@@ -8,14 +8,14 @@ import type { ContentEnv } from "./content-env.ts";
 import { ActivityLedgerError } from "./types.ts";
 import { hasRevokedHistoricalActivity } from "./historical-overview.ts";
 
-const browserSchema = z.strictObject({
+export const dashboardBrowserSchema = z.strictObject({
   kind: z.literal("browser"), accountId: accountIdSchema, deviceId: z.null(),
   generation: z.number().int().positive(), shardId: z.literal("activity-00"),
   issuer: deploymentOriginSchema,
   sessionId: z.string().min(32),
   scopes: z.array(z.enum(["activity:read", "device:manage"])).min(1).max(2).readonly(),
 }).readonly();
-type BrowserPrincipal = z.infer<typeof browserSchema>;
+type BrowserPrincipal = z.infer<typeof dashboardBrowserSchema>;
 const deviceSchema = z.object({
   device_id: z.string(), created_at: z.number().int(), revoked_at: z.number().int().nullable(),
   version: z.number().int().nullable(), consent_json: z.string().nullable(),
@@ -35,7 +35,7 @@ async function browserFence(env: ContentEnv, principal: BrowserPrincipal) {
 /** Only the private Pages binding supplies the browser principal, never request JSON. */
 export async function dashboardProfiles(env: ContentEnv, identity: unknown, input: unknown) {
   const { activityWindow } = z.strictObject({ activityWindow: dashboardActivityWindowSchema.optional() }).parse(input);
-  const principal = browserSchema.parse(identity);
+  const principal = dashboardBrowserSchema.parse(identity);
   if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
   await browserFence(env, principal);
   const records = z.array(deviceSchema).parse((await env.ACCOUNTS.prepare(`SELECT
@@ -102,26 +102,4 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown, inpu
     schemaVersion: 1, ingestEnabled, devices, profiles,
     ...(revokedHistoricalActivity ? { revokedHistoricalActivity: true } : {}),
   });
-}
-
-/** Persist the disconnect fence before Pages revokes the device in ACCOUNTS. */
-export async function blockHistoricalProjection(env: ContentEnv, identity: unknown, input: unknown) {
-  const principal = browserSchema.parse(identity);
-  const { deviceId } = z.strictObject({ deviceId: deviceIdSchema }).parse(input);
-  if (!principal.scopes.includes("device:manage") || !isDeploymentOrigin(principal.issuer, env)) {
-    throw new ActivityLedgerError("forbidden");
-  }
-  const { accountId, generation, sessionId } = principal;
-  const device = await env.ACCOUNTS.prepare(`SELECT 1 FROM devices d
-    JOIN accounts a USING(account_id) JOIN sessions s ON s.user_sub=a.user_sub
-    WHERE d.account_id=? AND a.auth_generation=? AND d.device_id=?
-      AND a.state='active' AND s.id=? AND s.expires_at>?`)
-    .bind(accountId, generation, deviceId, sessionId, Math.floor(Date.now() / 1000)).first();
-  if (device === null) return false;
-  // A closed generation must not acquire new rows after account erasure.
-  await env.ACTIVITY.prepare(`INSERT OR IGNORE INTO historical_projection_blocks(account_id,generation,device_id)
-    SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM tenant_fences
-      WHERE account_id=? AND generation>=? AND state='closed')`)
-    .bind(accountId, generation, deviceId, accountId, generation).run();
-  return true;
 }

@@ -34,17 +34,10 @@ export const pendingHistoricalOverviewSql = `SELECT 1 ${pending}
 
 // Keep a publication cursor after projection so a poll can observe a snapshot
 // even if its entire pending interval occurred between two reads.
-export const historicalOverviewRevisionSql = `SELECT MAX(r.change_seq) AS revision FROM migration_runs r
+export const historicalOverviewRevisionSql = `SELECT MAX(r.overview_completion_seq) AS revision FROM migration_runs r
   WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
     AND r.state='complete' AND json_type(r.begin_json,'$.backfill')='object'
     AND json_extract(r.begin_json,'$.counts.events')>0
-    AND NOT EXISTS (SELECT 1 FROM migration_pages p
-      WHERE (p.account_id,p.generation,p.device_id,p.source_domain,p.snapshot_id)=
-            (r.account_id,r.generation,r.device_id,r.source_domain,r.snapshot_id)
-        AND NOT EXISTS (SELECT 1 FROM session_index_batches i
-          WHERE (i.account_id,i.generation,i.device_id,i.source_domain)=
-                (p.account_id,p.generation,p.device_id,p.source_domain)
-            AND i.batch_id='snapshot:'||p.snapshot_id||':'||p.page_index))
     AND json_extract(r.begin_json,'$.projectId')=? AND json_extract(r.begin_json,'$.rootId') IS ?
     AND json_extract(r.begin_json,'$.range.fromMs')<=?
     AND json_extract(r.begin_json,'$.range.toMs')>?`;

@@ -162,7 +162,7 @@ test("foreign device revoke cannot modify another account and live revoked accou
   assert.equal(revoked.status, 401);
 });
 
-test("device revoke waits for the historical projection fence and can retry a failed RPC", async t => {
+test("device revoke delegates the entire disconnect and can retry a failed RPC", async t => {
   const f = await fixture(t);
   const browser = await f.login("a");
   const grant = await f.request("/api/devices/grants", { ...browser, method: "POST", origin, body: { scopes: ["activity:read"] } });
@@ -171,10 +171,11 @@ test("device revoke waits for the historical projection fence and can retry a fa
   const revoked = () => f.db.prepare("SELECT revoked_at FROM devices WHERE device_id=?").get(deviceId).revoked_at;
   let fail = true;
   f.env.ACTIVITY_SERVICE = { async fetch(request) {
-    assert.equal(new URL(request.url).pathname, "/v1/activity/historical-projection/block");
+    assert.equal(new URL(request.url).pathname, "/v1/activity/historical-projection/disconnect");
     assert.deepEqual(await request.json(), { deviceId });
     assert.equal(revoked(), null, "authority is not revoked before the fence");
-    return Response.json({ blocked: !fail }, { status: fail ? 503 : 200 });
+    if (!fail) f.db.prepare("UPDATE devices SET revoked_at=? WHERE device_id=?").run(now, deviceId);
+    return Response.json({ revoked: !fail }, { status: fail ? 503 : 200 });
   } };
   const revoke = () => f.request(`/api/devices/${deviceId}/revoke`, { ...browser, method: "POST", origin });
   assert.equal((await revoke()).status, 503);

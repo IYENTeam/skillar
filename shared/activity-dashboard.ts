@@ -24,7 +24,7 @@ export const dashboardPaths = {
   evalCases: "/api/dashboard/eval-cases",
 } as const;
 export const dashboardServicePaths = {
-  blockHistoricalProjection: "/v1/activity/historical-projection/block",
+  disconnectHistoricalDevice: "/v1/activity/historical-projection/disconnect",
   profiles: "/v1/activity/dashboard/profiles",
   activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",

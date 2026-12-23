@@ -64,10 +64,10 @@ fixtureActions.tick=async(env)=>{
     migrations: ["0004_reports.sql", "0005_runtime.sql", "0006_dashboard_eval.sql"],
   });
 }
-async function publish(f, documents, range = { fromMs: -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 }) {
+async function publish(f, documents, range = { fromMs: -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 }, options = {}) {
   const migration = await snapshot(f, documents, {
     cut: 1, snapshotId: randomUUID(), projectId: "device:device-a",
-    range,
+    range, ...options,
   });
   await f.consent(migration.begin, { scope: {
     deviceId: "device-a", projectIds: ["device:device-a"], rootIds: [],
@@ -192,7 +192,7 @@ test("overview counts events in the window and agrees with the no-read list and 
   const window = { activityWindow: { fromMs: 10, toMs: 20 } };
   const facet = { ...window, searchWithoutRead: true };
   const expected = { schemaVersion: 1, sessions: 4, searches: 3, reads: 3, searchWithoutRead: 1,
-    historicalRevision: (await f.send("status", ref(begin))).body.cursor.changeSeq, trend: [{ day: 0, searches: 3, reads: 3 }] };
+    historicalRevision: 1, trend: [{ day: 0, searches: 3, reads: 3 }] };
   assert.deepEqual(await read(f, overview, begin, window), { status: 200, body: expected });
   assert.deepEqual((await read(f, sessions, begin, facet)).body.sessions.map(s => s.sessionId), ["a"]);
   assert.equal((await read(f, `${sessions}/count`, begin, facet)).body.total, 1);
@@ -432,7 +432,7 @@ test("disconnect fences an in-flight historical page after its last consent read
     .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
   const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
     shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read", "device:manage"] };
-  const block = (deviceId, principal = browser) => f.api("/v1/activity/historical-projection/block", { deviceId }, principal);
+  const block = (deviceId, principal = browser) => f.api("/v1/activity/historical-projection/disconnect", { deviceId }, principal);
   assert.equal((await block("device-a", { ...browser, scopes: ["activity:read"] })).status, 403);
   assert.equal((await block("foreign-device")).status, 404);
   const activityWindow = { fromMs: 1000, toMs: 1200 };
@@ -446,7 +446,7 @@ test("disconnect fences an in-flight historical page after its last consent read
     }
     assert.equal((await block("device-a")).status, 200);
     assert.equal((await block("device-a")).status, 200, "disconnect fence is idempotent");
-    await f.accounts.prepare("UPDATE devices SET revoked_at=1201 WHERE device_id='device-a'").run();
+    assert.notEqual((await f.accounts.prepare("SELECT revoked_at FROM devices WHERE device_id='device-a'").first()).revoked_at, null);
   } finally {
     await f.send("resumeProjectionWrite", {});
     await tick;
@@ -456,4 +456,55 @@ test("disconnect fences an in-flight historical page after its last consent read
   }
   assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow })).status, 403);
   assert.equal((await (await f.api("/v1/activity/dashboard/profiles", { activityWindow }, browser)).json()).revokedHistoricalActivity, true);
+});
+
+
+test("a failed account write after the disconnect fence recovers without the browser", async t => {
+  const f = await fixture(t, { scheduled: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1),
+    ev("search", "search", 1100, "codex", { revision: 1, sessionId: "history" })] }]);
+  const sessionId = randomUUID();
+  await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+    .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+  const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+    shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read", "device:manage"] };
+  const revoke = () => f.api("/v1/activity/historical-projection/disconnect", { deviceId: "device-a" }, browser);
+  const readDevice = () => f.accounts.prepare("SELECT revoked_at FROM devices WHERE device_id='device-a'").first();
+  await f.accounts.prepare(`CREATE TRIGGER fail_account_write BEFORE UPDATE OF revoked_at ON devices
+    BEGIN SELECT RAISE(ABORT,'injected failure'); END`).run();
+  assert.equal((await revoke()).status, 503);
+  assert.equal((await readDevice()).revoked_at, null);
+  assert.equal((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
+  await f.send("tick", {});
+  assert.equal((await readDevice()).revoked_at, null);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches"))[0].n, 0);
+  await f.accounts.prepare("DROP TRIGGER fail_account_write").run();
+  await f.accounts.prepare("DELETE FROM sessions WHERE id=?").bind(sessionId).run();
+  await f.send("tick", {});
+  assert.notEqual((await readDevice()).revoked_at, null);
+  assert.notEqual((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM event_facts"))[0].n, 0);
+  assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches"))[0].n, 0);
+  assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow: { fromMs: 1000, toMs: 1200 } })).status, 403);
+});
+
+
+test("overview publication advances when the earlier receipt finishes after the later one", async t => {
+  const f = await fixture(t, { scheduled: true });
+  const doc = id => ({ schemaVersion: 2, rows: [sess(id, "codex", 1),
+    ev(`search-${id}`, "search", 1100, "codex", { revision: 1, sessionId: id })] });
+  const window = { fromMs: 1000, toMs: 1200 };
+  const first = await publish(f, [...Array.from({ length: 4 }, () => ({ schemaVersion: 2, rows: [] })), doc("first")], window, { snapshotId: "first:history9" });
+  await publish(f, [doc("second")], window, { purpose: "backfill" });
+  const overview = () => read(f, "/v1/activity/overview", first, { activityWindow: window });
+  await f.send("tick", {});
+  const laterFirst = (await overview()).body;
+  assert.equal(laterFirst.searches, 1);
+  assert.equal(laterFirst.pendingHistoricalActivity, true);
+  assert.equal(laterFirst.historicalRevision, 1);
+  await f.send("tick", {});
+  const both = (await overview()).body;
+  assert.equal(both.searches, 2);
+  assert.equal(both.pendingHistoricalActivity, undefined);
+  assert.equal(both.historicalRevision, 2);
 });

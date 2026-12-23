@@ -150,7 +150,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           historicalUpdated = true;
         }
         if (next.pending) historicalUpdated = false;
-        previousHistoricalRevision = revision;
+        if (!next.pending || previousHistoricalRevision === undefined) previousHistoricalRevision = revision;
       }
       lastResult = next;
       setLoaded({ period, attempt, result: next, excluded, checkedAt, historicalUpdated });
