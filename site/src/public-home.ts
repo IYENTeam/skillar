@@ -110,16 +110,29 @@ updateSetup();
 element("fallbackSetup").hidden = true;
 element("clientSetup").hidden = false;
 element("verifyActions").hidden = false;
+async function copyText(source: HTMLElement, copied: string, failed: string) {
+  try {
+    await navigator.clipboard.writeText(source.textContent ?? "");
+    return copied;
+  } catch {
+    return failed;
+  }
+}
 element("copy").addEventListener("click", async () => {
   const attempt = ++copyAttempt;
-  let message: string;
-  try {
-    await navigator.clipboard.writeText(config.textContent ?? "");
-    message = "설정을 복사했어요. 사용 중인 도구에서 위 안내대로 적용하세요.";
-  } catch {
-    message = "자동으로 복사하지 못했어요. 위 설정을 선택해서 복사해 주세요.";
-  }
+  const message = await copyText(
+    config,
+    "설정을 복사했어요. 사용 중인 도구에서 위 안내대로 적용하세요.",
+    "자동으로 복사하지 못했어요. 위 설정을 선택해서 복사해 주세요.",
+  );
   if (attempt === copyAttempt) copyStatus.textContent = message;
+});
+element("copyTask").addEventListener("click", async () => {
+  element("copyTaskStatus").textContent = await copyText(
+    element("firstTask"),
+    "요청을 복사했어요. 에이전트에 붙여 넣으세요.",
+    "자동으로 복사하지 못했어요. 위 문장을 선택해서 복사해 주세요.",
+  );
 });
 help.addEventListener("click", () => toggleHelp(connectStatus.hidden));
 element("resetSetup").addEventListener("click", (event) => {
@@ -154,13 +167,13 @@ function render(moveFocus: boolean) {
   for (const section of [home, connect, local]) section.hidden = section !== next;
   element("backToTop").hidden = next !== home;
   element("guideFooterLinks").hidden = next === home;
-  if (changed || hash === "#home" || hash === "#homeBar" || hash === "#processTitle") {
-    const isProcess = next === home && hash === "#processTitle";
+  const homeAnchor = ["proofTitle", "processTitle"].find((id) => hash === `#${id}`);
+  if (changed || hash === "#home" || hash === "#homeBar" || homeAnchor) {
     const target = element(
       next === connect ? "connectTitle" : next === local ? "localTitle" :
-      isProcess ? "processTitle" : "homeTitle",
+      homeAnchor ?? "homeTitle",
     );
-    if (isProcess) target.scrollIntoView();
+    if (homeAnchor) target.scrollIntoView();
     else scrollTo(0, 0);
     if (moveFocus) target.focus({ preventScroll: true });
   }
@@ -190,14 +203,9 @@ function startHomeMotion() {
       observer.unobserve(target);
       target.classList.remove("pending-step-motion");
 
-      const step = icons.indexOf(target);
-      const art = step >= 0 ? target : target.querySelector(".example-sheet");
-      if (!art) continue;
-      const animation = art.animate(
-        step >= 0
-          ? [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }]
-          : [{ transform: "translateY(-7px)" }, { transform: "none" }],
-        { duration: 390, delay: step >= 0 ? step * 120 : 0, easing: "ease-out", fill: "backwards" },
+      const animation = target.animate(
+        [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+        { duration: 390, delay: icons.indexOf(target) * 120, easing: "ease-out", fill: "backwards" },
       );
       active.add(animation);
       void animation.finished.then(() => active.delete(animation), () => active.delete(animation));
@@ -208,8 +216,6 @@ function startHomeMotion() {
     icon.classList.add("pending-step-motion");
     observer.observe(icon);
   }
-  const exampleArt = home.querySelector(".example-art");
-  if (exampleArt) observer.observe(exampleArt);
 
   preference.addEventListener("change", ({ matches }) => {
     if (!matches) return;

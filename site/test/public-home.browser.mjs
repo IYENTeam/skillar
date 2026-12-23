@@ -65,7 +65,7 @@ try {
       const capture = name => out && page.screenshot({ path: `${out}/${device}-${colorScheme}-${name}.png` });
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
-      await page.locator('.example-art').waitFor();
+      await q('proofTitle').waitFor();
       if (out) {
         await capture('first-screen');
         await page.screenshot({ path: `${out}/${device}-${colorScheme}-full-page.png`, fullPage: true });
@@ -82,15 +82,22 @@ try {
       assert.equal(new URL(page.url()).hash, '#connect');
       await page.goto(url);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await activate(page.getByRole('link', { name: '사용 흐름' }));
-      await page.waitForFunction(() => document.activeElement?.id === 'processTitle');
-      const demo = q('landingDemo');
-      const summary = demo.locator('summary');
+      await activate(page.getByRole('link', { name: '실제 결과 보기' }));
+      await page.waitForFunction(() => document.activeElement?.id === 'proofTitle');
+      const evidence = page.locator('.evidence').first();
+      const summary = evidence.locator('summary');
       await summary.focus();
       await page.keyboard.press('Enter');
-      await demo.getByText('화면 예시예요.').waitFor();
+      await evidence.locator('pre').waitFor();
       await activate(summary);
-      await demo.getByText('화면 예시예요.').waitFor({ state: 'hidden' });
+      await evidence.locator('pre').waitFor({ state: 'hidden' });
+      for (const image of await page.locator('.screen-pair img').all()) {
+        await image.scrollIntoViewIfNeeded();
+        assert.ok(await image.evaluate(el => el.decode().then(() => el.naturalWidth > 0)));
+      }
+      await activate(q('copyTask'));
+      await page.waitForFunction(() => document.querySelector('#copyTaskStatus').textContent !== '');
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await q('firstTask').textContent());
       await activate(q('backToTop'));
       await page.waitForFunction(() => scrollY === 0 && document.activeElement?.id === 'homeTitle');
       await activate(page.getByRole('link', { name: '연결 안내 보기' }));

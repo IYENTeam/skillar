@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-astryx-theme="neutral">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
+      content="AI 에이전트의 결과가 아쉬웠다면, 연결만 하세요. 일에 맞는 지식을 찾아 읽고 일해요."
     />
     <meta name="theme-color" content="#171916" />
-    <meta property="og:title" content="skillar — 당신을 위한 에이전트 팩토리" />
+    <meta property="og:title" content="skillar — Your LLM Wiki." />
     <meta
       property="og:description"
-      content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
+      content="AI 에이전트의 결과가 아쉬웠다면, 연결만 하세요. 일에 맞는 지식을 찾아 읽고 일해요."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://skillar.sh/" />
@@ -25,7 +25,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://skillar.sh/og.png" />
     <link rel="canonical" href="https://skillar.sh/" />
-    <title>skillar — 당신을 위한 에이전트 팩토리</title>
+    <title>skillar — Your LLM Wiki.</title>
     <script>
       try {
         document.documentElement.dataset.theme =
@@ -63,8 +63,9 @@
               </g>
               <path vector-effect="non-scaling-stroke" d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
             </svg>
-            <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
-            <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
+            <h1 id="homeTitle" tabindex="-1" lang="en">Your LLM Wiki.</h1>
+            <p class="hero-promise" lang="en">No ontology to build. Just connect your agent.</p>
+            <p>AI 에이전트의 결과가 아쉬웠다면, 연결만 하세요.<br class="wide-break" /> 일에 맞는 지식을 찾아 읽고 일해요.</p>
               <a class="factory-button" id="heroConnect" href="#connect">
               에이전트에 연결
               <svg class="hero-cta-arrow" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true">
@@ -72,21 +73,115 @@
               </svg>
             </a>
           </div>
-          <a class="home-jump" href="#processTitle">사용 흐름 <span aria-hidden="true">↓</span></a>
+          <a class="home-jump" href="#proofTitle">실제 결과 보기 <span aria-hidden="true">↓</span></a>
         </div>
 
-        <section class="factory-flow factory-wrap" aria-labelledby="processTitle">
-          <h2 id="processTitle" tabindex="-1">스킬은 이렇게 쓰여요</h2>
-          <ol class="factory-steps">
-            <li>
-              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
-                <rect class="step-link-neutral" x="12" y="43" width="49" height="25" rx="12.5" transform="rotate(-33 36.5 55.5)"/>
-                <rect class="step-link-accent" x="38" y="24" width="49" height="25" rx="12.5" transform="rotate(-33 62.5 36.5)"/>
-                <path d="m94 12 9-3m-7 10 10-1M12 74l-8 4m11 1-7 6"/>
-              </svg>
-              <h3>도구 연결</h3>
-              <p>내 에이전트에 Skillar를 연결해요.</p>
+        <section class="factory-section factory-wrap" aria-labelledby="proofTitle">
+          <h2 id="proofTitle" tabindex="-1">틀린 지적은 걸러내고,<br class="phone-break" /> 진짜 문제는 남겨요</h2>
+          <p class="section-lead">Skillar 코드에 대한 지적 세 건을 확인한 결과예요.</p>
+          <ul class="verdicts">
+            <li class="verdict verdict-rejected">
+              <span class="verdict-art" aria-hidden="true">
+                <img src="/home/round.png" alt="" width="348" height="340" />
+                <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
+              </span>
+              <h3>기각</h3>
+              <p class="verdict-claim">“로그인 주소를 바꾸면 외부 사이트로 보낼 수 있다”</p>
+              <p>서버가 정해 둔 내부 주소만 받아요.</p>
             </li>
+            <li class="verdict verdict-confirmed">
+              <span class="verdict-art" aria-hidden="true">
+                <img src="/home/box.png" alt="" width="348" height="340" />
+                <svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>
+              </span>
+              <h3>확정</h3>
+              <p class="verdict-claim">“모바일에서 제목이 상단 메뉴에 가려진다”</p>
+              <p>같은 화면을 열어 보니 실제로 겹쳤어요.</p>
+            </li>
+            <li class="verdict verdict-held">
+              <span class="verdict-art" aria-hidden="true">
+                <img src="/home/hub.png" alt="" width="348" height="340" />
+                <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>
+              </span>
+              <h3>보류</h3>
+              <p class="verdict-claim">“빌드 테스트 실패는 병렬 실행 탓이다”</p>
+              <p>세 번 다시 돌려도 재현되지 않아 단정하지 않았어요.</p>
+            </li>
+          </ul>
+          <p class="section-note">세 건의 사례예요. 정확도를 측정한 결과는 아니에요.</p>
+        </section>
+
+        <section class="factory-section factory-wrap" aria-labelledby="reviewFlowTitle">
+          <h2 id="reviewFlowTitle">그럴듯해도 원본부터 확인해요</h2>
+          <ol class="review-flow">
+            <li><h3>지적</h3><p>로그인 주소를 바꾸면 외부 사이트로 보낼 수 있다.</p></li>
+            <li><h3>원본 코드</h3><p>로그인을 시작할 때와 돌아올 때, 주소를 두 번 검사해요.</p></li>
+            <li><h3>반증</h3><p>테스트에서 외부 주소를 넣으면 요청이 거절돼요.</p></li>
+            <li class="review-result"><h3>기각</h3><p>막는 코드가 이미 있어요.</p></li>
+          </ol>
+          <details class="evidence">
+            <summary>코드와 테스트 보기</summary>
+            <pre tabindex="0"><code>const suppliedReturn = url.searchParams.get('returnTo');
+const target = suppliedReturn === null ? null : loginReturnPathSchema.safeParse(suppliedReturn);
+if (target !== null &amp;&amp; !target.success) {
+  return Response.json({ error: 'Invalid return path.' }, { status: 400, headers: noStore });
+}</code></pre>
+            <p>로그인 관련 테스트 62개가 모두 통과했어요. 2026년 12월 23일에 실행했어요.</p>
+            <p class="evidence-links">
+              <a href="https://github.com/IYENTeam/skillar/blob/145003604bb26a2e6b801c020b5b45f592e38104/site/functions/auth/%5B%5Bpath%5D%5D.ts#L48-L52">서버 코드 <span aria-hidden="true">↗</span></a>
+              <a href="https://github.com/IYENTeam/skillar/blob/145003604bb26a2e6b801c020b5b45f592e38104/site/lib/return-path.ts">허용 주소 <span aria-hidden="true">↗</span></a>
+              <a href="https://github.com/IYENTeam/skillar/blob/145003604bb26a2e6b801c020b5b45f592e38104/site/test/auth.test.mjs#L501-L512">테스트 <span aria-hidden="true">↗</span></a>
+            </p>
+          </details>
+        </section>
+
+        <section class="factory-section factory-wrap" aria-labelledby="mobileProofTitle">
+          <h2 id="mobileProofTitle">화면 문제는<br class="phone-break" /> 화면에서 찾아요</h2>
+          <div class="screen-pair">
+            <figure>
+              <img src="/home/review-mobile-problem.webp" alt="개편 중이던 모바일 화면. ‘연결하고 잊기’ 제목 위에 skillar 로고가 겹쳐 있다." width="750" height="940" loading="lazy" />
+              <figcaption><svg class="mark mark-problem" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>제목과 메뉴가 겹친 화면</figcaption>
+            </figure>
+            <figure>
+              <img src="/home/review-mobile-published.webp" alt="다시 디자인해 공개한 모바일 화면. ‘스킬은 이렇게 쓰여요’ 제목이 가려지지 않고 보인다." width="750" height="940" loading="lazy" />
+              <figcaption><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>다시 디자인해 공개한 화면</figcaption>
+            </figure>
+          </div>
+          <details class="evidence">
+            <summary>확인한 방법 보기</summary>
+            <p>두 화면 모두 375×812 크기에서 812px 내려 확인했어요.<br /> 겹친 화면에서는 메뉴가 위쪽 64px을 덮고, 제목은 13~48px에 있었어요.</p>
+            <p class="evidence-links"><a href="https://github.com/IYENTeam/skillar/pull/243#issuecomment-7882020362">당시 수정 기록 <span aria-hidden="true">↗</span></a></p>
+          </details>
+        </section>
+
+        <section class="factory-section factory-wrap" aria-labelledby="knowledgeTitle">
+          <h2 id="knowledgeTitle">좋은 결과를 반복하려면<br class="phone-break" /> 기준이 필요해요</h2>
+          <p class="section-lead">리뷰 검증 스킬에는 이런 지식이 들어 있어요.</p>
+          <ul class="knowledge">
+            <li>
+              <svg class="knowledge-icon" viewBox="0 0 112 88" aria-hidden="true"><rect x="22" y="14" width="68" height="60" rx="8"/><path d="M36 32h40M36 44h40"/><path class="step-link-accent" d="M36 57h22"/></svg>
+              <div><h3>개념</h3><p>무엇이 결함이고, 무엇이 근거인지 구분해요.</p></div>
+            </li>
+            <li>
+              <svg class="knowledge-icon" viewBox="0 0 112 88" aria-hidden="true"><circle cx="26" cy="60" r="12"/><circle cx="86" cy="60" r="12"/><circle class="step-link-accent" cx="56" cy="22" r="12"/><path d="m47 31-13 19M65 31l13 19M38 60h36"/></svg>
+              <div><h3>관계</h3><p>지적을 근거와 잇고, 근거를 판정과 이어요.</p></div>
+            </li>
+            <li>
+              <svg class="knowledge-icon" viewBox="0 0 112 88" aria-hidden="true"><path d="M20 70h24V50h24V30h24"/><path class="step-link-accent" d="m80 18 12 12-12 12"/></svg>
+              <div><h3>절차</h3><p>원본을 읽고, 반증을 찾은 다음 판정해요.</p></div>
+            </li>
+            <li>
+              <svg class="knowledge-icon" viewBox="0 0 112 88" aria-hidden="true"><path d="M56 10 88 22v22c0 18-13 29-32 36-19-7-32-18-32-36V22Z"/><path class="step-link-accent" d="m42 44 10 10 20-21"/></svg>
+              <div><h3>검증 기준</h3><p>중요한 사실이 빠지면 확정하지 않아요.</p></div>
+            </li>
+          </ul>
+          <p class="section-note">지금은 이런 지식을 스킬 단위로 찾아 읽어요.<br /> 스킬 사이를 잇는 지식 지도는 앞으로 만들어 갈 방향이에요.</p>
+          <p><a class="home-jump" href="https://github.com/changeroa/iyen-skills/blob/991f283dca97c374b770ec3dafc0e59d208f31c3/skills/review-verifier/SKILL.md">리뷰 검증 스킬 원문 <span aria-hidden="true">↗</span></a></p>
+        </section>
+
+        <section class="factory-section factory-wrap" aria-labelledby="processTitle">
+          <h2 id="processTitle" tabindex="-1">일은 평소처럼 맡기세요</h2>
+          <ol class="factory-steps">
             <li>
               <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
                 <path d="M72 36c16 0 27 9 27 21 0 5-2 9-5 12l2 9-11-5c-4 1-8 2-12 2-15 0-27-8-27-19"/>
@@ -98,52 +193,46 @@
                 </g>
               </svg>
               <h3>작업 요청</h3>
-              <p>평소처럼 할 일을 말해요.</p>
+              <p>하던 대로 할 일을 말해요.</p>
+            </li>
+            <li>
+              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true"><circle cx="50" cy="38" r="25"/><path class="step-link-accent" d="m69 57 19 19"/><path d="M39 33h22M39 43h14"/></svg>
+              <h3>지식 검색</h3>
+              <p>에이전트가 맞는 스킬을 찾아요.</p>
+            </li>
+            <li>
+              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true"><path d="M56 24C46 15 32 13 16 15v52c16-2 30 0 40 9 10-9 24-11 40-9V15c-16-2-30 0-40 9Zm0 0v52"/><path class="step-link-accent" d="M67 34c6-3 12-4 18-4M67 46c6-3 12-4 18-4"/></svg>
+              <h3>읽기</h3>
+              <p>찾은 스킬의 내용을 읽어요.</p>
             </li>
             <li>
               <img class="step-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
-              <h3>스킬 적용</h3>
-              <p>에이전트가 맞는 스킬을 찾아요.</p>
+              <h3>활용</h3>
+              <p>읽은 기준으로 일을 해요.</p>
             </li>
           </ol>
+          <p class="section-note">활동 기록을 켜면 검색과 읽기가 남아요.<br /> 읽었다는 기록일 뿐, 결과가 좋아졌다는 뜻은 아니에요.</p>
         </section>
 
-        <section class="factory-example factory-wrap" aria-labelledby="exampleTitle">
-          <div class="example-copy">
-            <p class="example-label">사용 예시</p>
-            <h2 id="exampleTitle"><span class="example-quote-open" aria-hidden="true">“</span>PR 변경 내용을<br class="example-break" /> 정리해 줘.<span class="example-quote-close" aria-hidden="true">”</span></h2>
-            <p>에이전트가 PR 요약 스킬을 찾아<br class="example-break" /> 변경 사항을 정리해요.</p>
-            <details class="factory-demo" id="landingDemo">
-              <summary><span aria-hidden="true">▷</span><span class="demo-open-label">시연 보기</span><span class="demo-close-label">시연 닫기</span></summary>
-              <div class="demo-result">
-                <p><strong>화면 예시예요.</strong> 실제 PR이나 연결 상태를 조회하지 않아요.</p>
-                <p>예시 응답: 로그인 실패 메시지를 정리했고, 재시도 흐름을 확인하는 테스트를 추가했어요.</p>
-              </div>
-            </details>
-          </div>
-          <svg class="example-art" aria-hidden="true" width="350" height="230" viewBox="0 0 350 230">
-            <g stroke="#79594d" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
-              <path class="example-shadow" d="m34 163 201-112 101 54-201 112Z" stroke="none"/>
-              <g class="example-sheet">
-                <path d="m11 119 204-110 124 69-204 114Z" fill="#fffaf6"/>
-                <g transform="matrix(1 -.55 1 .55 104 102)" fill="none" stroke="#c6745e" stroke-width="2.4">
-                  <path d="M5 8v12m14-12a8 8 0 0 1-8 8H5"/>
-                  <circle cx="5" cy="5" r="3"/>
-                  <circle cx="19" cy="5" r="3"/>
-                  <circle cx="5" cy="23" r="3"/>
-                </g>
-                <path d="m147 124 66-36m-53 46 93-51m-80 61 71-39" fill="none" stroke-width="1.8"/>
-              </g>
-              <path d="m297 24 7-10m-2 17 8-5M21 199l-8 9m15-3-5 9" fill="none"/>
-            </g>
-          </svg>
-        </section>
-
-        <section class="factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">
-          <img class="connect-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
-          <h2 id="factoryConnectTitle">내 에이전트에 연결하기</h2>
-          <p>한 번만 연결하면 다음 작업부터 바로 쓸 수 있어요.</p>
-          <a class="factory-button" href="#connect">연결 안내 보기 <span aria-hidden="true">↗</span></a>
+        <section class="factory-section factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">
+          <h2 id="factoryConnectTitle">첫 리뷰부터 맡겨 보세요</h2>
+          <ol class="first-run">
+            <li>
+              <h3>쓰던 에이전트를 연결해요</h3>
+              <p>Claude Code, Codex, Cursor, Gemini CLI에 연결할 수 있어요.</p>
+              <ul class="trust">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg>Google 계정으로 승인해요.</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>활동 기록은 기본으로 꺼져 있어요.</li>
+              </ul>
+              <a class="factory-button" href="#connect">연결 안내 보기 <span aria-hidden="true">↗</span></a>
+            </li>
+            <li>
+              <h3>리뷰가 달린 PR에서 말해 보세요</h3>
+              <p class="first-task" id="firstTask">이 PR의 리뷰 지적이 맞는지 확인해 줘. Skillar에서 리뷰 검증 스킬을 찾아 읽고, 지적마다 확정·기각·보류로 판정해 줘.</p>
+              <button class="factory-button factory-button-quiet" type="button" id="copyTask">요청 복사</button>
+              <p class="copy-task-status" id="copyTaskStatus" role="status"></p>
+            </li>
+          </ol>
         </section>
       </section>
       <section id="connect" class="wrap page" aria-labelledby="connectTitle">
@@ -291,10 +380,10 @@
               </div>
               <p>받은 비공개 스킬을 쓰려면 연결 후 사용할 스킬의 버전을 배정하세요.</p>
               <p><a class="button secondary" href="/connections/?assign=1">스킬 배정 관리</a></p>
-              <p>PR을 열어 둔 에이전트에 아래 작업을 요청해 보세요.</p>
+              <p>리뷰가 달린 PR을 열어 둔 에이전트에 아래 작업을 요청해 보세요.</p>
               <p class="cmd">
-                이 PR의 변경 내용을 정리해 줘. Skillar에서 이 작업에 맞는 스킬을
-                검색하고, 찾은 스킬의 SKILL.md를 읽은 뒤 적용해 줘.
+                이 PR의 리뷰 지적이 맞는지 확인해 줘. Skillar에서 리뷰 검증 스킬을
+                찾아 읽고, 지적마다 확정·기각·보류로 판정해 줘.
               </p>
               <p>
                 도구에서 <code>search_skills</code> 결과와 동일한 URI의
