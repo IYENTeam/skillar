@@ -543,7 +543,7 @@ for (const partialFirst of [true, false]) test(`deletes an uploaded search after
 });
 
 
-test('full-consent session stays in the dashboard list after its last activity is deleted', async t => {
+test('full-consent dashboard keeps empty real sessions but drops the empty unattributed bucket', async t => {
   const f = await fixture(t);
   const now = Date.now(), store = createStore(f.db);
   const grantedAtMs = now - 1000;
@@ -555,25 +555,41 @@ test('full-consent session stays in the dashboard list after its last activity i
     assert.ok(store.append({ id, ts: now, kind, source: 'mcp', ref: { runtime: 'codex' }, data: {} },
       { sessionId, method: 'runtime_id' }, store.directActivityGrant()));
   }
+  assert.ok(store.append({ id: 'unattributed-read', ts: now, kind: 'load', source: 'mcp', ref: { runtime: 'codex' }, data: {} },
+    { sessionId: 'unattributed', method: 'none', reason: 'no_session' }, store.directActivityGrant()));
   assert.equal((await step()).phase, 'queued');
   const scope = { deviceId: f.connection.deviceId, sourceDomain: journalHead(f.db).sourceDomain, generation: 1,
     consentVersion: 1, projectId: `device:${f.connection.deviceId}`, rootId: null,
     range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
-  const activityWindow = { fromMs: now - 500, toMs: now + 500 };
+  const activityWindow = { fromMs: now - 7 * 86_400_000, toMs: now + 500 };
   const read = async (endpoint, filter = {}) => {
     const res = await f.remote.api(`/v1/activity/sessions${endpoint}`, { ...scope, ...filter });
     assert.equal(res.status, 200);
     return res.json();
   };
-  const expectedList = async (searches, reads) => {
+  const expectedList = async (searches, reads, withUnattributed = false) => {
+    const expected = [[sessionId, searches, reads]];
+    if (withUnattributed) expected.push(['unattributed', 0, 1]);
     for (const filter of [{}, { activityWindow }]) {
       const { sessions } = await read('', filter);
-      assert.deepEqual(sessions.map(row => [row.sessionId, row.searches, row.reads]), [[sessionId, searches, reads]]);
-      assert.equal((await read('/count', filter)).total, 1);
+      assert.deepEqual(sessions.map(row => [row.sessionId, row.searches, row.reads]), expected);
+      assert.equal((await read('/count', filter)).total, expected.length);
       if (searches === 0 && reads === 0) assert.deepEqual(sessions[0].skills, []);
     }
   };
+  const expectedOverview = async (searches, reads) => {
+    const res = await f.remote.api('/v1/activity/overview', { ...scope, activityWindow });
+    assert.equal(res.status, 200);
+    const result = await res.json();
+    assert.deepEqual([result.searches, result.reads], [searches, reads]);
+  };
+  await expectedList(1, 1, true);
+  await expectedOverview(1, 2);
+  f.db.prepare('DELETE FROM events WHERE id=?').run('unattributed-read');
+  assert.equal((await step()).phase, 'queued');
   await expectedList(1, 1);
+  await expectedList(1, 1);
+  await expectedOverview(1, 1);
   for (const [id, searches, reads] of [['dashboard-read', 1, 0], ['dashboard-search', 0, 0]]) {
     f.db.prepare('DELETE FROM events WHERE id=?').run(id);
     assert.equal((await step()).phase, 'queued');

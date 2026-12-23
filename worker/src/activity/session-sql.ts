@@ -53,7 +53,8 @@ function deletedSessions(f: SessionFilter = {}) {
     sql: `FROM (SELECT d.account_id, d.generation, d.device_id, d.source_domain, d.session_ref,
         MIN(d.timestamp_ms) AS first_event_ms, MAX(d.timestamp_ms) AS last_event_ms
         ${window === undefined ? "" : ", MAX(d.timestamp_ms BETWEEN ? AND ?) AS in_window"}
-      FROM activity_count_events d WHERE ${WHERE_SCOPE} AND ${FULL_SESSION_TOMBSTONE} AND d.session_ref IS NOT NULL
+      FROM activity_count_events d WHERE ${WHERE_SCOPE} AND ${FULL_SESSION_TOMBSTONE}
+        AND d.session_ref IS NOT NULL AND d.session_ref <> 'unattributed'
         AND NOT EXISTS (SELECT 1 FROM session_activity a WHERE a.account_id=d.account_id AND a.generation=d.generation
           AND a.device_id=d.device_id AND a.source_domain=d.source_domain AND a.session_id=d.session_ref)
       GROUP BY d.session_ref) d
