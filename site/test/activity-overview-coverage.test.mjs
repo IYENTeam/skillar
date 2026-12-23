@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
-import { byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
+import { act, byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 
 const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";', { cloud: true });
 
@@ -85,6 +85,57 @@ for (const [pendingHistoricalActivity, searches] of [[true, 0], [true, 3], [unde
     assert.equal(container.textContent.includes("이전 활동을 집계하는 중"), pending);
   });
 }
+
+test("overview keeps polling after a 503 during historical aggregation and renders the completed counts", async t => {
+  const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";');
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  let overviewRequests = 0;
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path === "/api/dashboard/profiles") return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } }],
+      profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    if (path === "/api/dashboard/sessions") return Response.json({
+      schemaVersion: 1, sessions: [], nextCursor: null, rowsRead: 0,
+    });
+    if (path === "/api/dashboard/overview") {
+      overviewRequests++;
+      if (overviewRequests === 2) return new Response(null, { status: 503 });
+      const pending = overviewRequests === 1;
+      return Response.json({ schemaVersion: 1, sessions: pending ? 0 : 1, searches: pending ? 0 : 3,
+        reads: 0, searchWithoutRead: 0, trend: [], ...(pending ? { pendingHistoricalActivity: true } : {}) });
+    }
+    return new Response(null, { status: 403 });
+  });
+  const { container } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() { assert.fail("unexpected unauthorized callback"); },
+  });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  const poll = () => act(async () => { t.mock.timers.tick(30_000); });
+  assert.equal(overviewRequests, 1);
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+
+  await poll();
+  assert.equal(overviewRequests, 2);
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+  assert.doesNotMatch(container.textContent, /다시 시도/);
+
+  await poll();
+  assert.equal(overviewRequests, 3);
+  assert.deepEqual(values(), ["1", "3", "0", "0"]);
+  assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
+  await poll();
+  assert.equal(overviewRequests, 3, "polling stops after aggregation completes");
+});
 
 test("overview leaves an actual chart gap and distinguishes missing, zero, and measured dates in the same table", async t => {
   const deviceId = "device-a", sourceDomain = "source-a";

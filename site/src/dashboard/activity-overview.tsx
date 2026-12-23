@@ -7,7 +7,7 @@ import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
 import { formatWhen, shortId } from "./status";
-import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
+import { ACTIVITY_DISABLED_MESSAGE, DashboardRequestError, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
 import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
 import { readCountingActivity } from "./counting-activity";
@@ -137,16 +137,23 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     const request = AbortSignal.any([signal, controller.signal]);
     const expire = () => { if (!request.aborted) onUnauthorized(); };
     let refresh: ReturnType<typeof setTimeout> | undefined;
+    let pending = false;
+    const scheduleRefresh = () => { refresh = setTimeout(load, 30_000); };
     const update = (next: Result) => {
       if (request.aborted) return;
       setLoaded({ period, attempt, result: next });
-      if ((next.kind === "ready" || next.kind === "mixed") && next.pending) {
-        refresh = setTimeout(load, 30_000);
-      }
+      pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
+      if (pending) scheduleRefresh();
     };
     const load = () => readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
       if (request.aborted) return;
       if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
+      if (pending && (error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
+          error.status >= 500 && error.status < 600) {
+        // Keep the last pending result visible while retrying the background read.
+        scheduleRefresh();
+        return;
+      }
       update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
     });
     void load();
