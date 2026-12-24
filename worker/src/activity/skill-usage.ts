@@ -481,11 +481,47 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
     (await env.ACTIVITY.prepare(`SELECT 1 AS x FROM ingest_receipts
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? LIMIT 1`)
       .bind(...identity).first()) !== null;
+  if (!current && hasContent && await backfillOriginalsPurged(env.ACTIVITY, identity, request)) {
+    // 집계 영수증이 없는 업로드만 빠졌을 수 있다. 업로드 시각 뒤의 이벤트는 그 원본에 없다.
+    const lost = await env.ACTIVITY.prepare(`SELECT MAX(u.created_at) AS at FROM content_uploads u
+      WHERE u.account_id=? AND u.generation=? AND u.device_id=? AND u.source_domain=?
+        AND NOT EXISTS (SELECT 1 FROM skill_usage_batches b
+          WHERE b.account_id=u.account_id AND b.generation=u.generation AND b.device_id=u.device_id
+            AND b.source_domain=u.source_domain AND b.batch_id=u.batch_id)`)
+      .bind(...identity).first<{ at: number | null }>();
+    const omitted = typeof lost?.at === "number" && kstDay(lost.at) >= startDay;
+    return { schemaVersion: 1 as const, coverage: "expired" as const, omitted, rows };
+  }
   return {
     schemaVersion: 1 as const,
     coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
     rows,
   };
+}
+
+/** 백필이 끝까지 갈 수 없는지: 백필이 고르는 스냅샷의 페이지 원본이 하나라도 지워졌거나,
+ *  스냅샷이 없는 출처의 업로드가 전부 지워진 경우다. */
+async function backfillOriginalsPurged(
+  db: D1Database, identity: readonly (string | number)[],
+  scope: { readonly projectId: string; readonly rootId: string | null },
+): Promise<boolean> {
+  const snapshot = await db.prepare(`SELECT snapshot_id FROM migration_runs
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
+      AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?
+    ORDER BY cut DESC,json_extract(begin_json,'$.counts.recording_clock') DESC,snapshot_id LIMIT 1`)
+    .bind(...identity, scope.projectId, scope.rootId).first<{ snapshot_id: string }>();
+  const where = "u.account_id=?1 AND u.generation=?2 AND u.device_id=?3 AND u.source_domain=?4";
+  const purged = "u.state IN ('purging','purged')";
+  const found = snapshot !== null
+    ? await db.prepare(`SELECT 1 AS x FROM migration_pages p JOIN content_uploads u
+        ON u.account_id=p.account_id AND u.generation=p.generation AND u.device_id=p.device_id
+          AND u.source_domain=p.source_domain AND u.batch_id=p.batch_id
+        WHERE ${where} AND p.snapshot_id=?5 AND ${purged} LIMIT 1`)
+      .bind(...identity, snapshot.snapshot_id).first()
+    : await db.prepare(`SELECT 1 AS x FROM content_uploads u WHERE ${where} AND ${purged}
+        AND NOT EXISTS (SELECT 1 FROM content_uploads u WHERE ${where} AND NOT ${purged}) LIMIT 1`)
+      .bind(...identity).first();
+  return found !== null;
 }
 
 /** 관리용 1회 백필: 최신 완료 스냅샷과 그 cut 이후에 이미 수신된 보관 배치를 재생해 일별

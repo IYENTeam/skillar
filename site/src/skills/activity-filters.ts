@@ -22,8 +22,8 @@ export type ActivityUnavailableReason = "empty" | "incompatible" | "pending" | "
 
 export type LibraryActivity =
   | { readonly kind: "loading" }
-  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason }
-  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity> };
+  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean }
+  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean };
 
 export async function readLibraryActivity(
   profiles: readonly DashboardProfile[], skills: readonly PrivateSkillSummary[], signal: AbortSignal, days: 7 | 30 | 90 = 30,
@@ -42,8 +42,10 @@ export async function readLibraryActivity(
   if (results.some(result => result.coverage === "pending_backfill")) {
     return { kind: "unavailable", reason: "pending" };
   }
-  if (results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty" };
-  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds) };
+  // 만료된 출처(expired)는 남은 값을 보여 주고, 조회 창에서 빠진 기록이 있을 수 있으면 알린다.
+  const omitted = results.some(result => result.omitted === true);
+  if (results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty", omitted };
+  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds), omitted };
 }
 
 /** 스킬 보관함 화면의 활동 필터 상태. 실패는 필터만 비활성으로 두고 목록은 그대로 둔다. */

@@ -44,6 +44,8 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
             h("details", { className: "skill-read-agents" },
               h("summary", { "aria-label": `읽은 에이전트 ${agents.length}개 보기` }, agents.length),
               h("p", { className: "note" }, agents.join(", "))))),
+      activity.kind !== "loading" && activity.omitted === true && h("p", { className: "note", role: "status" },
+        "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
         activity.reason === "empty" ? "수집된 기록이 아직 없습니다." :
           activity.reason === "pending" ? "스킬 읽기 집계 준비 중입니다." : "스킬 읽기 집계를 조회할 수 없습니다.")),
