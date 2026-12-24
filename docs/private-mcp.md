@@ -41,7 +41,7 @@ upload local files. An unchecked connection creates no observation stream.
   `search_provider_not_configured`, `search_provider_unavailable`, or
   `search_provider_timeout`, respectively. See the [search migration guide](search-context-migration.md)
   for provider setup, client updates, and how to verify recommendations.
-  The provider deadline is 12 seconds. Context goes to the account's configured
+  The provider deadline is 20 seconds. Context goes to the account's configured
   provider but is not included in the search observation. Do not send secrets
   or conversation history.
 - For omo/senpi, send the calling agent session ID as request

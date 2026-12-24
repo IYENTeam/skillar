@@ -494,6 +494,87 @@ test("partial expiry keeps surviving batches' rows and cleans days beyond the re
   assert.deepEqual(usage.body.rows, [{ skillUri: SKILL2, agent: "claude-code", reads: 1, exposures: 0 }]);
 });
 
+const usageFor = async (f, begin, days) => (await (await f.api("/v1/activity/skill-usage", { ...scopeOf(begin), days })).json());
+
+test("a window longer than the retention says that records may be missing once older reads were removed", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
+  await f.db.prepare(`UPDATE migration_runs SET begin_json=json_set(begin_json,'$.backfill',NULL)`).run();
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T - 45 * DAY });
+  assert.equal((await ingest(f, begin, [ev("e1", "load", T - 45 * DAY, "codex", { uri: SKILL })])).status, 200);
+  await f.send("clock", { nowMs: T });
+  assert.equal((await ingest(f, begin, [ev("e2", "load", T, "codex", { uri: SKILL2, revision: 3 })],
+    { sequence: 2, from: 2, through: 3 })).status, 200);
+  assert.equal((await f.send("sourceSweep", {})).status, 200);
+  assert.deepEqual((await f.rows("SELECT skill_id FROM skill_daily_usage")).map(row => row.skill_id), [SKILL2]);
+  for (const [days, omitted] of [[7, undefined], [30, undefined], [90, true]]) {
+    const usage = await usageFor(f, begin, days);
+    assert.equal(usage.coverage, "current");
+    assert.equal(usage.omitted, omitted, `${days}일`);
+    assert.deepEqual(usage.rows.map(row => row.skillUri), [SKILL2]);
+  }
+});
+
+test("a source whose first record is younger than the retention keeps its certain zero", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  // The empty snapshot is older than the retention, the first record is not.
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T - 45 * DAY });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
+  await f.db.prepare(`UPDATE migration_runs SET begin_json=json_set(begin_json,'$.backfill',NULL)`).run();
+  await f.send("clock", { nowMs: T - 10 * DAY });
+  assert.equal((await ingest(f, begin, [ev("e1", "load", T - 10 * DAY, "codex", { uri: SKILL })])).status, 200);
+  await f.send("clock", { nowMs: T });
+  assert.equal((await f.send("sourceSweep", {})).status, 200);
+  const usage = await usageFor(f, begin, 90);
+  assert.equal(usage.coverage, "current");
+  assert.equal(usage.omitted, undefined);
+});
+
+test("old reads of a snapshot uploaded today are missing after the sweep", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", T - 60 * DAY, "codex", { uri: SKILL, revision: 0 })] }]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  assert.equal((await f.send("sourceSweep", {})).status, 200);
+  assert.equal((await f.rows("SELECT * FROM skill_daily_usage_backfill")).length, 0);
+  assert.equal((await usageFor(f, begin, 90)).omitted, true);
+  assert.equal((await usageFor(f, begin, 30)).omitted, undefined);
+});
+
+test("records removed under an earlier, shorter retention stay reported", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", T - 20 * DAY, "codex", { uri: SKILL, revision: 0 })] }]);
+  assert.equal((await f.api("/v1/activity/skill-usage/backfill", scopeOf(begin))).status, 200);
+  assert.equal((await usageFor(f, begin, 30)).omitted, undefined);
+  // Version 1 kept 7 days until version 2 extended it to 30, two days ago.
+  const [{ consent_json: saved }] = (await f.accounts.prepare("SELECT consent_json FROM device_consents").all()).results;
+  const grant = JSON.parse(saved), kept = days => ({ contentDays: days, projectionDays: days, backupDays: 0 });
+  await f.accounts.prepare("UPDATE device_consents SET consent_json=?").bind(JSON.stringify({ ...grant, retention: kept(7) })).run();
+  await f.accounts.prepare("INSERT INTO device_consents VALUES ('account-a','device-a',1,2,?,?)")
+    .bind(JSON.stringify({ ...grant, version: 2, retention: kept(30) }), T - 2 * DAY).run();
+  assert.equal((await usageFor(f, begin, 30)).omitted, true);
+  assert.equal((await usageFor(f, begin, 7)).omitted, undefined);
+});
+
+test("reads that have no session index cannot be ruled out in a window longer than the retention", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T - 45 * DAY });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
+  await f.db.prepare(`UPDATE migration_runs SET begin_json=json_set(begin_json,'$.backfill',NULL)`).run();
+  assert.equal((await ingest(f, begin, [ev("e1", "load", T - 45 * DAY, "codex", { uri: SKILL })])).status, 200);
+  await f.send("clock", { nowMs: T });
+  await f.db.prepare("DELETE FROM event_facts").run();
+  assert.equal((await usageFor(f, begin, 90)).omitted, undefined);
+  await f.db.prepare("DELETE FROM session_index_batches").run();
+  assert.equal((await usageFor(f, begin, 90)).omitted, true);
+});
+
 test("expired source: omission is flagged only when the query window reaches its last upload", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", 100, "claude-code", { uri: SKILL, revision: 0 })] }]);

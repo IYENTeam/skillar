@@ -80,7 +80,7 @@ export const dashboardSkillUsageResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
   /** expired: 원본이 지워져 재집계할 수 없는 출처. rows는 남아 있는 집계뿐이다. */
   coverage: z.enum(["current", "pending_backfill", "expired", "empty"]),
-  /** expired일 때만: 조회 창 안의 기록이 빠졌을 수 있다. */
+  /** 조회 창 안의 기록이 빠졌을 수 있다: 만료된 출처(expired)이거나, 창이 보존 기간보다 길어 이미 지워진 일자가 있다(current). */
   omitted: z.boolean().optional(),
   rows: z.array(dashboardSkillUsageRowSchema).readonly(),
 }).readonly();

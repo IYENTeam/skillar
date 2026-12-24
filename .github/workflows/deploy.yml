@@ -8,6 +8,10 @@ on:
         type: choice
         required: true
         options: [pages, activity, oauth, team, mcp-auth, mcp]
+      check_only:
+        description: Run everything up to the D1 migration check, then stop without deploying
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,14 +74,19 @@ jobs:
       - if: inputs.target != 'pages'
         run: npm ci && npm run typecheck && npm test
         working-directory: worker
+      # Fails on unapplied or unverifiable migrations. It never applies them.
+      - name: Verify applied D1 migrations (read-only)
+        env:
+          TARGET: ${{ inputs.target }}
+        run: bun scripts/prod-migrations.mjs
       - name: Deploy Pages
-        if: inputs.target == 'pages'
+        if: inputs.target == 'pages' && !inputs.check_only
         working-directory: site
         run: |
           npx --no-install wrangler pages deploy dist --branch main > "$RUNNER_TEMP/pages-deploy.log" 2>&1
           echo "Pages deployment completed; private Wrangler output is not published."
       - name: Deploy Worker
-        if: inputs.target != 'pages'
+        if: inputs.target != 'pages' && !inputs.check_only
         working-directory: worker
         env:
           TARGET: ${{ inputs.target }}
