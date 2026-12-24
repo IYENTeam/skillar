@@ -272,6 +272,7 @@ test("sessionIndex reads post the strict wire, omit empty filters, and validate 
     "/api/dashboard/sessions/filter-options": { schemaVersion: 1, runtimes: [{ runtime: null, sessions: 1 }], rowsRead: 1 },
     "/api/dashboard/sessions/metrics": { schemaVersion: 1, rows: [], rowsRead: 0 },
     "/api/dashboard/sessions/events": { schemaVersion: 1, events: [], nextCursor: null, rowsRead: 0 },
+    "/api/dashboard/sessions/event-details": { schemaVersion: 1, events: [{ entityKey: "e1", state: "expired" }] },
   };
   const fetch = async (path, init) => { seen.push({ path, body: JSON.parse(init.body) }); return json(replies[path]); };
   const api = createCloudApi(profile, { fetch, onUnauthorized() {} });
@@ -282,6 +283,9 @@ test("sessionIndex reads post the strict wire, omit empty filters, and validate 
   await api.sessionIndex.filterOptions();
   await api.sessionIndex.metrics(["s1"]);
   await api.sessionIndex.events("s1", { limit: 10, cursor: null });
+  const asked = [{ entityKey: "e1", timestampMs: 5, kind: "search" }];
+  assert.deepEqual((await api.sessionIndex.eventDetails("s1", asked)).events, [{ entityKey: "e1", state: "expired" }]);
+  assert.deepEqual(seen[5].body, { profile, requestId: seen[5].body.requestId, sessionId: "s1", events: asked });
   assert.deepEqual(seen.map(r => r.path), Object.keys(replies));
   for (const { body } of seen) {
     assert.deepEqual(body.profile, profile);

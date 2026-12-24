@@ -282,7 +282,8 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
 .dashboard-sessions-main .hs-detail-summary span { border: 0; font-size: 18px; font-weight: 700; }
 .dashboard-sessions-main .hs-timeline button { min-height: 70px; }
 .dashboard-sessions-main .hs-timeline .hs-event-badge { position: relative; padding: 0; border-radius: 0; background: transparent; }
-.dashboard-sessions-main .hs-timeline li:not(:last-child) .hs-event-badge::before { content: ""; position: absolute; inset: 80% auto auto 7px; height: 43px; border-inline-start: 1px solid var(--dash-line); }
+@media (min-width: 640px) { .dashboard-sessions-main .hs-timeline li:not(:last-child) .hs-event-badge::before { content: ""; position: absolute; inset: 80% auto auto 7px; height: 43px; border-inline-start: 1px solid var(--dash-line); } }
+@media (max-width: 639px) { .dashboard-sessions-main .hs-timeline button { row-gap: 0; } }
 .dashboard-sessions-main .hs-event-panel dl { margin-block-start: 20px; padding-block: 12px; border-top: 1px solid var(--dash-line); }
 @media (min-width: 768px) {
   .dashboard-skills-main .dashboard-body-hero #skills-page-title { font-size: 38px; line-height: 1.3; }
