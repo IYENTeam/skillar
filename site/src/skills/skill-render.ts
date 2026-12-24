@@ -15,12 +15,14 @@ import { SkillReadsHelp, SkillReadsTab } from "./skill-reads-tab.ts";
 import { DataTable, KeyValueGrid, Pill, SegmentedTabs } from "../ui/index.ts";
 import type { TableColumn } from "../ui/index.ts";
 import { UnmeasuredReads, VersionDocument, VersionFiles } from "./document.ts";
+import { iconEl } from "../icon";
 import { DigestField, versionLabel } from "./version-label.ts";
 
 function VersionPicker({ detail, digest, onSelect }: {
   readonly detail: PrivateSkillDetail; readonly digest: string; readonly onSelect: (digest: string) => void;
 }) {
   return h("label", { className: "skills-version-label" }, h("span", { className: "sr-only" }, "스킬 버전"),
+    h("code", { className: "skills-version-value", "aria-hidden": true }, `@${digest.slice(0, 8)}`),
     h("select", { value: digest,
       onChange: (event: React.SyntheticEvent<HTMLSelectElement>) => onSelect(event.currentTarget.value) },
       detail.versions.map(version => h("option", { value: version.digest, key: version.digest },
@@ -46,6 +48,9 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
   };
   const backSlot = workspace.view?.full ? document.getElementById("skill-detail-back-slot") : null;
   const actionsSlot = workspace.view?.full ? document.getElementById("skill-heading-actions") : null;
+  const metaSlot = workspace.view?.full ? document.getElementById("skill-heading-meta") : null;
+  const pinSlot = workspace.view?.full ? document.getElementById("skill-heading-pin") : null;
+  const pinned = detail?.versions.find(version => version.digest === digest)?.pinned === true;
   const editorRef = useRef<HTMLDetailsElement>(null);
   const [openEditor, setOpenEditor] = useState(false);
   useEffect(() => {
@@ -58,13 +63,15 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     onClick: () => {
       if (workspace.view || !dirty || confirm("저장하지 않은 수정 내용이 사라집니다. 보관함으로 돌아갈까요?")) onBack();
     } }, "← 스킬 보관함");
+  const titleMeta = h("div", { className: "skill-title-meta" },
+    h("p", { className: "note skill-description", title: detail?.skill.description ?? summary?.description }, detail?.skill.description ?? summary?.description),
+    detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion }));
   const panelHead = h("div", { className: "panel__head skill-title-row" },
     !peek && (backSlot ? createPortal(backButton, backSlot) : backButton),
     h("div", { className: "skill-title-text" },
       h("h2", { id: "skill-title", ref: heading, tabIndex: -1 }, name || "스킬"),
-      h("div", { className: "skill-title-meta" },
-        h("p", { className: "note skill-description", title: detail?.skill.description ?? summary?.description }, detail?.skill.description ?? summary?.description),
-        detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion }))));
+      metaSlot ? createPortal(titleMeta, metaSlot) : titleMeta),
+    pinned && pinSlot && createPortal(h("span", { className: "skill-heading-pin", role: "img", "aria-label": "고정한 버전", title: "고정한 버전" }, iconEl("pin", 24)), pinSlot));
   if (detailState.status === "gone") return h("section", { className: "skill", "aria-labelledby": "skill-title" },
     panelHead, h("p", { className: "note", role: "status" }, detailState.message),
     draftState.status === "ready" && h("textarea", { className: "document-field", rows: 12, readOnly: true,

@@ -3,6 +3,7 @@ import type { ChangeEvent, ReactNode } from "react";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
 import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, useLibraryActivity } from "./activity-filters.ts";
 import { knownCount } from "./activity-filters-core.ts";
+import { iconEl } from "../icon";
 import { DigestReadsPanel, useDigestReads } from "./skill-digest-reads.ts";
 
 const PERIODS = [7, 30, 90] as const;
@@ -34,7 +35,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
   return h("div", { className: "skill-reads-tab" },
     onDays === undefined
       ? h("p", { className: "note skill-reads-period", role: "status" }, `기간 최근 ${days}일 · 목록의 기간 버튼으로 바꿉니다(좁은 화면에서는 패널을 닫은 뒤)`)
-      : h("label", { className: "skill-reads-period" }, h("span", { className: "sr-only" }, "기간"),
+      : h("label", { className: "skill-reads-period" }, h("span", { className: "sr-only" }, "기간"), iconEl("calendar", 24),
         h("select", { value: days, onChange: (event: ChangeEvent<HTMLSelectElement>) => {
           const value = Number(event.currentTarget.value);
           if (value === 7 || value === 30 || value === 90) onDays(value);

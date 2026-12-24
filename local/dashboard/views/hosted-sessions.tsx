@@ -15,7 +15,7 @@ import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
-import { formatRelative, kstActivityWindow } from "../time";
+import { formatActivity, kstActivityWindow, kstDay } from "../time";
 import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
@@ -23,6 +23,7 @@ type EventRow = SessionIndexEvents["events"][number];
 export const PAGE_SIZE = 7;
 
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const day = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 export const runtimeLabel = (runtime: string | null): string =>
   runtime === null || runtime === "unknown" ? "실행 환경 미제공" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
@@ -85,6 +86,7 @@ installStyles("hosted-sessions", `
 .hs-timeline button[aria-pressed=true]{background:var(--lf-muted);box-shadow:inset 2px 0 var(--accent)}
 .hs-timeline time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .hs-timeline .hs-event-badge{flex:none}
+.hs-timeline-date{margin:0;padding:12px 8px 6px;border-bottom:1px solid var(--lf-border);color:var(--ink-2);font-size:14px}
 .hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);color:var(--ink)}
 @media(max-width:767px){.hs-detail-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:639px){
@@ -306,7 +308,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
             </tr></thead>
             <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
               <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
-                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
+                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatActivity(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
               <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">{runtimeLabel(row.runtime)}</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
@@ -434,7 +436,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
     <p className="hs-detail-meta">
       <span className="hs-detail-context">
         <span className="hs-detail-source" title={label(source)}>{label(source)}</span>
-        {row && <> <span>· {full(row.lastEventMs)}</span></>}
+        {row && <> <span>· <time dateTime={new Date(row.lastEventMs).toISOString()} title={full(row.lastEventMs)}>{day(row.lastEventMs)}</time></span></>}
       </span>{" "}
       <span className="hs-detail-id">· 세션 <code>{sessionId.slice(0, 8)}</code>
         <button type="button" className="hs-copy-id" aria-label="전체 세션 ID 복사" title={copyMessage || "전체 세션 ID 복사"} onClick={copySessionId}>
@@ -454,9 +456,12 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
         {state === "loading" && <StatusMessage level="DEFAULT" announce message="이벤트 불러오는 중…" />}
         {state === "failed" && <Alert variant="destructive" announce action={<button type="button" className="btn" onClick={() => load(request.cursor)}>다시 시도</button>}>이벤트를 불러오지 못했습니다</Alert>}
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
-        <ol className="hs-timeline">{visible.map(event => {
+        <ol className="hs-timeline">{visible.map((event, at) => {
           const text = eventText(rowDetails.get(event.entityKey), skillNames);
+          // The first row compares with the first loaded event, so a filter cannot hide that the day changed.
+          const newDay = kstDay((visible[at - 1] ?? events[0]!).timestampMs) !== kstDay(event.timestampMs);
           return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
+          {newDay && <p className="hs-timeline-date"><time dateTime={new Date(event.timestampMs).toISOString()}>{day(event.timestampMs)}</time></p>}
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
             <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time>{eventBadge(event)}
             {text !== undefined && <span className="hs-event-text">{text}</span>}
@@ -466,7 +471,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
         {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
-          {activeDetail?.result.skillName !== undefined && <><dt>스킬 이름</dt><dd>{activeDetail.result.skillName}</dd></>}
+          {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
           {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>

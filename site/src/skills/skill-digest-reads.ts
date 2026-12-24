@@ -4,7 +4,6 @@ import { dashboardPaths, dashboardSkillReadsResultSchema } from "../../../shared
 import type { DashboardSource } from "../../../shared/dist/activity-dashboard.js";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
 import { describeFailure, isUnauthorized, readProfiles } from "../dashboard/api";
-import { versionLabel } from "./version-label.ts";
 import { EXPIRED_EMPTY_NOTICE } from "./activity-filters.ts";
 import { isMetricsUnauthorized, postDashboard } from "./version-metrics.ts";
 
@@ -63,7 +62,7 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
   readonly onVersion?: ((digest: string) => void) | undefined;
 }) {
   const label = (digest: string | null) => digest === null ? "digest 알 수 없음" :
-    detail.versions.some(version => version.digest === digest) ? versionLabel(detail, digest, true) : `${digest.slice(0, 8)} · 보관 밖`;
+    detail.versions.some(version => version.digest === digest) ? `@${digest.slice(0, 8)}` : `@${digest.slice(0, 8)} · 보관 밖`;
   const maxReads = state.kind === "ready" ? state.data.rows.reduce((max, row) => Math.max(max, row.reads), 0) : 0;
   return h("section", { className: "digest-reads", "aria-labelledby": "digest-reads-title" },
     h("div", { className: "digest-reads__heading" },
@@ -79,13 +78,14 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
       h("table", { className: "version-metrics__table" },
         h("thead", null, h("tr", null, h("th", { scope: "col" }, "버전"),
           h("th", { scope: "col", title: "그 버전을 읽은 서로 다른 세션 수" }, "세션"),
-          h("th", { scope: "col", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, "누적 읽기"))),
+          h("th", { scope: "col", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, h("span", null, "누적 읽기")))),
         h("tbody", null, state.data.rows.map(row => {
           const digest = row.digest;
           const openVersion = onVersion && digest !== null && detail.versions.some(version => version.digest === digest)
             ? () => onVersion(digest) : undefined;
-          return h("tr", { key: digest ?? "unknown" },
-            h("td", { "data-field": "버전" }, h("code", null, label(digest))),
+          return h("tr", { key: digest ?? "unknown", "data-current": digest === detail.skill.head.digest || undefined },
+            h("td", { "data-field": "버전" }, h("span", { className: "digest-reads__version" }, h("code", null, label(digest)),
+              digest === detail.skill.head.digest && h("span", { className: "digest-reads__current" }, "현재"))),
             h("td", { "data-field": "세션" }, `${row.sessions}`),
             h("td", { "data-field": "누적 읽기" }, onVersion === undefined ? `${row.reads}` :
               h("span", { className: "digest-reads__count" }, h("span", { className: "digest-reads__value" }, `${row.reads}`),

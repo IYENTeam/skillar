@@ -12,13 +12,15 @@ const search = (entityKey, value) => ({ entityKey, state: "ok", detail: { kind: 
 const read = (entityKey, skillUri, kind = "load", value = null) => ({ entityKey, state: "ok", detail: { kind, value }, ...(skillUri ? { skillUri } : {}) });
 
 /** The session detail over a fake index; `answer(keys, n)` decides the nth details reply. */
-async function open(t, events, answer) {
+async function open(t, events, answer, more = []) {
   const asked = [], times = [], selected = [];
   t.mock.method(globalThis, "fetch", async () => Response.json({ skills: [{ skillId: SKILL, name: "릴리스 노트" }] }));
   const index = {
     list: async () => ({ sessions: [], nextCursor: null, rowsRead: 0 }), count: async () => ({ total: 0, rowsRead: 0 }),
     filterOptions: async () => ({ runtimes: [], rowsRead: 0 }),
-    events: async () => ({ events, nextCursor: null, rowsRead: 0 }),
+    events: async (_sessionId, page) => page.cursor === null
+      ? { events, nextCursor: more.length > 0 ? { timestampMs: 1, entityKey: "next" } : null, rowsRead: 0 }
+      : { events: more, nextCursor: null, rowsRead: 0 },
     eventDetail: async selection => { selected.push(selection); return { detail: null }; },
     eventDetails: async (sessionId, wanted, signal) => {
       assert.equal(sessionId, "session-1");
@@ -128,4 +130,49 @@ test("the event detail still asks for the full text of the chosen row", async t 
   await waitFor(f.dom, () => f.rows()[1] === "text", "row text");
   await choose(byTag(byTag(f.container, "li")[1], "button")[0]);
   await waitFor(f.dom, () => f.selected.at(-1)?.entityKey === "b", "single detail request");
+});
+
+/** The timeline as text: one entry per row, with the date line that stands above it. */
+const lines = container => byTag(byTag(container, "ol")[0], "li").flatMap(item => {
+  const date = all(item, node => node.className === "hs-timeline-date")[0];
+  return [...(date ? [date.textContent] : []), byTag(byTag(item, "button")[0], "time")[0].textContent];
+});
+const kst = text => Date.parse(`${text}+09:00`);
+const quiet = keys => keys.map(entityKey => ({ entityKey, state: "missing" }));
+const pick = async (container, kind) => input(byTag(container, "select").find(node => node.getAttribute("aria-label") === "이벤트 종류"), kind, "change");
+
+test("a session within one Korean day has no date line", async t => {
+  // 00:30 and 23:30 in Seoul are two different days in UTC.
+  const f = await open(t, [event("a", "search", kst("2026-12-23T00:30:00")), event("b", "load", kst("2026-12-23T23:30:00"))], quiet);
+  assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
+});
+
+test("a session over two Korean days has one date line, where the day changes", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-23T23:59:59")),
+    event("c", "search", kst("2026-12-24T00:00:00")), event("d", "load", kst("2026-12-24T00:10:00"))], quiet);
+  assert.deepEqual(lines(f.container), ["23:50:00", "23:59:59", "2026. 12. 24.", "00:00:00", "00:10:00"]);
+});
+
+test("the date line follows the event filter", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-23T23:55:00")),
+    event("c", "search", kst("2026-12-24T00:00:00")), event("d", "load", kst("2026-12-24T00:10:00"))], quiet);
+  await pick(f.container, "read");
+  assert.deepEqual(lines(f.container), ["23:55:00", "2026. 12. 24.", "00:10:00"]);
+});
+
+test("a filter that hides the first day still shows that the rows are of a later day", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-24T00:10:00"))], quiet);
+  await pick(f.container, "read");
+  assert.deepEqual(lines(f.container), ["2026. 12. 24.", "00:10:00"]);
+  await pick(f.container, "search");
+  assert.deepEqual(lines(f.container), ["23:50:00"]);
+});
+
+test("loading more events adds the date line only where the day changes", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00"))], quiet,
+    [event("b", "search", kst("2026-12-23T23:55:00")), event("c", "load", kst("2026-12-24T00:10:00")), event("d", "load", kst("2026-12-24T00:20:00"))]);
+  assert.deepEqual(lines(f.container), ["23:50:00"]);
+  await choose(byTag(f.container, "button").find(node => node.textContent === "이벤트 더 보기"));
+  await waitFor(f.dom, () => f.rows().length === 4, "second page");
+  assert.deepEqual(lines(f.container), ["23:50:00", "23:55:00", "2026. 12. 24.", "00:10:00", "00:20:00"]);
 });

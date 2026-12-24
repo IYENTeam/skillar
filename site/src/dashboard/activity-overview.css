@@ -55,11 +55,12 @@
 .activity-overview__panel li { display: flex; align-items: center; gap: 16px; min-height: 54px; padding: 6px 0; border-bottom: 1px solid var(--dash-line); }
 .activity-overview__panel li img, .activity-overview__recent-icon { width: 46px; height: 37px; object-fit: contain; flex: none; }
 .activity-overview__recent-icon { order: -1; display: grid; place-items: center; color: var(--dash-accent); }
-.activity-overview__popular li > :nth-child(2), .activity-overview__recent li code { font-family: ui-monospace, monospace; }
+.activity-overview__popular li > :nth-child(2) { font-family: ui-monospace, monospace; }
 .activity-overview__recent li a { display: flex; align-items: baseline; flex: 1; gap: 16px; min-width: 0; }
 .activity-overview__session-meta { display: flex; gap: 12px; flex: 1; justify-content: space-between; min-width: 0; }
+.activity-overview__session-meta time { flex: none; white-space: nowrap; }
 .activity-overview__recent-arrow { display: none; }
-.activity-overview__recent li code { padding: 0; background: transparent; color: var(--dash-muted); overflow-wrap: anywhere; }
+.activity-overview__session-skill { min-width: 0; color: var(--dash-muted); overflow-wrap: anywhere; }
 .activity-overview__panel li > :last-child { margin-inline-start: auto; }
 .activity-overview__panel :is(time, small) { color: var(--dash-muted); }
 .activity-overview__recent .activity-overview__heading a { color: var(--dash-accent); }
@@ -68,7 +69,7 @@
   .hosted-screen .account-main .activity-overview h2 { font-size: 25px; }
   .activity-overview__plot { font-size: 17px; }
   .activity-overview__panel li { font-size: 20px; }
-  .activity-overview__panel li :is(code, time, small) { font-size: 17px; }
+  .activity-overview__panel li :is(time, small), .activity-overview__session-skill { font-size: 17px; }
 }
 @media (max-width: 650px) {
   .activity-overview__hero { gap: 10px; }
@@ -93,6 +94,7 @@
   .activity-overview__recent li { min-height: 70px; }
   .activity-overview__recent li a { position: relative; display: grid; gap: 0; padding-inline-end: 24px; }
   .activity-overview__session-meta { display: block; }
+  .activity-overview__session-skill { color: var(--dash-ink); }
   .activity-overview__session-meta time::before { content: ' · '; }
   .activity-overview__recent-arrow { display: block; position: absolute; inset: 0 4px auto auto; font-size: 21px; color: var(--dash-accent); }
 }
@@ -100,7 +102,7 @@
 @media (min-width: 768px) {
   .activity-overview__metrics { padding-bottom: 27px; border-bottom: 1px solid var(--dash-line); }
   .activity-overview__metrics dt { font-size: 18px; }
-  .activity-overview__metrics dd { font-size: clamp(43px, 4.7vw, 74px); }
+  .activity-overview__metrics dd { font-size: clamp(32px, 3.1vw, 48px); }
   .activity-overview__panel:not(:first-child) { padding-top: 22px; border-top: 1px solid var(--dash-line); }
 }
 @media (min-width: 768px) {
@@ -118,4 +120,11 @@
 @media (max-width: 650px) {
   .activity-overview__lower { row-gap: 26px; }
   .activity-overview__popular li > :nth-child(2) { font-family: inherit; font-weight: 700; }
+}
+@media (min-width: 1200px) {
+  .activity-overview__recent li strong { min-width: 7.5em; }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  .activity-overview__lower { column-gap: 40px; }
+  .activity-overview__recent li a, .activity-overview__session-meta { gap: 10px; }
 }

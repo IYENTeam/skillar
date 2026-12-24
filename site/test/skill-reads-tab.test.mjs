@@ -198,3 +198,19 @@ test("the help explains the first-read basis", async t => {
   const { container } = await mount(t, SkillReadsHelp, { days: 30 });
   assert.match(container.textContent, /처음 읽은 세션은 선택 기간에 이 스킬의 어느 버전이든 처음 읽은 세션을 한 번씩 센 수이며, 기간 전에 읽은 버전만 다시 읽은 세션은 포함하지 않습니다\./);
 });
+
+test("the version table shows each version as @digest and marks only the current one", async t => {
+  const beyond = "c".repeat(64);
+  serve(t, [{ usage: usage("current", 9), first: firstReads(9, [row(older, 5), row(digest, 3), row(beyond, 1)]) }]);
+  const opened = [];
+  const { container, dom } = await mount(t, SkillReadsTab, { detail, signal: new AbortController().signal, onUnauthorized() {},
+    active: true, days: 30, onDays() {}, onVersion: value => opened.push(value) });
+  await waitFor(dom, () => byTag(container, "tbody").length > 0, "version table");
+  const rows = byTag(byTag(container, "tbody")[0], "tr");
+  assert.deepEqual(rows.map(node => [byTag(node, "td")[0].textContent, node.getAttribute("data-current")]),
+    [["@aaaaaaaa현재", "true"], ["@bbbbbbbb", null], ["@cccccccc · 보관 밖", null]]);
+  assert.deepEqual(rows.map(node => byTag(node, "button")[0]?.getAttribute("aria-label")),
+    ["@aaaaaaaa 문서 보기", "@bbbbbbbb 문서 보기", undefined]);
+  byTag(rows[1], "button")[0].click();
+  assert.deepEqual(opened, [older]);
+});

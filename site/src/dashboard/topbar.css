@@ -560,3 +560,121 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-connections-main :is(.connections-token-section, .connections-list-section) { padding-block-start: 36px; }
   .dashboard-connections-main .connections-grid .ui-table td[data-column="activity"] { white-space: nowrap; }
 }
+
+/* IYEN-125, final design list. From 768px the period, sort, filter and secondary controls have no box; phones keep it. */
+.dashboard-sessions-main .hs-timeline .hs-event-badge[data-event-kind],
+.dashboard-top-tabs .hs-event-panel .hs-event-kind .hs-event-badge[data-event-kind] { color: var(--dash-ink); }
+.dashboard-sessions-main .hs-timeline-date { max-width: none; border-color: var(--dash-line); color: var(--dash-muted); }
+.dashboard-sessions-main .hs-timeline li:has(+ li > .hs-timeline-date) .hs-event-badge::before { display: none; }
+.skill-heading-text { min-width: 0; }
+.dashboard-skills-main:has(.skill--full) .skill-heading-text { flex: 1 1 0; }
+.skill-heading-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.skill-heading-title > h1 { min-width: 0; overflow-wrap: anywhere; }
+#skill-heading-pin:empty { display: none; }
+.skill-heading-pin { display: inline-flex; color: var(--dash-accent); }
+#skill-heading-meta .skill-title-meta { display: flex; align-items: center; min-width: 0; margin-block-start: 4px; color: var(--dash-muted); }
+.dashboard-skills-main #skill-heading-meta p.skill-description { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#skill-heading-meta .skills-version-label { margin-inline-start: 18px; }
+#skill-heading-meta .skills-version-label::before { content: '·'; position: absolute; inset-inline-end: calc(100% + 6px); }
+.dashboard-skills-main .skills-version-label { position: relative; flex: none; gap: 0; padding-inline-end: 18px; border-radius: 4px; color: var(--dash-muted); font-size: inherit; }
+.dashboard-skills-main .skills-version-value { padding: 0; background: transparent; color: inherit; font-size: inherit; }
+.dashboard-skills-main .skills-version-label::after {
+  content: ''; position: absolute; inset-inline-end: 5px; inset-block-start: 50%;
+  width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-75%) rotate(45deg); pointer-events: none;
+}
+.dashboard-sessions-main .hs-event-panel dl { grid-template-columns: minmax(5em, auto) 1fr; }
+/* The native select stays on top, unseen, so mouse, touch and keyboard choose a version as before. */
+.dashboard-skills-main .skills-version-label > select {
+  position: absolute; inset: 50% 0 auto; width: 100%; max-width: none; height: 44px; min-height: 44px;
+  transform: translateY(-50%); opacity: 0; cursor: pointer;
+}
+.dashboard-skills-main .skills-version-label:hover { color: var(--dash-ink); }
+.dashboard-skills-main .skills-version-label:has(select:focus-visible) { outline: 2px solid var(--dash-accent); outline-offset: 2px; }
+.dashboard-skills-main .digest-reads .version-metrics__table th { background: transparent; }
+.dashboard-skills-main .digest-reads__version { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.dashboard-skills-main .digest-reads__current { color: var(--dash-accent); }
+.dashboard-skills-main .digest-reads__track { background: transparent; }
+.dashboard-skills-main .digest-reads__track > span { background: color-mix(in srgb, var(--dash-muted) 45%, var(--dash-paper)); }
+.dashboard-skills-main .digest-reads tr[data-current] .digest-reads__track > span { background: var(--dash-accent); }
+.dashboard-skills-main .skill-reads-period { position: relative; }
+.dashboard-skills-main .skill-reads-period > svg { display: none; }
+@media (min-width: 641px) {
+  .dashboard-skills-main .digest-reads .version-metrics__table { table-layout: fixed; }
+  .dashboard-skills-main .digest-reads .version-metrics__table th:nth-child(1) { width: 24%; }
+  .dashboard-skills-main .digest-reads .version-metrics__table th:nth-child(2) { width: 8%; }
+  .dashboard-skills-main .skill--full .digest-reads .version-metrics__table th:last-child { padding-inline: 0; text-align: start; }
+  .dashboard-skills-main .skill--full .digest-reads .version-metrics__table th:last-child > span { display: inline-block; width: 22%; min-width: 5em; text-align: end; }
+  .dashboard-skills-main .digest-reads__count { display: flex; gap: 0; padding-inline-start: 0; }
+  .dashboard-skills-main .skill--full .digest-reads__value { flex: none; inline-size: 22%; min-width: 5em; }
+  .dashboard-skills-main .digest-reads__track { flex: 1; width: auto; margin-inline: 5% 6%; }
+  .dashboard-skills-main .digest-reads__open { margin-inline-start: auto; }
+}
+@media (min-width: 768px) {
+  .dashboard-sessions-main .hs-list .lf-time-period .lf-select-wrap,
+  .hosted-screen .dashboard-sessions-main .hs-timeline-bar > select,
+  .hosted-screen .dashboard-skills-main .skills-library-controls > select,
+  .hosted-screen .dashboard-skills-main .skill-reads-period > select { border-color: transparent; background-color: transparent; }
+  .dashboard-sessions-main .hs-list .lf-time-period .lf-select-wrap svg { color: var(--dash-ink); }
+  .dashboard-sessions-main .hs-list .lf-time-period .lf-select-icon svg { width: 24px; height: 24px; }
+  .dashboard-sessions-main :is(.hs-list :is(.hs-source,.hs-runtime), .hs-timeline-bar) > select,
+  .dashboard-skills-main .skills-library-controls > select { field-sizing: content; }
+  .dashboard-sessions-main .hs-timeline-bar > select { font-size: 17px; }
+  .dashboard-skills-main .skill-reads-period > svg { display: block; position: absolute; inset-inline-start: 0; pointer-events: none; }
+  .hosted-screen .dashboard-skills-main .skill-reads-period > select { padding-inline: 34px 22px; }
+  .hosted-screen .dashboard-skills-main .digest-reads__heading > a.button,
+  .hosted-screen .dashboard-skills-main .skill-detail-actions > details,
+  .hosted-screen .dashboard-skills-main .skill-detail-actions > details > summary,
+  .hosted-screen .dashboard-sessions-main .hs-pager button,
+  .hosted-screen .dashboard-skills-main .lf-table-pagination button { border-color: transparent; background: transparent; box-shadow: none; }
+  .dashboard-skills-main .digest-reads__heading > a.button { padding-inline: 0; color: var(--dash-muted); }
+  .dashboard-sessions-main .hs-list :is(.hs-runtime,.hs-shortcut)::before {
+    content: ''; width: 1px; height: 20px; margin-inline: 4px 12px; background: var(--dash-line);
+  }
+  .dashboard-sessions-main .hs-list .session-table-frame .hs-table .cell-hscounts { width: 9%; padding-inline-end: 20px; text-align: end; }
+  .dashboard-sessions-main .hs-list .hs-table th.cell-hsactive { width: 19%; }
+  .dashboard-sessions-main .hs-list .session-table-frame .hs-table .cell-hsskills { padding-inline-start: 24px; }
+  .dashboard-sessions-main .hs-row-arrow { color: var(--dash-muted); }
+  .dashboard-sessions-main .hs-timeline button[aria-pressed=true] .hs-event-badge > svg { color: var(--dash-accent); }
+  .dashboard-sessions-main .hs-detail-grid { column-gap: 24px; }
+  .dashboard-sessions-main .hs-detail-grid > section:first-child { padding-inline-end: 24px; border-inline-end: 1px solid var(--dash-line); }
+  .dashboard-sessions-main .hs-timeline-date { font-size: 17px; }
+  #skill-heading-meta .skill-title-meta { font-size: 19px; }
+  .dashboard-sessions-main .hs-detail-footer .pe-button { color: var(--dash-muted); }
+}
+@media (max-width: 767px) {
+  .dashboard-tabs a[aria-current="page"] { color: var(--dash-accent); }
+  .dashboard-sessions-main .hs-detail-summary span { border: 1px solid var(--dash-line); font-size: 14px; font-weight: 400; }
+  .dashboard-sessions-main .hs-timeline button { min-height: 64px; font-size: 14px; }
+  .dashboard-sessions-main .hs-timeline :is(time, .hs-event-badge[data-event-kind]) { color: var(--dash-muted); font-size: 13px; }
+  .dashboard-top-tabs .hs-event-panel .hs-event-kind { font-size: 14px; }
+  .dashboard-top-tabs .hs-event-kind .hs-event-badge svg { width: 15px; height: 15px; }
+  .dashboard-sessions-main .hs-event-panel dl { font-size: 14px; }
+  .dashboard-skills-main .skill--full .lf-tabs > [role="tablist"] > [aria-selected="true"] { border-bottom-color: var(--dash-accent); color: var(--dash-accent); }
+}
+@media (max-width: 640px) {
+  .dashboard-skills-main .skill-table-name > .skill-table-field { display: block; font-size: 12px; }
+  .dashboard-skills-main .skills-table-main .skill-table-name > strong { font-size: 15px; }
+  .dashboard-skills-main .digest-reads .version-metrics__table tr { position: relative; }
+  .dashboard-skills-main .skill--full .digest-reads .version-metrics__table td { display: grid; grid-template-columns: minmax(88px, 42%) minmax(0, 1fr); text-align: start; }
+  .dashboard-skills-main .digest-reads__count { display: flex; }
+  .dashboard-skills-main .digest-reads__value { min-width: 2.5em; }
+  .dashboard-skills-main .digest-reads__track { flex: 1; width: auto; }
+  .dashboard-skills-main .digest-reads__open {
+    position: absolute; inset: 0 0 auto auto; width: 44px; height: 44px; padding: 0 6px 0 0; text-align: end; color: var(--dash-accent);
+  }
+}
+@media (max-width: 639px) {
+  .dashboard-sessions-main .hs-list .session-table-frame .hs-table :is(td, td *) { font-size: 14px; line-height: 1.45; }
+}
+/* Phones: small controls keep their look and answer to a touch of at least 44px. */
+@media (max-width: 767px) {
+  :is(.dashboard-tabs a, .activity-overview :is(.activity-overview__metrics, .activity-overview__heading, .activity-overview__panel li) a, .hs-copy-id, .skill-add, .skill-detail-back,
+    .skill-detail-actions > details > summary, .skill-read-agents > summary, .search--compact .search__row > button)::after {
+    content: ''; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+  }
+  :is(.dashboard-tabs a, .activity-overview :is(.activity-overview__metrics, .activity-overview__heading, .activity-overview__panel li) a, .hs-copy-id, .skill-add, .skill-detail-back,
+    .skill-detail-actions > details > summary, .skill-read-agents > summary) { position: relative; }
+  .hosted-screen .dashboard-sessions-main .hs-pager button,
+  .hosted-screen .dashboard-skills-main .lf-table-pagination button { width: 44px; height: 44px; }
+}
