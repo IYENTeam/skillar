@@ -1,13 +1,14 @@
+import { hostedSkillLabel, skillKey } from "../state";
 import type { SkillSpanUsage } from "../../src/analysis/usage.js";
 import type { AssignedTreeEvent, TurnFindingDto, UnattributedLoads } from "../../src/types.js";
 
-export function UnresolvedLoadNotice({ loads }: { loads: UnattributedLoads }) {
+export function UnresolvedLoadNotice({ loads, names = new Map() }: { loads: UnattributedLoads; names?: ReadonlyMap<string, string> }) {
   if (loads.count === 0) return null;
   return (
     <aside className="callout" role="note" data-load-attribution="unresolved">
       <strong>세션 연결이 확정되지 않은 스킬 읽기 <span data-unattributed-count={loads.count}>{loads.count}</span>건</strong>
       <span>이 읽기 기록은 이 보고서에 속할 수 있습니다. 연결된 사용 기록이 없다고 해서 사용하지 않았다는 증거는 아닙니다.</span>
-      <ul>{loads.uris.map((uri) => <li key={uri}><code data-unattributed-uri={uri}>{uri}</code></li>)}</ul>
+      <ul>{loads.uris.map((uri) => <li key={uri}><code data-unattributed-uri={uri} title={uri}>{skillKey(uri) === uri ? uri : hostedSkillLabel(uri, names)}</code></li>)}</ul>
     </aside>
   );
 }
