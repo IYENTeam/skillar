@@ -19,8 +19,8 @@ const age = (f, days, where, ...args) => f.db.prepare(
   `UPDATE content_uploads SET created_at=? WHERE ${where}`).bind(Date.now() - days * DAY, ...args).run();
 const ageSnapshot = (f, days) => age(f, days, "batch_id LIKE '%-page-%'");
 const ageBatch = (f, days, receipt) => age(f, days, "batch_id=?", receipt.batchId);
-async function run(f, begin, selection) {
-  const request = query(begin, selection), finished = f.finished(request.requestId);
+async function run(f, begin, selection, changes) {
+  const request = query(begin, selection, changes), finished = f.finished(request.requestId);
   const accepted = await f.api("/v1/activity/query", request);
   assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
   const outcome = await finished;
@@ -98,7 +98,8 @@ test("expired batches are left out and only the later unbroken run is applied", 
   // Batch 2 expired while batch 1 is kept: a value from before the gap may be out of date.
   await ageSnapshot(f, 2);
   await ageBatch(f, 2, first);
-  const gap = await run(f, begin, sessionReport("s"));
+  // Another time zone: the same request would get the finished report.
+  const gap = await run(f, begin, sessionReport("s"), { tz: "Asia/Seoul" });
   assert.deepEqual(events(gap.value), ["three"]);
   assert.equal(gap.value.coverage.expired, true);
 });

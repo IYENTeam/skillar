@@ -116,8 +116,8 @@ export async function seed(f, begin, total, make = smallBatch) {
   return { ...begin, cut: begin.cut + total };
 }
 /** Runs one report and returns its outcome with the platform calls it used. */
-export async function measured(f, begin, selection) {
-  const request = query(begin, selection), finished = f.finished(request.requestId, 900_000), count = f.counted(request.requestId);
+export async function measured(f, begin, selection, changes) {
+  const request = query(begin, selection, changes), finished = f.finished(request.requestId, 900_000), count = f.counted(request.requestId);
   const accepted = await f.api("/v1/activity/query", request);
   assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
   const outcome = await finished, { jobId: _job, ...calls } = await count;

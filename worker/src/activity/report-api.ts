@@ -8,7 +8,7 @@ import { REPORT_PRESSURE } from "../../../shared/report-retention.ts";
 import { readReportPart, writeReportDocument } from "./report-objects.ts";
 import { reportInstanceId } from "./report-runner.ts";
 import {
-  loadReport, prepareReport, queueReport, referenceOf, reportWrite, revisionOf, sourceRevision,
+  findSameReport, loadReport, prepareReport, queueReport, referenceOf, reportWrite, revisionOf, sourceRevision,
 } from "./report-store.ts";
 import { ReportError, reportIdentity, reportJobSchema, reportPrincipal } from "./report-types.ts";
 import type { ReportEnv, ReportJob, ReportParams } from "./report-types.ts";
@@ -85,6 +85,12 @@ export async function startReport(env: ReportEnv, principal: IngestPrincipal, in
   await requireContentConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds));
   const runtime = await latestRuntimeRevision(env, principal, request.sourceDomain);
   if (runtime === null) throw new ReportError("report_pending", 503);
+  const same = await findSameReport(env, principal, request, runtime);
+  if (same !== null) {
+    const status = await statusOf(env, principal, same);
+    // Its run may have ended without a result; then this request starts over.
+    if (status.state !== "failed") return status;
+  }
   const prepared = await prepareReport(env, principal, request, runtime);
   if (prepared.job.state === "preparing") {
     await writeReportDocument(env, principal, prepared.job, "request", prepared.bytes);

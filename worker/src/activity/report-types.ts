@@ -7,6 +7,8 @@ import { accountIdSchema } from "../../../shared/activity-schema.ts";
 export interface ReportEnv extends ContentEnv {
   readonly REPORT_FLOW?: Workflow<ReportParams>;
 }
+/** Calls one run may still make. Shared by every report of the run and by its lease renewals. */
+export type CallBudget = { left: number };
 export type ReportParams = ReportReference & { readonly accountId: string };
 export class ReportError extends Error {
   constructor(readonly code:

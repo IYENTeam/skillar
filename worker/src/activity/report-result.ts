@@ -1,7 +1,7 @@
 import { REPORT_PART_BYTES } from "./report-store.ts";
 import { writeReportPart } from "./report-objects.ts";
 import { ReportError } from "./report-types.ts";
-import type { ReportEnv, ReportJob } from "./report-types.ts";
+import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
 // The DOM Crypto interface masks this native Workers extension in the mixed provider declarations.
@@ -34,19 +34,25 @@ function* tokens(value: unknown): Generator<string> {
     yield JSON.stringify(value) ?? "null";
   }
 }
-/** Bound memory by one string token and one encrypted part, not the expanded full report. */
+/**
+ * Bound memory by one string token and one encrypted part, not the expanded full report. What a part costs is taken
+ * from the budget even when the report does not get finished; `progress` runs after every part.
+ */
 export async function writeReportResult(
-  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown, callsLeft: number,
+  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown, budget: CallBudget,
+  progress: () => Promise<void>,
 ) {
   const digest = new crypto.DigestStream("SHA-256"), writer = digest.getWriter();
   const encoder = new TextEncoder();
   let buffer = new Uint8Array(REPORT_PART_BYTES), size = 0, bytes = 0, parts = 0;
   const flush = async () => {
     if (size === 0) return;
-    if ((callsLeft -= PART_CALLS) < 0) throw new ReportError("report_pressure");
+    if (budget.left < PART_CALLS) throw new ReportError("report_pressure");
+    budget.left -= PART_CALLS;
     const part = buffer.subarray(0, size);
     await writer.write(part);
     await writeReportPart(env, principal, job, "result", parts++, part);
+    await progress();
     buffer = new Uint8Array(REPORT_PART_BYTES);
     size = 0;
   };

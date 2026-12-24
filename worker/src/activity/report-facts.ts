@@ -45,3 +45,35 @@ export function factSet(query: ActivityQuery) {
     rows: () => [...facts.values()],
   };
 }
+
+/**
+ * One pass over the source for several queries. Queries that read the same rows share a set, and all sets share the row
+ * objects. A set that grows too large fails its own queries only; the pass stops when no set is left.
+ */
+export function factSets(queries: readonly ActivityQuery[]) {
+  const keyOf = (query: ActivityQuery) =>
+    query.kind === "trace" || query.kind === "session-report" ? `session\0${query.sessionId}` : "source";
+  const sets = new Map<string, ReturnType<typeof factSet> | ReportError>();
+  for (const query of queries) if (!sets.has(keyOf(query))) sets.set(keyOf(query), factSet(query));
+  return {
+    apply(row: ContentRow) {
+      let left = 0;
+      for (const [key, set] of sets) {
+        if (set instanceof ReportError) continue;
+        try {
+          set.apply(row);
+          left++;
+        } catch (error) {
+          if (!(error instanceof ReportError)) throw error;
+          sets.set(key, error);
+        }
+      }
+      if (left === 0) throw new ReportError("report_pressure");
+    },
+    rows(query: ActivityQuery): ContentRow[] {
+      const set = sets.get(keyOf(query));
+      if (set === undefined || set instanceof ReportError) throw set ?? new ReportError("report_integrity");
+      return set.rows();
+    },
+  };
+}
