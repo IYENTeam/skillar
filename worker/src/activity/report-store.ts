@@ -3,7 +3,9 @@ import {
 } from "../../../shared/activity-query.ts";
 import type { ReportReference, ReportRequest } from "../../../shared/activity-query.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
-import { contentScope, requireContentConsent, requireContentReadConsent } from "./content-consent.ts";
+import { contentScope, currentContentConsent, readContentScope, requireContentConsent } from "./content-consent.ts";
+import type { GrantedContentConsent } from "./content-consent.ts";
+import { authorizeUpload } from "../../../shared/activity-consent.ts";
 import { activeFence, contentDigest } from "./content-db.ts";
 import { ReportError, reportIdentity, reportJobSchema } from "./report-types.ts";
 import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
@@ -57,21 +59,31 @@ export async function sourceRevision(env: ReportEnv, principal: IngestPrincipal,
 }
 export async function authorizeReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
   reportIdentity(principal, referenceOf(job));
-  await activeFence(env.ACTIVITY, principal);
+  const [consent, fence] = await Promise.allSettled([currentContentConsent(env.ACCOUNTS, principal, principal), activeFence(env.ACTIVITY, principal)]);
+  return checkReport(job, consent, fence);
+}
+/** The two databases are asked at the same time; the account comes first, then the report, then the consent. */
+function checkReport(job: ReportJob, consent: PromiseSettledResult<GrantedContentConsent>, fence: PromiseSettledResult<void>) {
+  if (fence.status === "rejected") throw fence.reason;
   if (job.expires_at <= Date.now()) throw new ReportError("report_expired", 410);
-  const scope = reportScopeSchema.parse(JSON.parse(job.scope_json));
-  return requireContentReadConsent(env.ACCOUNTS, principal, contentScope(scope, contentKinds));
+  if (consent.status === "rejected") throw consent.reason;
+  const scope = contentScope(reportScopeSchema.parse(JSON.parse(job.scope_json)), contentKinds);
+  authorizeUpload(consent.value, readContentScope(consent.value, scope));
+  return consent.value;
 }
 export async function loadReport(env: ReportEnv, principal: IngestPrincipal, input: unknown) {
   const reference = reportReferenceSchema.parse(input);
   const identity = reportIdentity(principal, reference);
-  await activeFence(env.ACTIVITY, principal);
-  const row = await env.ACTIVITY.prepare(`SELECT * FROM report_jobs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?`)
-    .bind(...identity).first();
-  if (row === null) throw new ReportError("report_missing", 404);
-  const job = reportJobSchema.parse(row);
-  await authorizeReport(env, principal, job);
+  const [consent, fence, row] = await Promise.allSettled([
+    currentContentConsent(env.ACCOUNTS, principal, principal), activeFence(env.ACTIVITY, principal),
+    env.ACTIVITY.prepare(`SELECT * FROM report_jobs
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?`)
+      .bind(...identity).first()]);
+  if (fence.status === "rejected") throw fence.reason;
+  if (row.status === "rejected") throw row.reason;
+  if (row.value === null) throw new ReportError("report_missing", 404);
+  const job = reportJobSchema.parse(row.value);
+  checkReport(job, consent, fence);
   return job;
 }
 /**
@@ -181,13 +193,18 @@ export function leaseKeeper(env: ReportEnv, principal: IngestPrincipal, budget: 
     const now = Date.now();
     if (jobs.length === 0 || (!force && now - renewed < LEASE_MS / 4)) return;
     budget.left -= jobs.length;
+    // Set before the wait: ranges that arrive meanwhile must not renew once more each.
+    const before = renewed;
+    renewed = now;
     const results = await reportWrite(() => env.ACTIVITY.batch(jobs.map(job => env.ACTIVITY.prepare(`UPDATE report_jobs
       SET lease_until=? WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
         AND state='running' AND lease_fence=? AND lease_until>?`)
       .bind(now + LEASE_MS, ...reportIdentity(principal, referenceOf(job)), job.lease_fence, now))));
     // 503: the reports still held go back for another attempt instead of failing with the lost one.
-    if (results.some(result => result.meta.changes !== 1)) throw new ReportError("report_fenced", 503);
-    renewed = now;
+    if (results.some(result => result.meta.changes !== 1)) {
+      renewed = before;
+      throw new ReportError("report_fenced", 503);
+    }
   };
 }
 export async function failReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob, code: string) {

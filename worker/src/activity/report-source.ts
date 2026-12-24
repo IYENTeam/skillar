@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { consentSchema } from "../../../shared/activity-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
+import { reportScopeOf } from "../../../shared/activity-query.ts";
 import type { ActivityQuery, ReportRequest, SourceRevision } from "../../../shared/activity-query.ts";
 import { contentTables } from "../../../shared/activity-content.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
@@ -10,7 +11,8 @@ import { ReportError } from "./report-types.ts";
 import type { CallBudget, ReportEnv } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { deviceGrants, sourceBatchExpiry } from "./content-retention.ts";
-import { readBatches } from "./report-batches.ts";
+import { READERS, readBatches } from "./report-batches.ts";
+import type { BatchSegment } from "./report-batches.ts";
 import { factSets } from "./report-facts.ts";
 
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
@@ -18,6 +20,12 @@ const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 const READ_WINDOW_MS = 30 * 60_000;
 /** Leaves room under the 10,000 calls one Worker invocation may make by default. A batch object takes one call. */
 export const MAX_CALLS = 9_000;
+/** Fewer objects than this are read by the run itself, which is as fast and wakes no other object. */
+const FAN_OUT_OBJECTS = 200;
+/** Several readers share the calls, but one run still has to hold and walk what they find. */
+const MAX_FAN_OUT_OBJECTS = 60_000;
+/** Two pieces per reader, so that a slow one does not hold up the end; small enough to keep some in memory. */
+const SEGMENTS = 2 * READERS, SEGMENT_BYTES = 4 * 1024 * 1024;
 const SNAPSHOT_PAGE_CALLS = 25;
 const uploadSchema = z.object({ uploaded_at: z.number().nullable(), purged: z.number() });
 export async function inputBatchExpiry(
@@ -77,6 +85,8 @@ export async function loadFactRows(
   let sequence = z.object({ sequence: z.number().int() }).parse(anchor).sequence, cut = begin.cut;
   // Stop with a reason before the platform stops the invocation without one.
   const spend = (calls: number) => { if ((budget.left -= calls) < 0) throw new ReportError("report_pressure"); };
+  /** The kept batches after the last expired one, newest first. */
+  const kept: { readonly sequence: number; readonly journalThrough: number; readonly objects: number; readonly bytes: number }[] = [];
   const lost = await lastExpiredBatch();
   let expiredThroughMs: number | null = null;
   const facts = factSets(queries);
@@ -90,7 +100,8 @@ export async function loadFactRows(
     expiredThroughMs = snapshot.expiredThroughMs;
   }
   if (expiredThroughMs !== null && sequence === revision.sequence) throw new ReportError("report_expired", 410);
-  await readBatches(env, principal, request, { sequence, through: revision.sequence, journalThrough: lost?.journalThrough ?? null }, batch => {
+  const range = { sequence, through: revision.sequence, journalThrough: lost?.journalThrough ?? null };
+  await readBatches(env, principal, reportScopeOf(request), range, batch => {
     if (batch.sequence !== sequence + 1) throw new ReportError("source_gap");
     if (batch.journal.from > cut) throw new ReportError("source_gap");
     sequence = batch.sequence;
@@ -101,7 +112,7 @@ export async function loadFactRows(
       if (row.revision > cut) facts.apply(row);
     }
     cut = batch.journal.through;
-  }, progress);
+  }, progress, segmentsOf(range));
   if (sequence !== revision.sequence || cut !== revision.journalThrough) throw new ReportError("source_gap");
   return {
     /** Throws when the rows of this query alone were too many. */
@@ -115,15 +126,43 @@ export async function loadFactRows(
     },
   };
 
+  /** Empty when the run reads the range itself. Every call is counted where it is made. */
+  function segmentsOf(range: { readonly sequence: number; readonly journalThrough: number | null }): BatchSegment[] {
+    const total = kept.reduce((sum, batch) => sum + batch.objects, 0);
+    if (env.ACCOUNT_HUB === undefined || total < FAN_OUT_OBJECTS) {
+      spend(total);
+      return [];
+    }
+    if (total > MAX_FAN_OUT_OBJECTS) throw new ReportError("report_pressure");
+    const segments: BatchSegment[] = [], size = Math.ceil(total / SEGMENTS);
+    let start = range, through = range.sequence, journalThrough = range.journalThrough, objects = 0, bytes = 0;
+    const cut = () => {
+      if (through > start.sequence) segments.push({ ...start, through, bytes });
+      start = { sequence: through, journalThrough };
+      objects = bytes = 0;
+    };
+    for (const batch of kept.reverse()) {
+      if (batch.objects > MAX_CALLS) throw new ReportError("report_pressure");
+      if (objects + batch.objects > size || bytes + batch.bytes > SEGMENT_BYTES) cut();
+      objects += batch.objects;
+      bytes += batch.bytes;
+      through = batch.sequence;
+      journalThrough = batch.journalThrough;
+    }
+    cut();
+    spend(segments.length);
+    return segments;
+  }
+
   /** Walk back from the pinned revision; stop at the first batch that is no longer kept. */
   async function lastExpiredBatch() {
     const grants = await deviceGrants(env, principal);
     for (let before = revision.sequence + 1; before > sequence + 1;) {
       const batches = z.array(uploadSchema.extend({
         sequence: z.number().int(), journal_through: z.number().int(), consent_version: z.number().int(),
-        created_at: z.number().nullable(), objects: z.number().int(),
+        created_at: z.number().nullable(), objects: z.number().int(), bytes: z.number().int(),
       })).parse((await env.ACTIVITY.prepare(`SELECT r.sequence,r.journal_through,
-          json_extract(r.metadata_json,'$.consentVersion') AS consent_version,min(u.created_at) AS created_at,count(u.object_key) AS objects,
+          json_extract(r.metadata_json,'$.consentVersion') AS consent_version,min(u.created_at) AS created_at,count(u.object_key) AS objects,COALESCE(sum(u.bytes),0) AS bytes,
           max(u.created_at) AS uploaded_at,COALESCE(max(u.state IN ('purging','purged')),0) AS purged
         FROM ingest_receipts r LEFT JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
         WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
@@ -139,7 +178,7 @@ export async function loadFactRows(
           return { sequence: batch.sequence, journalThrough: batch.journal_through, uploadedAt: batch.uploaded_at ?? asOf };
         }
         if (!contentKinds.every(kind => grant.contentKinds.includes(kind))) throw new ReportError("source_gap");
-        spend(batch.objects);
+        kept.push({ sequence: batch.sequence, journalThrough: batch.journal_through, objects: batch.objects, bytes: batch.bytes });
         expiresAt = Math.min(expiresAt, expires);
         before = batch.sequence;
       }

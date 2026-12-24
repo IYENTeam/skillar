@@ -132,6 +132,15 @@ same input that wait at the same time share one pass over the source. A run
 renews a two-minute lease while it makes progress; when it dies, the Workflow
 of any waiting job takes over.
 
+A range of 200 or more uploaded objects is read by up to 16 Durable Objects at a
+time, because each incoming request has six connections and service bindings
+share those of their caller. The readers are objects of the `AccountHub` class
+under names no account has; they store nothing. Each checks fence, consent and
+retention around its own part, and the run checks them again around the whole
+range. Every batch must follow the one before it and every reader must end with
+its closing line, otherwise the attempt ends without a result. Without the
+`ACCOUNT_HUB` binding, the run reads everything itself.
+
 Raw requests/results remain encrypted in R2. D1 holds references, hashes,
 leases, manifests and status. The result writer produces 128 KiB encrypted
 parts and a native streaming SHA-256 digest without serializing the entire

@@ -53,9 +53,11 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
   };
   try {
     const requests = new Map<ReportJob, ReportRequest>();
+    const documents = new Map(open.map(job => [job, readReportRequest(env, principal, job)]));
+    await Promise.allSettled(documents.values());
     await each(open, async job => {
       if (job.analysis_version !== ANALYSIS_VERSION) throw new ReportError("analysis_version");
-      requests.set(job, await verifyRequest(await readReportRequest(env, principal, job), job));
+      requests.set(job, await verifyRequest(await documents.get(job)!, job));
     });
     const [first] = open, request = first && requests.get(first);
     if (first === undefined || request === undefined) return;
