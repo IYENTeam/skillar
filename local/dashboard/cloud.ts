@@ -7,7 +7,7 @@ import {
   type DashboardSource, type DashboardReportStatus,
 } from "../../shared/activity-dashboard";
 import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activity-events";
-import { REPORT_EXPIRED, retentionCopy } from "../../shared/report-retention";
+import { REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy, retentionCopy } from "../../shared/report-retention";
 import type { ActivityQuery } from "../../shared/activity-query";
 import type { Filter } from "../src/types.js";
 import { ApiError, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
@@ -71,9 +71,12 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   const lifetime = new AbortController();
   const handlers = new Set<EventHandlers>();
   const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
-  const maxPolls = options.maxPolls ?? 120;
+  // Five minutes: a device with a month of uploads can take two. The timeout leaves room for the requests in between.
+  const maxPolls = options.maxPolls ?? 300;
   const interval = options.pollIntervalMs ?? 1000;
-  const timeout = options.timeoutMs ?? 180_000;
+  const timeout = options.timeoutMs ?? 330_000;
+  // Single reads, and live refresh: it runs one at a time, so a slow report holds up every later change.
+  const shortTimeout = Math.min(timeout, 180_000);
   if (!Number.isInteger(maxPolls) || maxPolls < 0 || !Number.isFinite(interval) || interval < 0 ||
       !Number.isFinite(timeout) || timeout <= 0) throw cloudError("cloud_options", "클라우드 조회 설정이 올바르지 않습니다.");
   let unauthorized = false;
@@ -105,9 +108,10 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   if (options.signal?.aborted) invalidate();
   async function run<T>(
     action: (post: (path: string, body?: object) => Promise<unknown>, signal: AbortSignal) => Promise<T>, extra?: AbortSignal,
+    limit = shortTimeout,
   ): Promise<T> {
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), timeout);
+    const timer = setTimeout(() => deadline.abort(), limit);
     const signal = AbortSignal.any([lifetime.signal, deadline.signal, ...(extra === undefined ? [] : [extra])]);
     async function post(path: string, body?: object): Promise<unknown> {
       signal.throwIfAborted();
@@ -154,11 +158,11 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   async function requerySessions(signal: AbortSignal): Promise<readonly SessionListRow[]> {
     const filter = snapshot?.filter ?? {};
     const previous = new Map((snapshot?.rows ?? []).map((row) => [row.id, JSON.stringify(row)]));
-    const rows = await query<SessionListRow[]>({ kind: "sessions", filter }, signal);
+    const rows = await query<SessionListRow[]>({ kind: "sessions", filter }, signal, shortTimeout);
     snapshot = { filter, rows };
     return rows.filter((row) => previous.get(row.id) !== JSON.stringify(row));
   }
-  function query<T>(query: ActivityQuery, extra?: AbortSignal): Promise<T> {
+  function query<T>(query: ActivityQuery, extra?: AbortSignal, limit = timeout): Promise<T> {
     return run(async (post, signal) => {
       let status = dashboardReportStatusSchema.parse(await post(dashboardPaths.query, {
         profile: source, requestId: crypto.randomUUID(), query, tz: options.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -172,6 +176,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
         signal.throwIfAborted();
         switch (status.state) {
           case "failed": throw cloudError(status.error ?? "cloud_failed", status.error === REPORT_EXPIRED ? retentionCopy.all :
+            status.error === REPORT_PRESSURE ? reportPressureCopy :
             "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
           case "complete":
             if (status.pending) throw cloudError("cloud_integrity", "클라우드 보고서의 완료 상태가 올바르지 않습니다.");
@@ -188,7 +193,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
           }
         }
       }
-    }, extra);
+    }, extra, limit);
   }
   const indexFilter = (filter: SessionIndexFilter) => ({
     ...(filter.activityWindow === undefined ? {} : { activityWindow: filter.activityWindow }),

@@ -4,6 +4,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { reportReferenceSchema } from "../../../shared/activity-query.ts";
 import { accountIdSchema } from "../../../shared/activity-schema.ts";
 import { runReport } from "./report-runner.ts";
+import { ReportError } from "./report-types.ts";
 import type { ReportEnv, ReportParams } from "./report-types.ts";
 import { ActivityLedgerError } from "./types.ts";
 import { ContentConsentError } from "./content-consent.ts";
@@ -14,7 +15,7 @@ export class ReportFlow extends WorkflowEntrypoint<ReportEnv, ReportParams> {
   async run(event: WorkflowEvent<ReportParams>, step: WorkflowStep) {
     const params = paramsSchema.parse(event.payload);
     // Step state contains only opaque identifiers and status. Raw inputs/results remain encrypted R2.
-    return step.do("calculate-and-publish", {
+    const result = await step.do("calculate-and-publish", {
       retries: { limit: 5, delay: "5 seconds", backoff: "exponential" }, timeout: "15 minutes",
     }, async () => {
       try {
@@ -27,8 +28,15 @@ export class ReportFlow extends WorkflowEntrypoint<ReportEnv, ReportParams> {
         if (error instanceof ActivityLedgerError || error instanceof ContentConsentError) {
           throw new NonRetryableError(error.code);
         }
+        // No call is left to store this reason, and repeating the same reads would only meet the same limit.
+        if (error instanceof ReportError && error.code === "report_pressure") {
+          return { jobId: params.jobId, state: "unsaved", error: error.code };
+        }
         throw new Error("report_processing_unavailable");
       }
     });
+    // Thrown out here because an error thrown inside a step does not keep its message; statusOf reads and stores it.
+    if (result.state === "unsaved") throw new Error(result.error);
+    return result;
   }
 }

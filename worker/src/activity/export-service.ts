@@ -34,6 +34,34 @@ const savedSchema = z.object({
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
+/** Rebuild one accepted batch from its receipt and manifest, and check it against the receipt's hash. */
+export async function savedBatch(raw: unknown, principal: IngestPrincipal, sourceDomain: string) {
+  const saved = savedSchema.parse(raw);
+  if (saved.manifest_json === null) throw new ContentStorageError("content_missing", 409);
+  const metadata = parseActivityBatch(JSON.parse(saved.metadata_json), { allowEmptyMetadata: true });
+  const manifest = z.object({
+    contentHash: z.string(), totalBytes: z.number(),
+    chunks: z.array(z.object(contentChunkRefSchema.unwrap().shape)),
+  }).parse(JSON.parse(saved.manifest_json));
+  const { mutations, ...common } = metadata;
+  const batch = parseContentBatch({
+    ...common, schemaVersion: 2, journal: { from: metadata.journal.from - 1,
+      through: metadata.journal.through }, metadataMutations: mutations, ...manifest,
+  });
+  const receipt = receiptSchema.parse({
+    batchId: saved.batchId, payloadHash: saved.payloadHash, sequence: saved.sequence,
+    durableAt: saved.durableAt, projectedThrough: saved.projectedThrough,
+    changeSeq: saved.changeSeq, state: saved.state,
+  });
+  if (batch.batchId !== receipt.batchId || batch.sequence !== receipt.sequence ||
+      batch.deviceId !== principal.deviceId || batch.generation !== principal.generation ||
+      batch.sourceDomain !== sourceDomain || batch.journal.through !== receipt.projectedThrough ||
+      await contentDigest(new TextEncoder().encode(JSON.stringify(batch))) !== receipt.payloadHash) {
+    throw new ContentStorageError("content_conflict", 409);
+  }
+  return { batch, receipt, manifestJson: saved.manifest_json };
+}
+
 /** Read-only, internal-principal CDC export. Never skip a metadata-only receipt. */
 export async function exportContent(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   const request = requestSchema.parse(input);
@@ -89,35 +117,16 @@ export async function exportContent(env: ContentEnv, principal: IngestPrincipal,
       throw new ActivityLedgerError("sequence_gap");
     }
     if (saved.manifest_json === null) throw new ContentStorageError("content_missing", 409);
-    const metadata = parseActivityBatch(JSON.parse(saved.metadata_json), { allowEmptyMetadata: true });
+    // Before the hash check: retention empties the mutations of an expired receipt.
+    const { consentVersion } = z.object({ consentVersion: z.number().int() }).parse(JSON.parse(saved.metadata_json));
     if (await sourceBatchExpiry(env, {
       account_id: principal.accountId, generation: principal.generation, device_id: principal.deviceId,
       source_domain: request.sourceDomain, batch_id: saved.batchId,
-    }, metadata.consentVersion) <= Date.now()) {
+    }, consentVersion) <= Date.now()) {
       throw new ContentStorageError("content_expired", 409);
     }
-    const manifest = z.object({
-      contentHash: z.string(), totalBytes: z.number(),
-      chunks: z.array(z.object(contentChunkRefSchema.unwrap().shape)),
-    }).parse(JSON.parse(saved.manifest_json));
-    const { mutations, ...common } = metadata;
-    const batch = parseContentBatch({
-      ...common, schemaVersion: 2, journal: { from: metadata.journal.from - 1,
-        through: metadata.journal.through }, metadataMutations: mutations, ...manifest,
-    });
-    const receipt = receiptSchema.parse({
-      batchId: saved.batchId, payloadHash: saved.payloadHash, sequence: saved.sequence,
-      durableAt: saved.durableAt, projectedThrough: saved.projectedThrough,
-      changeSeq: saved.changeSeq, state: saved.state,
-    });
-    if (batch.batchId !== receipt.batchId || batch.sequence !== receipt.sequence ||
-        batch.deviceId !== principal.deviceId || batch.generation !== principal.generation ||
-        batch.sourceDomain !== request.sourceDomain ||
-        batch.journal.from !== cursor?.journalThrough ||
-        batch.journal.through !== receipt.projectedThrough ||
-        await contentDigest(new TextEncoder().encode(JSON.stringify(batch))) !== receipt.payloadHash) {
-      throw new ContentStorageError("content_conflict", 409);
-    }
+    const { batch, receipt } = await savedBatch(raw, principal, request.sourceDomain);
+    if (batch.journal.from !== cursor?.journalThrough) throw new ContentStorageError("content_conflict", 409);
     const consent = await requireContentReadConsent(env.ACCOUNTS, principal, contentScope(batch));
     const document = parseContentDocument(await readBatchContent(env, principal, batch),
       consent, readContentScope(consent, contentScope(batch, consent.contentKinds)));

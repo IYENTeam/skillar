@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceStep, SessionSkillReportDto } from "../../src/types.js";
-import { retentionCopy } from "../../../shared/report-retention";
-import { api, ApiError, isExpired, isPartial, type SessionListRow } from "../api";
+import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { UnresolvedLoadNotice } from "../components/skill-evidence";
 import { buildHash, type ViewProps } from "../state";
@@ -76,13 +76,20 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   useEffect(() => {
     let cancelled = false;
     setBusy(true);
-    Promise.all([api.trace(sessionId), api.sessions({}),
+    // The list reads the whole source and may be too large although this session is not.
+    const list = api.sessions({}).then(rows => ({ rows, tooLarge: undefined }), (reason: unknown) => {
+      if (!isTooLarge(reason)) throw reason;
+      return { rows: undefined, tooLarge: reason };
+    });
+    Promise.all([api.trace(sessionId), list,
       Promise.allSettled([api.skillReport(sessionId, { automated: "include" })])])
-      .then(([trace, rows, skillReport]) => {
+      .then(([trace, { rows, tooLarge }, skillReport]) => {
         if (cancelled) return;
+        // Without the list an empty trace does not prove that the session is unknown.
+        if (rows === undefined && trace.length === 0) throw tooLarge;
         setExpired(false);
         setSteps(trace);
-        setRow(rows.find((r) => r.id === sessionId));
+        if (rows !== undefined) setRow(rows.find((r) => r.id === sessionId));
         const result = skillReport[0];
         switch (result.status) {
           case "fulfilled":
@@ -91,7 +98,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
             setError(undefined);
             break;
           case "rejected":
-            if (lastReport.current !== undefined) setError("보고서를 새로 고치지 못했습니다. 마지막으로 확인한 보고서를 표시합니다.");
+            if (lastReport.current !== undefined) setError(isTooLarge(result.reason) ? reportPressureCopy : "보고서를 새로 고치지 못했습니다. 마지막으로 확인한 보고서를 표시합니다.");
             else setError(undefined);
             break;
           default: { const exhaustive: never = result; return exhaustive; }
@@ -100,7 +107,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
       .catch((err: unknown) => {
         if (cancelled) return;
         if (isExpired(err)) { setExpired(true); setError(undefined); return; }
-        setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : "추적 기록을 불러오지 못했습니다");
+        setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : isTooLarge(err) ? reportPressureCopy : "추적 기록을 불러오지 못했습니다");
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [sessionId, refresh]);
@@ -110,13 +117,14 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
     setRefresh((n) => n + 1);
   }, [live.seq, sessionId]);
 
+  const retryable = error !== reportPressureCopy;
   if (expired) return <Expired sessionId={sessionId} backHref={backHref} embedded={embedded} />;
   if (steps === undefined) {
     return (
       <section className="trace pe-console" aria-busy={busy}>
         <Header sessionId={sessionId} embedded={embedded} />
         {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
-        {error && <Alert variant="destructive" announce action={<button type="button" className="btn"
+        {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
           onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>{error}</Alert>}
       </section>
     );
@@ -130,12 +138,12 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   if (presentation === "peek") return <section className="trace pe-console" aria-busy={busy}>
     <SessionSummary sessionId={sessionId} steps={steps} row={row} peek embedded backHref={backHref} partial={partial} />
     {partial && <PartialNotice />}
-    {error && <Alert variant="destructive" announce action={<button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
+    {error && <Alert variant="destructive" announce action={retryable && <button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
     <CompactTree items={source} startedAt={bounds.startedAt} endedAt={bounds.endedAt} route={route} navigate={navigate} />
   </section>;
   return (
     <section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
-      {error && <Alert variant="destructive" announce action={<button type="button" className="btn"
+      {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
         onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>실시간 갱신 실패: {error}</Alert>}
       <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial} />
       {partial && <PartialNotice />}

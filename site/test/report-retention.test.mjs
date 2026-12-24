@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { retentionCopy } from "../../shared/dist/report-retention.js";
+import { reportPressureCopy, retentionCopy } from "../../shared/dist/report-retention.js";
 import { loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 import { snapshotLines } from "../src/dashboard/status.ts";
 import { readVersionMetrics } from "../src/skills/version-metrics.ts";
@@ -55,4 +55,17 @@ test("the metrics panel never shows zero sessions when every source is expired",
   await waitFor(dom, () => container.textContent.includes(retentionCopy.all), "expired message");
   assert.equal(container.textContent.split(retentionCopy.all).length, 2);
   for (const text of [retentionCopy.partial, "읽은 세션이 없습니다", "다시 시도"]) assert.equal(container.textContent.includes(text), false);
+});
+
+test("the metrics panel names a source with too many records and offers no retry", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (path, init) => path.endsWith("/profiles")
+    ? Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [profile("big")] })
+    : Response.json({ ...status, error: "report_pressure", jobId: JSON.parse(init.body).requestId });
+  const { dom, container } = await mount(t, VersionMetricsPanel, {
+    detail: { skill: { skillId: crypto.randomUUID() }, versions: [] }, before: "a".repeat(64), after: "b".repeat(64),
+    signal: new AbortController().signal, onUnauthorized() {} });
+  await waitFor(dom, () => container.textContent.includes(reportPressureCopy), "reason");
+  assert.equal(container.textContent.includes("다시 시도"), false);
 });

@@ -10,7 +10,7 @@ const views = await loadViews(`
   export { SessionsView } from "./local/dashboard/views/sessions.tsx";
   export { DashboardView } from "./local/dashboard/views/dashboard.tsx";
   export { AutomatedToggle } from "./local/dashboard/main.tsx";
-  export { retentionCopy } from "./shared/report-retention.ts";
+  export { retentionCopy, reportPressureCopy } from "./shared/report-retention.ts";
 `);
 const { retentionCopy } = views;
 const props = { route: { view: "trace", sessionId: "s", filter: {} }, live: { state: "paused", seq: 0 }, navigate() {}, embedded: true };
@@ -105,6 +105,9 @@ test("a chosen workspace that is not found never shows every session", async t =
     const { dom, container } = await mount(t, views.SessionsView, { ...sessionsProps({ workspace: "ws:gone" }), onRows: rows => seen.push(rows.length) });
     await waitFor(dom, () => container.textContent.includes("선택한 작업 공간을 찾을 수 없습니다"), "missing workspace");
     assert.deepEqual([...new Set(seen)], [0]);
+    const picker = await mount(t, views.SessionsView, { ...sessionsProps({ workspace: "ws:gone" }), detail: true });
+    await waitFor(picker.dom, () => picker.container.textContent.includes("선택한 작업 공간을 찾을 수 없습니다"), "picker message");
+    assert.equal(picker.container.textContent.includes("조건에 맞는 세션이 없습니다"), false);
   }
   let rows = [];
   views.configureApi({ ...views.api, flows: async () => flowList(["s1"]) });
@@ -126,4 +129,47 @@ test("the hidden automated count says when it comes from kept records only", asy
   const { dom, container } = await mount(t, views.AutomatedToggle, sessionsProps());
   await waitFor(dom, () => container.textContent.includes("자동 실행 세션 3개 숨김"), "toggle");
   assert.equal(container.textContent.includes(retentionCopy.partial), true);
+});
+
+test("a source with too many records says so and offers no retry", async t => {
+  const tooLarge = async () => { throw new views.ApiError(0, "report_pressure", views.reportPressureCopy); };
+  views.configureApi({ ...views.api, trace: tooLarge, sessions: tooLarge, stats: tooLarge, skillReport: tooLarge, skills: tooLarge });
+  for (const [View, next] of [[views.TraceView, props], [views.SessionsView, sessionsProps()], [views.SessionsView, { ...sessionsProps(), detail: true }],
+    [views.DashboardView, { ...props, route: { view: "dashboard", filter: {} } }]]) {
+    const { dom, container } = await mount(t, View, next);
+    await waitFor(dom, () => container.textContent.includes(views.reportPressureCopy), "reason");
+    assert.equal(retry(container).length, 0);
+    assert.equal(container.textContent.includes("다시 불러올 수 있습니다"), false);
+  }
+});
+
+test("a session keeps its trace when only the full session list has too many records", async t => {
+  const tooLarge = async () => { throw new views.ApiError(0, "report_pressure", views.reportPressureCopy); };
+  views.configureApi({ ...views.api, trace: async () => [prompt], sessions: tooLarge, skillReport: async () => report });
+  for (const presentation of ["page", "peek"]) {
+    const { dom, container } = await mount(t, views.TraceView, { ...props, presentation });
+    await waitFor(dom, () => container.textContent.includes(presentation === "page" ? "kept prompt" : prompt.summary), "trace");
+    assert.equal(container.textContent.includes(views.reportPressureCopy), false);
+  }
+  // Without the list an empty trace does not prove that the session is unknown.
+  views.configureApi({ ...views.api, trace: async () => [] });
+  const empty = await mount(t, views.TraceView, props);
+  await waitFor(empty.dom, () => empty.container.textContent.includes(views.reportPressureCopy), "reason");
+  assert.equal(empty.container.textContent.includes("이 세션을 찾을 수 없습니다"), false);
+});
+
+test("a later failure of the list keeps what the page knew about the session", async t => {
+  const known = { ...row("s"), runtime: "claude-code" };
+  views.configureApi({ ...views.api, trace: async () => [prompt], sessions: async () => [known], skillReport: async () => report });
+  const { dom, container, show } = await mount(t, views.TraceView, props);
+  const runtime = () => all(container, node => node.getAttribute("data-fact") === "runtime")[0]?.textContent;
+  await waitFor(dom, () => runtime() !== undefined, "summary");
+  const before = runtime();
+  assert.equal(before.includes("미측정"), false);
+  let lists = 0;
+  views.configureApi({ ...views.api, trace: async () => [prompt, { ...prompt, ts: prompt.ts + 1, detail: { kind: "prompt", text: "newer prompt" } }],
+    sessions: async () => { lists++; throw new views.ApiError(0, "report_pressure", views.reportPressureCopy); } });
+  await show({ ...props, live: { state: "live", seq: 1 } });
+  await waitFor(dom, () => container.textContent.includes("newer prompt"), "refreshed trace");
+  assert.deepEqual([lists, runtime()], [1, before]);
 });

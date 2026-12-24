@@ -8,6 +8,8 @@ import type { IngestPrincipal } from "./types.ts";
 declare global { interface Crypto { DigestStream: typeof DigestStream } }
 
 const MAX_REPORT_BYTES = 512 * 1024 * 1024;
+/** What writeReportPart spends on one new part. */
+const PART_CALLS = 12;
 const omitted = (value: unknown) => value === undefined || typeof value === "function" || typeof value === "symbol";
 /** Report DTOs are plain JSON values; preserve native object order and undefined semantics. */
 function* tokens(value: unknown): Generator<string> {
@@ -34,13 +36,14 @@ function* tokens(value: unknown): Generator<string> {
 }
 /** Bound memory by one string token and one encrypted part, not the expanded full report. */
 export async function writeReportResult(
-  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown,
+  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown, callsLeft: number,
 ) {
   const digest = new crypto.DigestStream("SHA-256"), writer = digest.getWriter();
   const encoder = new TextEncoder();
   let buffer = new Uint8Array(REPORT_PART_BYTES), size = 0, bytes = 0, parts = 0;
   const flush = async () => {
     if (size === 0) return;
+    if ((callsLeft -= PART_CALLS) < 0) throw new ReportError("report_pressure");
     const part = buffer.subarray(0, size);
     await writer.write(part);
     await writeReportPart(env, principal, job, "result", parts++, part);

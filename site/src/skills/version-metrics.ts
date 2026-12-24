@@ -3,7 +3,7 @@ import {
   dashboardPaths, dashboardReportStatusSchema, dashboardResultPartSchema,
   type DashboardProfile, type DashboardSource,
 } from "../../../shared/dist/activity-dashboard.js";
-import { leftOutRecords, REPORT_EXPIRED } from "../../../shared/dist/report-retention.js";
+import { leftOutRecords, REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy } from "../../../shared/dist/report-retention.js";
 import {
   aggregateVersionMetrics, loadRecordsFromSteps, privateVersionUri,
   VERSION_METRICS_SESSION_CAP,
@@ -51,7 +51,8 @@ const envelopeSchema = z.looseObject({
   payload: z.unknown(),
 });
 
-const MAX_POLLS = 120;
+/** Five minutes: a device with a month of uploads can take two. */
+const MAX_POLLS = 300;
 const POLL_INTERVAL_MS = 1000;
 
 function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -137,7 +138,8 @@ export async function runQuery(profile: DashboardSource, query: Record<string, u
     if (status.jobId !== jobId) throw new VersionMetricsError(0, "활동 기록 보고서 식별 정보가 변경되었습니다.");
     switch (status.state) {
       case "failed":
-        throw new VersionMetricsError(0, "활동 기록 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.", status.error);
+        throw new VersionMetricsError(0, status.error === REPORT_PRESSURE ? reportPressureCopy :
+          "활동 기록 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.", status.error);
       case "complete":
         if (status.pending) throw new VersionMetricsError(0, "활동 기록 보고서의 완료 상태가 올바르지 않습니다.");
         return readReportPayload(status, profile, signal);

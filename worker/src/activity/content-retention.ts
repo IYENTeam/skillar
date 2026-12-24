@@ -53,6 +53,28 @@ export async function sourceBatchExpiry(
     z.object({ created_at: z.number().nullable() }).parse(uploaded).created_at);
 }
 
+/** The rule of sourceBatchExpiry for many batches of one device, with every grant read once. */
+export async function deviceGrants(env: ContentEnv, principal: IngestPrincipal) {
+  const rows = z.array(z.object({ version: z.number().int(), consent_json: z.string() })).parse(
+    (await env.ACCOUNTS.prepare(`SELECT version,consent_json FROM device_consents
+      WHERE account_id=? AND generation=? AND device_id=? ORDER BY version`)
+      .bind(principal.accountId, principal.generation, principal.deviceId).all()).results);
+  const saved = new Map(rows.map(row => [row.version, row])), latest = rows.at(-1) ?? null;
+  const days = new Map<number, number>();
+  return {
+    consent: (version: number) => {
+      const row = saved.get(version);
+      return row === undefined ? null : consentSchema.parse(JSON.parse(row.consent_json));
+    },
+    expiry(version: number, created: number | null): number {
+      if (created === null) return 0;
+      let kept = days.get(version);
+      if (kept === undefined) days.set(version, kept = grantExpiry(saved.get(version) ?? null, latest, 0));
+      return kept === 0 ? 0 : Math.min(8_640_000_000_000_000, created + kept);
+    },
+  };
+}
+
 /** 출처의 현재 동의가 허용하는 보존 일수(없거나 managed-content가 아니면 null). */
 async function contentRetentionDays(
   env: ContentEnv, scope: readonly [string, number, string, string],

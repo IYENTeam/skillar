@@ -10,7 +10,8 @@ import {
 } from "./content-db.ts";
 import type { ContentEnv } from "./content-env.ts";
 import { ContentStorageError } from "./content-keys.ts";
-import { readChunkBytes } from "./content-objects.ts";
+import type { ManagedKey } from "./crypto.ts";
+import { openChunk, readChunkBytes } from "./content-objects.ts";
 import { requireChunkReadable, sourceBatchExpiry } from "./content-retention.ts";
 import { commitActivityBatch } from "./ledger.ts";
 import { ActivityLedgerError, receiptSchema } from "./types.ts";
@@ -26,14 +27,16 @@ const manifestSchema = z.strictObject({
 }).readonly();
 type Manifest = z.infer<typeof manifestSchema>;
 
-async function assemble(env: ContentEnv, principal: IngestPrincipal, manifest: Manifest) {
+async function joinParts(
+  manifest: Manifest, readPart: (part: Parameters<typeof openChunk>[2]) => Promise<Uint8Array>,
+): Promise<unknown> {
   const plaintext = new Uint8Array(manifest.totalBytes);
   let offset = 0;
   for (const [index, part] of manifest.chunks.entries()) {
     if (part.index !== index || offset + part.bytes > plaintext.length) {
       throw new ContentStorageError("content_conflict", 409);
     }
-    const bytes = await readChunkBytes(env, principal, {
+    const bytes = await readPart({
       object_key: part.objectKey, key_version: String(part.keyVersion), revision: part.revision,
       plaintext_hash: part.plaintextHash, bytes: part.bytes,
     });
@@ -43,9 +46,20 @@ async function assemble(env: ContentEnv, principal: IngestPrincipal, manifest: M
   if (offset !== plaintext.length || await contentDigest(plaintext) !== manifest.contentHash) {
     throw new ContentStorageError("content_conflict", 409);
   }
-  const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext));
+}
+
+async function assemble(env: ContentEnv, principal: IngestPrincipal, manifest: Manifest) {
+  const value = await joinParts(manifest, part => readChunkBytes(env, principal, part));
   for (const part of manifest.chunks) await requireChunkReadable(env, principal, part.objectKey);
   return value;
+}
+
+/** All content hashes are checked here; one check of fence, consent and retention may cover many calls. */
+export function openBatchContent(
+  env: ContentEnv, principal: IngestPrincipal, manifestJson: string, readKey: (version: number) => Promise<ManagedKey>,
+): Promise<unknown> {
+  return joinParts(manifestSchema.parse(JSON.parse(manifestJson)), part => openChunk(env, principal, part, readKey));
 }
 
 export async function acceptContentBatch(
