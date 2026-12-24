@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { dashboardResultPartSchema, type DashboardReportStatus } from "../../shared/activity-dashboard";
-import { ApiError } from "./api";
+import { leftOutRecords } from "../../shared/report-retention";
+import { ApiError, markPartial } from "./api";
 
 export const cloudError = (code: string, message: string) => new ApiError(0, code, message);
 const envelopeSchema = z.object({
@@ -51,5 +52,5 @@ export async function readCloudReport<T>(
   }
   // DTOs are produced by the same shared analysis implementation as the local API.
   const decoded: { payload: T } = JSON.parse(text);
-  return decoded.payload;
+  return leftOutRecords(envelope.coverage) ? markPartial(decoded.payload) : decoded.payload;
 }

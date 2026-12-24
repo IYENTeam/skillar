@@ -3,6 +3,7 @@ import {
   dashboardPaths, dashboardReportStatusSchema, dashboardResultPartSchema,
   type DashboardProfile, type DashboardSource,
 } from "../../../shared/dist/activity-dashboard.js";
+import { leftOutRecords, REPORT_EXPIRED } from "../../../shared/dist/report-retention.js";
 import {
   aggregateVersionMetrics, loadRecordsFromSteps, privateVersionUri,
   VERSION_METRICS_SESSION_CAP,
@@ -12,10 +13,12 @@ import {
 /** Failure from the activity query API; message is user-facing Korean, never server text. */
 export class VersionMetricsError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code: string | null;
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = "VersionMetricsError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -44,6 +47,7 @@ const envelopeSchema = z.looseObject({
   sourceCapturedAt: z.number(),
   sourceReceivedAt: z.number().nullable(),
   pending: z.literal(false),
+  coverage: z.unknown(),
   payload: z.unknown(),
 });
 
@@ -87,8 +91,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+type Report = { readonly payload: unknown; readonly partial: boolean };
+
 /** Assemble one cloud report with the same integrity checks as local/dashboard cloud-report. */
-async function readReportPayload(status: z.output<typeof dashboardReportStatusSchema>, profile: DashboardSource, signal: AbortSignal): Promise<unknown> {
+async function readReportPayload(status: z.output<typeof dashboardReportStatusSchema>, profile: DashboardSource, signal: AbortSignal): Promise<Report> {
   const result = status.result;
   if (result === null || result.bytes > 512 * 1024 * 1024) {
     throw new VersionMetricsError(0, "활동 기록 보고서 구성 정보가 올바르지 않습니다.");
@@ -119,10 +125,10 @@ async function readReportPayload(status: z.output<typeof dashboardReportStatusSc
       envelope.sourceCapturedAt !== status.sourceCapturedAt || envelope.sourceReceivedAt !== status.sourceReceivedAt) {
     throw new VersionMetricsError(0, "활동 기록 보고서 버전 검증에 실패했습니다.");
   }
-  return envelope.payload;
+  return { payload: envelope.payload, partial: leftOutRecords(envelope.coverage) };
 }
 
-export async function runQuery(profile: DashboardSource, query: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+export async function runQuery(profile: DashboardSource, query: Record<string, unknown>, signal: AbortSignal): Promise<Report> {
   let status = dashboardReportStatusSchema.parse(await post(dashboardPaths.query, {
     profile, requestId: crypto.randomUUID(), query, tz: "Asia/Seoul",
   }, signal));
@@ -131,7 +137,7 @@ export async function runQuery(profile: DashboardSource, query: Record<string, u
     if (status.jobId !== jobId) throw new VersionMetricsError(0, "활동 기록 보고서 식별 정보가 변경되었습니다.");
     switch (status.state) {
       case "failed":
-        throw new VersionMetricsError(0, "활동 기록 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
+        throw new VersionMetricsError(0, "활동 기록 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.", status.error);
       case "complete":
         if (status.pending) throw new VersionMetricsError(0, "활동 기록 보고서의 완료 상태가 올바르지 않습니다.");
         return readReportPayload(status, profile, signal);
@@ -144,14 +150,20 @@ export async function runQuery(profile: DashboardSource, query: Record<string, u
   }
 }
 
-async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<readonly SessionRowLike[]> {
-  const payload = await runQuery(profile, { kind: "sessions", filter: { from, to, skill: [uri] } }, signal);
-  return sessionsPayloadSchema.parse(payload);
+async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<{ readonly rows: readonly SessionRowLike[]; readonly partial: boolean; readonly expired: boolean }> {
+  try {
+    const { payload, partial } = await runQuery(profile, { kind: "sessions", filter: { from, to, skill: [uri] } }, signal);
+    return { rows: sessionsPayloadSchema.parse(payload), partial, expired: false };
+  } catch (error) {
+    // One source past its retention must not hide the versions read on the others.
+    if (error instanceof VersionMetricsError && error.code === REPORT_EXPIRED) return { rows: [], partial: true, expired: true };
+    throw error;
+  }
 }
 
-async function queryTrace(profile: DashboardSource, sessionId: string, signal: AbortSignal): Promise<readonly TraceStepLike[]> {
-  const payload = await runQuery(profile, { kind: "trace", sessionId }, signal);
-  return tracePayloadSchema.parse(payload);
+async function queryTrace(profile: DashboardSource, sessionId: string, signal: AbortSignal): Promise<{ readonly steps: readonly TraceStepLike[]; readonly partial: boolean }> {
+  const { payload, partial } = await runQuery(profile, { kind: "trace", sessionId }, signal);
+  return { steps: tracePayloadSchema.parse(payload), partial };
 }
 
 export function loadRecords(payload: readonly TraceStepLike[]): readonly LoadRecord[] {
@@ -167,13 +179,15 @@ export async function readVersionMetrics(
   profiles: readonly DashboardProfile[], skillId: string, digest: string,
   from: number, to: number, signal: AbortSignal,
   cap = VERSION_METRICS_SESSION_CAP,
-): Promise<VersionMetrics> {
+): Promise<VersionMetrics & { readonly partial: boolean; readonly expired: boolean }> {
   const uri = privateVersionUri(skillId, digest);
   const perSource = await Promise.all(profiles.map(async (profile) => {
     const source: DashboardSource = { deviceId: profile.deviceId, sourceDomain: profile.sourceDomain };
-    const rows = await querySessions(source, uri, from, to, signal);
-    return { source, rows };
+    return { source, ...await querySessions(source, uri, from, to, signal) };
   }));
+  let partial = perSource.some(source => source.partial);
+  // Nothing could be read at all: the counts below are unknown, not zero.
+  const expired = perSource.length > 0 && perSource.every(source => source.expired);
   const candidates: SessionCandidate[] = [];
   const candidateSource = new Map<string, DashboardSource>();
   for (const { source, rows } of perSource) {
@@ -190,11 +204,13 @@ export async function readVersionMetrics(
     const source = candidateSource.get(row.key);
     if (source === undefined) { traces.set(row.key, { kind: "failed" }); return; }
     try {
-      traces.set(row.key, { kind: "ok", steps: await queryTrace(source, row.sessionId, signal) });
+      const trace = await queryTrace(source, row.sessionId, signal);
+      partial ||= trace.partial;
+      traces.set(row.key, { kind: "ok", steps: trace.steps });
     } catch (error) {
       if (isMetricsUnauthorized(error) || (error instanceof DOMException && error.name === "AbortError")) throw error;
       traces.set(row.key, { kind: "failed" });
     }
   }));
-  return aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap);
+  return { ...aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap), partial, expired };
 }

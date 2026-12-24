@@ -1,7 +1,9 @@
 import { kstDay } from "../time";
 import { useEffect, useMemo, useState } from "react";
-import type { FlowListEntry, RuntimeId } from "../../src/types.js";
-import { api, ApiError, type SessionListRow, type Stats } from "../api";
+import type { FlowListDto, RuntimeId } from "../../src/types.js";
+import { retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, type SessionListRow, type Stats } from "../api";
+import { PartialNotice } from "../components/analysis";
 import { installStyles } from "../charts/sankey";
 import {
   RUNTIME_IDS, RUNTIME_LABEL,
@@ -167,17 +169,26 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   const Title = embedded || detail ? "h2" : "h1";
   const Results = embedded ? "div" : "main";
   const filterKey = serializeFilter(route.filter);
-  const [rows, setRows] = useState<SessionListRow[]>();
+  const [matched, setMatched] = useState<SessionListRow[]>();
   const [facetRows, setFacetRows] = useState<SessionListRow[]>();
   const [facetsOpen, setFacetsOpen] = useState(false);
   const narrow = useNarrow();
   const [stats, setStats] = useState<Stats>();
-  const [flows, setFlows] = useState<readonly FlowListEntry[]>();
+  const [flowList, setFlowList] = useState<FlowListDto>();
   const [error, setError] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(true);
   const [active, setActive] = useState(route.sessionId);
   useEffect(() => setActive(route.sessionId), [route.sessionId]);
+  const flows = flowList?.flows;
+  // 작업 공간 필터: 선택한 흐름/작업 공간의 세션 ID 목록으로 좁힌다(구 작업 공간 화면 병합분).
+  const workspace = route.workspace ? flows?.find(item => item.id === route.workspace) : undefined;
+  const workspaceMissing = route.workspace !== undefined && matched !== undefined && workspace === undefined;
+  const rows = useMemo(() => {
+    if (!route.workspace) return matched;
+    const ids = new Set(workspace?.sessionIds);
+    return matched?.filter(row => ids.has(row.id));
+  }, [matched, route.workspace, workspace]);
   const ordered = useMemo(() => sortSessions(rows ?? [], route.sort), [rows, route.sort]);
   useEffect(() => { if (rows !== undefined && !detail) onRows?.(ordered); }, [ordered, detail, onRows]);
 
@@ -196,29 +207,27 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       Promise.resolve().then(() => api.flows({ automated: route.filter.automated })).catch(() => undefined)])
       .then(([nextRows, nextStats, nextFlows]) => {
         if (cancelled) return;
-        // 작업 공간 필터: 선택한 흐름/작업 공간의 세션 ID 목록으로 좁힌다(구 작업 공간 화면 병합분).
-        const entry = route.workspace ? nextFlows?.flows.find(item => item.id === route.workspace) : undefined;
-        const workspaceIds = entry ? new Set(entry.sessionIds) : undefined;
-        setFlows(nextFlows?.flows);
+        setFlowList(nextFlows);
         setFacetRows(nextRows);
-        setRows(nextRows.filter(row => (detail || matchesFilter(row, route.filter)
-          && (!route.filter.skill || readSkills(row).some(uri => route.filter.skill?.includes(uri))))
-          && (!workspaceIds || workspaceIds.has(row.id))));
+        setMatched(nextRows.filter(row => detail || matchesFilter(row, route.filter)
+          && (!route.filter.skill || readSkills(row).some(uri => route.filter.skill?.includes(uri)))));
         setStats(nextStats);
         setError(undefined);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof ApiError && err.status === 403 ? "permission" : "failed");
-          if (err instanceof ApiError && err.status === 403) { setRows(undefined); setFacetRows(undefined); setStats(undefined); }
+          setError(err instanceof ApiError && err.status === 403 ? "permission" : isExpired(err) ? "expired" : "failed");
+          if (err instanceof ApiError && err.status === 403) { setMatched(undefined); setFacetRows(undefined); setStats(undefined); }
         }
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [filterKey, refresh]);
 
-  const failure = error && <Alert variant="destructive" announce action={
+  const failure = error === "expired" ? <EmptyState title={retentionCopy.all} /> : error && <Alert variant="destructive" announce action={
     <button type="button" className="btn" onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
   }>{error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</Alert>;
+  // The session beside this list already says the retention period has passed.
+  if (detail && error === "expired") return null;
   if (detail && error) return <section className="session-picker" role="group" aria-label="세션 목록 다시 시도" tabIndex={0} aria-busy={busy}
     onKeyDown={event => {
       if (event.key !== "Enter") return;
@@ -230,6 +239,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   </section>;
   if (detail) return <section aria-busy={busy}>
     {failure}
+    {isPartial(facetRows) && <p className="pe-muted">{retentionCopy.partial}</p>}
     {busy && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
     {rows && <div className="session-picker" role="listbox" aria-label="세션 목록" tabIndex={0}
       aria-activedescendant={rows.some(row => row.id === active) ? `session-option-${encodeURIComponent(active ?? "")}` : undefined}
@@ -268,6 +278,10 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   let body;
   if (rows === undefined) {
     body = null;
+  } else if (workspaceMissing) {
+    body = <EmptyState title="선택한 작업 공간을 찾을 수 없습니다"
+      description="작업 공간 기록을 확인할 수 없어 세션을 고를 수 없습니다. 작업 공간 필터를 해제하면 다른 세션을 볼 수 있습니다."
+      action={<button type="button" className="btn" onClick={() => navigate({ ...route, workspace: undefined })}>작업 공간 필터 해제</button>} />;
   } else if (rows.length === 0 && stats && stats.lastEventTs === undefined) {
     body = <WaitingEmpty stats={stats} />;
   } else if (rows.length === 0 && !isEmptyFilter(route.filter)) {
@@ -286,6 +300,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       <SessionToolbar route={route} navigate={navigate} count={rows?.length} facetsOpen={facetsOpen} sheet={narrow}
         toggleFacets={() => setFacetsOpen(value => !value)} />
       {failure}
+      {(isPartial(facetRows) || isPartial(flowList)) && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
       <div className="sessions-body" data-facets-open={facetsOpen}>
         {facetRows && !(narrow && facetsOpen) && <SessionFacets rows={facetRows} route={route} navigate={navigate} flows={flows} />}

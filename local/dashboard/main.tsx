@@ -4,12 +4,13 @@ import { Theme } from "@astryxdesign/core/theme";
 import { skillarTheme } from "./design/skillar-theme/dist/skillar.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Filter } from "../src/types.js";
-import { api, fixtureVariant, type LiveState, type SessionListRow } from "./api";
+import { api, fixtureVariant, isPartial, type LiveState, type SessionListRow } from "./api";
 import {
   DOW_LABEL, FILTER_KEYS, RUNTIME_LABEL, STATE_LABEL, buildHash, parseHash, skillName, withoutFilterKey,
   type FilterKey, type LiveInfo, type Route, type View,
 } from "./state";
 import { SessionsView } from "./views/sessions";
+import { retentionCopy } from "../../shared/report-retention";
 import { HostedSessionsView, useHostedConfigured } from "./views/hosted-sessions";
 import { TraceView } from "./views/trace";
 import { DashboardView } from "./views/dashboard";
@@ -97,22 +98,24 @@ function FilterChips({ route, navigate }: { route: Route; navigate: (next: Route
 export const AUTOMATED_EXPLAINER =
   "직접 시작하지 않은 세션입니다. Codex 대화 제목, herdr 패널 요약, 예약 작업, 메모리 검토·정리 작업, 요청문이나 스킬 활동이 없는 세션을 포함합니다. 표시를 켜기 전에는 모든 화면에서 숨깁니다.";
 
-function AutomatedToggle({ route, navigate, live }: { route: Route; navigate: (next: Route) => void; live: LiveInfo }) {
+export function AutomatedToggle({ route, navigate, live }: { route: Route; navigate: (next: Route) => void; live: LiveInfo }) {
   const [hidden, setHidden] = useState(0);
+  const [partial, setPartial] = useState(false);
   const { automated: _shown, ...base } = route.filter;
   const baseKey = buildHash({ view: "sessions", filter: base });
   useEffect(() => {
     let cancelled = false;
-    api.stats(base).then((stats) => { if (!cancelled) setHidden(stats.automatedSessions ?? 0); }, () => { if (!cancelled) setHidden(0); });
+    api.stats(base).then((stats) => { if (!cancelled) { setHidden(stats.automatedSessions ?? 0); setPartial(isPartial(stats)); } }, () => { if (!cancelled) setHidden(0); });
     return () => { cancelled = true; };
   }, [baseKey, live.seq]);
   if (route.filter.automated !== undefined || hidden === 0) return null;
-  return (
+  return <>
     <button type="button" className="btn" data-automated-toggle title={AUTOMATED_EXPLAINER}
       onClick={() => navigate({ ...route, filter: { ...route.filter, automated: "include" } })}>
       {`자동 실행 세션 ${hidden}개 숨김 \u00b7 표시`}
     </button>
-  );
+    {partial && <span className="pe-muted">{retentionCopy.partial}</span>}
+  </>;
 }
 
 const VIEW_LABEL: Record<View, string> = {

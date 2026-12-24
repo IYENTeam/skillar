@@ -7,6 +7,7 @@ import {
   type DashboardSource, type DashboardReportStatus,
 } from "../../shared/activity-dashboard";
 import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activity-events";
+import { REPORT_EXPIRED, retentionCopy } from "../../shared/report-retention";
 import type { ActivityQuery } from "../../shared/activity-query";
 import type { Filter } from "../src/types.js";
 import { ApiError, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
@@ -170,7 +171,8 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
         options.onReport?.(status);
         signal.throwIfAborted();
         switch (status.state) {
-          case "failed": throw cloudError(status.error ?? "cloud_failed", "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
+          case "failed": throw cloudError(status.error ?? "cloud_failed", status.error === REPORT_EXPIRED ? retentionCopy.all :
+            "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
           case "complete":
             if (status.pending) throw cloudError("cloud_integrity", "클라우드 보고서의 완료 상태가 올바르지 않습니다.");
             return readCloudReport<T>(status, (part) => post(dashboardPaths.reportResult, { profile: source, jobId, part }), signal);
