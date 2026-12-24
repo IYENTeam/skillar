@@ -103,7 +103,7 @@ export function LibraryPanel(props: LibraryProps) {
     ? "활동 기록 응답 형식이 맞지 않아 지금은 사용할 수 없어요."
     : activity?.kind === "unavailable" && activity.reason === "unavailable"
       ? "지금은 읽기 기록을 확인할 수 없어요."
-      : activity?.kind === "unavailable" && activity.incomplete === true
+      : activity?.incomplete === true
         ? EXPIRED_EMPTY_NOTICE
         : "읽기 기록이 쌓이면 사용할 수 있어요.";
   const groups = [
@@ -123,6 +123,7 @@ export function LibraryPanel(props: LibraryProps) {
       id: "agent", label: `읽은 에이전트 · 최근 ${view.period}일 · KST`,
       values: [...agentCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"))
         .map(([id, count]) => ({ id, label: id, count })),
+      ...(activityMap.size === 0 ? { disabledNote: activityNote } : {}),
     }]),
     { id: "day", label: "최근 변경 기간 · KST", values: CHANGED_BUCKET_IDS.map(id => ({
       id, label: CHANGED_BUCKET_LABEL[id],

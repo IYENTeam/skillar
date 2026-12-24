@@ -372,6 +372,9 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
   const close = () => navigate({ ...route, peek: undefined, event: undefined });
   const report = buildHash({ ...route, view: "trace", sessionId, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
+  // The heading has the day of the last event, so the first row shows its own date when the session began on another day.
+  const lastEventMs = row?.lastEventMs ?? events.at(-1)?.timestampMs;
+  const severalDays = events[0] !== undefined && lastEventMs !== undefined && kstDay(events[0].timestampMs) !== kstDay(lastEventMs);
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
   const detailKind = active === undefined ? null : detailKindOf(active);
   const eventKey = active?.entityKey;
@@ -458,8 +461,8 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
         <ol className="hs-timeline">{visible.map((event, at) => {
           const text = eventText(rowDetails.get(event.entityKey), skillNames);
-          // The first row compares with the first loaded event, so a filter cannot hide that the day changed.
-          const newDay = kstDay((visible[at - 1] ?? events[0]!).timestampMs) !== kstDay(event.timestampMs);
+          const previous = visible[at - 1];
+          const newDay = previous === undefined ? severalDays : kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
           return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
           {newDay && <p className="hs-timeline-date"><time dateTime={new Date(event.timestampMs).toISOString()}>{day(event.timestampMs)}</time></p>}
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
