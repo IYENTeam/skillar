@@ -32,6 +32,8 @@ jobs:
             clients/cloudflare-agents/package-lock.json
           shared: "true"
       - run: bun scripts/check-env-parity.mjs
+      - name: Test production binding gate with synthetic responses
+        run: bun test scripts/production-bindings.test.mjs
       - run: bun run typecheck
         working-directory: shared
       - run: bun install --frozen-lockfile && bun run typecheck
