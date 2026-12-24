@@ -63,7 +63,7 @@ export function SkillView(controller: ReturnType<typeof useSkillController>) {
     h("div", { className: "skill-title-text" },
       h("h2", { id: "skill-title", ref: heading, tabIndex: -1 }, name || "스킬"),
       h("div", { className: "skill-title-meta" },
-        h("p", { className: "note skill-description" }, detail?.skill.description ?? summary?.description),
+        h("p", { className: "note skill-description", title: detail?.skill.description ?? summary?.description }, detail?.skill.description ?? summary?.description),
         detail && digest && h(VersionPicker, { detail, digest, onSelect: selectVersion }))));
   if (detailState.status === "gone") return h("section", { className: "skill", "aria-labelledby": "skill-title" },
     panelHead, h("p", { className: "note", role: "status" }, detailState.message),
