@@ -21,7 +21,11 @@ for (const [stage, makeResponse, expected] of [
   ["response_json", () => new Response("private-response"), { httpStatus: 200 }],
   ["content_type", () => response(null), { httpStatus: 200, completionId }],
   ["content_empty", () => response("  "), { httpStatus: 200, completionId }],
-  ["content_json", () => response("private-response", "chatcmpl_private-id"), { httpStatus: 200 }],
+  ["content_prose", () => response("private-response", "chatcmpl_private-id"), { httpStatus: 200 }],
+  ["content_fence", () => response("```\nprivate-response\n```"), { httpStatus: 200, completionId }],
+  ["content_json", () => response('[{"id":0,"reason":"private-reason"},]'), { httpStatus: 200, completionId }],
+  ["content_cut", () => response('```json\n[{"id":0,"reason":"private-rea'), { httpStatus: 200, completionId }],
+  ["content_multiple", () => response('[{"id":0,"reason":"a"}] or [{"id":0,"reason":"b"}]'), { httpStatus: 200, completionId }],
   ["content_shape", () => response('{}'), { httpStatus: 200, completionId }],
   ["candidate_ids", () => response('[{"id":1,"reason":"private-reason"}]'), { httpStatus: 200, completionId }],
 ]) {
@@ -90,6 +94,59 @@ for (const afterHeaders of [false, true]) {
       ...(afterHeaders ? { headersElapsedMs: 100, httpStatus: 200 } : {}) }]);
   });
 }
+
+const selection = '[{"id":1,"reason":"see [0] and \\"{\\""}]';
+const candidates = [candidate, { ...candidate, name: "second" }];
+const select = async (content, overrides = {}) => {
+  const reports = [];
+  const result = await selectSkills({ ...options, candidates: () => candidates, ...overrides,
+    fetcher: async () => response(content), onProviderDiagnostic: report => reports.push(report) })
+    .then(({ matches }) => matches.map(match => candidates.indexOf(match)), error => {
+      assert.ok(error instanceof SearchProviderError);
+      return "refused";
+    });
+  return { result, report: reports[0] };
+};
+
+for (const [name, content, answer] of [
+  ["a json fence", `\`\`\`json\n${selection}\n\`\`\``, "fence"],
+  ["a fence with text around it", `Here you are:\n\`\`\`\n${selection}\n\`\`\`\nDone.`, "fence"],
+  ["text before", `For [PR 코드 리뷰] and {this task}:\n${selection}`, "prose"],
+  ["text after", `${selection}\n\nBoth fit the "next" action.`, "prose"],
+  ["an array of another shape beside it", `Tags ["a"] and [3]: ${selection}`, "prose"],
+]) {
+  test(`an answer with one array inside ${name} is accepted`, async () => {
+    const { result, report } = await select(content);
+    assert.deepEqual(result, [1]);
+    assert.equal(report.outcome, "success");
+    assert.equal(report.answer, answer);
+    assert.equal(JSON.stringify(report).includes("see"), false);
+  });
+}
+
+for (const [name, content, stage] of [
+  ["two different arrays", `${selection} or [{"id":0,"reason":"x"}]`, "content_multiple"],
+  ["an empty array and a selection", `[] or ${selection}`, "content_multiple"],
+  ["a selection followed by a cut one", `${selection} or [{"id":0,"rea`, "content_cut"],
+  ["an array inside a fenced object", `\`\`\`json\n{"rejected":${selection}}\n\`\`\``, "content_fence"],
+  ["an array inside a cut object", `Result: {"rejected":${selection},"sel`, "content_cut"],
+  ["an array inside another array", `Result: [${selection}]`, "content_prose"],
+  ["bare IDs where reasons were asked for", "Take [1].", "content_prose"],
+  ["only unknown IDs", 'Take [{"id":9,"reason":"x"}].', "candidate_ids"],
+]) {
+  test(`an answer with ${name} is refused`, async () => {
+    const { result, report } = await select(content);
+    assert.equal(result, "refused");
+    assert.equal(report.stage, stage);
+  });
+}
+
+test("embedded answers without reasons keep the ID checks", async () => {
+  const plain = { explain: false };
+  assert.deepEqual((await select("```json\n[1, 9, 1, 0]\n```", plain)).result, [1, 0]);
+  assert.deepEqual((await select("None match: []", plain)).result, []);
+  assert.equal((await select("[1] or [0]", plain)).report.stage, "content_multiple");
+});
 
 test("no eligible candidates skips provider diagnostics", async () => {
   const result = await selectSkills({ ...options, candidates: () => [],

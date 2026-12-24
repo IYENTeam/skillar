@@ -9,6 +9,8 @@ export interface PrivateSkillsEnv {
   readonly PRIVATE_SKILL_CATALOG?: DurableObjectNamespace;
   readonly PRIVATE_SKILLS_ENABLED?: string;
   readonly MCP_SEARCH_PROVIDER_DIAGNOSTICS?: string;
+  readonly SEARCH_ALERT_MAILBOX_URL?: string;
+  readonly SEARCH_ALERT_MAILBOX_TOKEN?: string;
   readonly ACTIVITY_INGEST_ENABLED?: string;
   readonly CONTENT_KEYRING?: string;
   readonly PUBLIC_ORIGIN?: string;
