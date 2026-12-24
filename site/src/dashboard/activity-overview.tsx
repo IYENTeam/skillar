@@ -7,7 +7,8 @@ import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../sk
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
-import { formatWhen, shortId } from "./status";
+import { Icon } from "../../../local/dashboard/components/icons";
+import { formatWhen } from "./status";
 import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
 import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
@@ -24,7 +25,7 @@ type TrendDay = { date: number; counts: { searches: number; reads: number } | nu
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
@@ -33,16 +34,15 @@ const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
 type Period = "7" | "30" | "90";
 
-async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, expire: () => void): Promise<SkillRanking> {
+async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, catalogNames: Promise<ReadonlyMap<string, string>>, expire: () => void): Promise<SkillRanking> {
   try {
-    const [usage, catalog] = await Promise.all([
+    const [usage, names] = await Promise.all([
       Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
         profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
       }, signal)))),
-      readCatalog(signal),
+      catalogNames,
     ]);
     if (usage.some(result => result.coverage === "pending_backfill")) return { kind: "pending" };
-    const names = new Map(catalog.skills.map(skill => [skill.skillId as string, skill.name]));
     const byKey = new Map<string, TopSkill>();
     for (const result of usage) for (const { skillUri, reads } of result.rows) {
       if (reads === 0) continue;
@@ -84,7 +84,8 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
   }
   const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
   try {
-    const [result, recentPages, top] = await Promise.all([
+    const catalogNames = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill.name])));
+    const [result, recentPages, top, names] = await Promise.all([
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {
         const { deviceId, sourceDomain } = active[index];
@@ -92,7 +93,8 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
         const page = await source.sessionIndex.list({ activityWindow: window }, { limit: recentLimit }, signal);
         return page.sessions.map(session => ({ ...session, source: key }));
       })).catch(() => null),
-      readTopSkills(active, days, signal, expire),
+      readTopSkills(active, days, signal, catalogNames, expire),
+      catalogNames.catch(() => new Map<string, string>()),
     ]);
     const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
     const incompleteDays = new Set(counting.results.flatMap(({ result }) => result.incompleteDays ?? []));
@@ -114,7 +116,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, omitted: counting.omitted, hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -143,7 +145,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
   return <section className="activity-overview" aria-labelledby="activity-overview-title">
     <div className="activity-overview__heading">
       <div className="activity-overview__hero"><img src="/dashboard-art/overview.png" alt="" /><h1 id="activity-overview-title">활동 개요</h1></div>
-      <label><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
+      <label className="activity-overview__period"><Icon name="calendar" size={24} /><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
         const next = event.currentTarget.value;
         if (next === "7" || next === "30" || next === "90") {
           setPeriod(next); setAttempt(value => value + 1);
@@ -199,11 +201,12 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           : result.recent.length === 0 ? <p className="note">선택 기간에 세션이 없습니다.</p>
           : <ul>{result.recent.map(session => {
             const skillId = session.skills[0]?.skillId;
-            const skill = result.top.kind === "ready" ? result.top.rows.find(row => row.key === skillId)?.name : undefined;
             return <li key={JSON.stringify([session.source, session.sessionId])}>
             <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
               <strong>{runtimeLabel(session.runtime)}</strong>
-              <span className="activity-overview__session-meta"><code>{skill ?? shortId(session.sessionId)}</code><time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
+              <span className="activity-overview__session-meta">{skillId === undefined
+                ? <span className="activity-overview__session-skill" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
+                : <span className="activity-overview__session-skill">{hostedSkillLabel(skillId, result.names)}</span>}<time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
             </a>
             <span className="activity-overview__recent-icon" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 5h16v14H4zM7 9l3 3-3 3m5 0h4"/></svg>

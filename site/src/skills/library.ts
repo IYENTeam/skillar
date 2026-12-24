@@ -13,10 +13,10 @@ import { formatRelative, kstDay } from "../time.ts";
 import { iconEl } from "../icon";
 import { Button } from "../../../local/dashboard/foundation/controls/buttons";
 import {
-  CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
+  CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, knownCount, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
 } from "./activity-filters-core.ts";
 import type { SkillActivity } from "./activity-filters-core.ts";
-import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "./activity-filters.ts";
+import { absenceUnknown, EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "./activity-filters.ts";
 import type { LibraryActivity } from "./activity-filters.ts";
 
 export type LibraryProps = {
@@ -53,11 +53,15 @@ export function sortSkills(skills: readonly PrivateSkillSummary[], sort: SkillSo
 export const skillDay = (skill: PrivateSkillSummary): string => kstDay(skill.updatedAt);
 export function visibleSkills(
   skills: readonly PrivateSkillSummary[], view: SkillsView,
-  activity?: ReadonlyMap<string, SkillActivity>, now = Date.now(),
+  activity?: ReadonlyMap<string, SkillActivity>, now = Date.now(), incomplete = false,
 ) {
+  const inReadState = (skill: PrivateSkillSummary) => {
+    const state = readStateOf(activity?.get(skill.skillId), incomplete);
+    return state !== null && view.readStates.includes(state);
+  };
   return sortSkills(skills.filter(skill =>
     `${skill.name} ${skill.description}`.toLocaleLowerCase("ko").includes(view.q.toLocaleLowerCase("ko")) &&
-    (view.readStates.length === 0 || view.readStates.includes(readStateOf(activity?.get(skill.skillId)))) &&
+    (view.readStates.length === 0 || inReadState(skill)) &&
     (view.agents.length === 0 ||
       [...(activity?.get(skill.skillId)?.agents.keys() ?? [])].some(agent => view.agents.includes(agent))) &&
     (view.days.length === 0 || view.days.includes(changedBucket(skill.updatedAt, now)))), view.sort, view.descending);
@@ -81,7 +85,9 @@ export function LibraryPanel(props: LibraryProps) {
   const update = (next: SkillsView) => { setPageIndex(0); setView(next); props.onViewChange?.(next); };
   const activity = props.activity;
   const activityMap = activity?.kind === "ready" ? activity.bySkill : undefined;
+  const incomplete = absenceUnknown(activity);
   const now = Date.now();
+  const visible = visibleSkills(skills, view, activityMap, now, incomplete);
   const agentCounts = new Map<string, number>();
   if (activityMap !== undefined) {
     for (const skill of skills) {
@@ -111,7 +117,7 @@ export function LibraryPanel(props: LibraryProps) {
       id: "read", label: `읽힘 상태 · 최근 ${view.period}일 · KST`,
       values: READ_STATE_IDS.map(id => ({
         id, label: READ_STATE_LABEL[id],
-        count: skills.filter(skill => readStateOf(activityMap.get(skill.skillId)) === id).length,
+        count: skills.filter(skill => readStateOf(activityMap.get(skill.skillId), incomplete) === id).length,
       })),
     }, {
       id: "agent", label: `읽은 에이전트 · 최근 ${view.period}일 · KST`,
@@ -124,18 +130,18 @@ export function LibraryPanel(props: LibraryProps) {
   ];
   // 승인 제안서 3.3: 목록은 이름(+설명 한 줄)을 유지하고 "읽힘 · 노출", "읽은 에이전트", "최근 변경" 열을 더한다.
   // (이전 오너 피드백 ts 1795084225.603299 "이름만"은 승인된 제안 ts 1795260652.308149가 대체한다.)
-  // 읽힘·노출·에이전트는 평문 일별 집계의 조회 창(period) 값이고, 집계 전이거나 읽을 수 없으면 0이 아니라 "—"다.
-  const usage = (skill: PrivateSkillSummary) => activityMap?.get(skill.skillId);
+  // 읽힘·노출·에이전트는 평문 일별 집계의 조회 창(period) 값이고, 집계 전이거나 읽을 수 없거나 빠진 기록 때문에 0을 확정할 수 없으면 0이 아니라 "—"다.
+  const reads = (skill: PrivateSkillSummary) => activityMap === undefined ? null : knownCount(activityMap.get(skill.skillId)?.reads, incomplete);
   const field = (label: string, value: ComponentChildren) => h("span", { className: "skill-table-cell" },
     h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
   const columns: readonly TableColumn<PrivateSkillSummary>[] = [
     { id: "name", label: "스킬", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
-      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 24)), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
+      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 24)), h("span", { className: "skill-table-field", "aria-hidden": true }, "스킬"), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
     { id: "version", label: "현재 버전", value: skill => skill.head.digest,
       render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
-    { id: "usage", label: `최근 ${view.period}일 읽기`, value: skill => usage(skill)?.reads ?? -1,
-      render: skill => field(`최근 ${view.period}일 읽기`, activityMap === undefined ? h("span", { className: "pe-muted", title: activityNote }, "—") :
-        h("span", { className: "skill-table-usage" }, `${usage(skill)?.reads ?? 0}`)) },
+    { id: "usage", label: `최근 ${view.period}일 읽기`, value: reads,
+      render: skill => field(`최근 ${view.period}일 읽기`, reads(skill) === null ? h("span", { className: "pe-muted", title: activityMap === undefined ? activityNote : OMITTED_NOTICE }, "—") :
+        h("span", { className: "skill-table-usage" }, `${reads(skill)}`)) },
     { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", { className: "skill-row-updated" },
       h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, formatRelative(skill.updatedAt, now)),
       h("span", { className: "skill-row-arrow", "aria-hidden": true }, "›"))) },
@@ -161,7 +167,7 @@ export function LibraryPanel(props: LibraryProps) {
           ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) }),
       skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
         h("summary", null, "최근 변경일 분포 · KST"),
-        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visibleSkills(skills, view, activityMap), skills), height: 112 })));
+        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visible, skills), height: 112 })));
   return h("section", { className: "library", "aria-labelledby": "library-title" },
     h("h2", { id: "library-title", className: "sr-only", tabIndex: -1 }, "스킬 보관함"),
     h("div", { className: "skills-library-toolbar" }, props.tabs,
@@ -180,7 +186,7 @@ export function LibraryPanel(props: LibraryProps) {
         h("div", { hidden: status === "failed" && skills.length === 0 },
         h(DataTable<PrivateSkillSummary>, { caption: "스킬 보관함", hideCaption: true,
           busy: status === "loading",
-          rows: visibleSkills(skills, view, activityMap), columns, rowId: skill => `skill-row-${skill.skillId}`,
+          rows: visible, columns, rowId: skill => `skill-row-${skill.skillId}`,
           sort: { column: view.sort, direction: view.descending ? "descending" : "ascending" },
           onSort: next => {
             if (next.column === "name" || next.column === "updated") update({ ...view, sort: next.column, descending: next.direction === "descending" });
@@ -189,7 +195,7 @@ export function LibraryPanel(props: LibraryProps) {
           controls: false, density: "compact", compactPage: true,
           selectedId: selectedId === null ? null : `skill-row-${selectedId}`,
           onRowOpen: (skill, target) => onOpen(skill.skillId, target) })),
-        skills.length > 0 && visibleSkills(skills, view, activityMap).length === 0 && h("button", { className: "button secondary",
+        skills.length > 0 && visible.length === 0 && h("button", { className: "button secondary",
           type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제"))),
     props.optionsTarget ? createPortal(options, props.optionsTarget) : options,
     props.detail);

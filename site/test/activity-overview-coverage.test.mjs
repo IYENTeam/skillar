@@ -141,3 +141,41 @@ test("the counting panel uses the same omission notice", async t => {
   await waitFor(dom, () => !container.textContent.includes("불러오는 중"), "settled counting panel");
   assert.ok(container.textContent.includes("확인할 수 없는 기록은 집계에서 빠져 있습니다."));
 });
+
+for (const catalog of [true, false]) {
+  test(`recent sessions name their skill as the session list does (catalog ${catalog ? "readable" : "unreadable"})`, async t => {
+    const deviceId = "device-a", sourceDomain = "source-a";
+    const known = "12345678-1234-4123-8123-123456789abc", gone = "87654321-1234-4123-8123-123456789abc";
+    const uri = id => `skill://private/${id}/${"a".repeat(64)}/SKILL.md`;
+    const session = (n, ...uris) => ({ sessionId: `session-${n}`, lastEventMs: Date.now() - n * 60_000, runtime: "codex",
+      skills: uris.map(skillId => ({ skillId, digest: null, firstReadMs: 1, reads: 1 })) });
+    globalThis.__t10Cloud = () => ({
+      overview: async () => ({ sessions: 3, searches: 0, reads: 2, searchWithoutRead: 0, trend: [] }),
+      sessionIndex: { list: async () => ({ sessions: [session(1, uri(known), uri(gone)), session(2, uri(gone)), session(3)] }) }, dispose() {},
+    });
+    t.after(() => { delete globalThis.__t10Cloud; });
+    t.mock.method(globalThis, "fetch", async path => {
+      if (path === "/api/dashboard/profiles") return Response.json({
+        schemaVersion: 1, ingestEnabled: true,
+        devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+          mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+          scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+        } }],
+        profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+          journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+      });
+      if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+        hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+      // No usage rows: the name must not depend on the ranking beside it.
+      if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "current", omitted: false, rows: [] });
+      if (path === "/api/skills" && catalog) return Response.json({ revision: 1, skills: [{ skillId: known, name: "릴리스 노트",
+        description: "설명", head: { digest: "a".repeat(64), revision: 1 }, updatedAt: 1 }] });
+      return new Response(null, { status: 503 });
+    });
+    const { container, dom } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+    const names = () => container.querySelectorAll(".activity-overview__session-skill").map(node => node.textContent);
+    await waitFor(dom, () => container.textContent.includes("최근 세션"), "recent sessions panel");
+    assert.deepEqual(names(), [catalog ? "릴리스 노트" : "비공개 스킬 12345678", "비공개 스킬 87654321", "—"]);
+    assert.doesNotMatch(container.textContent, /session-\d/);
+  });
+}

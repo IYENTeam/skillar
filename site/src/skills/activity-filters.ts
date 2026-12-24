@@ -29,6 +29,12 @@ export type LibraryActivity =
   | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean; readonly incomplete?: boolean }
   | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean; readonly incomplete?: boolean };
 
+/** 기록이 없는 스킬을 "읽힘 기록 없음"으로 단정할 수 없는 상태: 조회 전·조회 불가이거나 빠진 기록이 있을 수 있다. */
+export function absenceUnknown(activity: LibraryActivity | undefined): boolean {
+  return activity === undefined || activity.kind === "loading" || activity.incomplete === true ||
+    (activity.kind === "unavailable" && activity.reason !== "empty");
+}
+
 export async function readLibraryActivity(
   profiles: readonly DashboardProfile[], skills: readonly PrivateSkillSummary[], signal: AbortSignal, days: 7 | 30 | 90 = 30,
 ): Promise<LibraryActivity> {
