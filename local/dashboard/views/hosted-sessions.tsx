@@ -297,7 +297,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
           <table className="sessions session-table hs-table" data-density={route.density ?? "compact"}>
             <caption className="sr-only">세션 기록. 최근 활동이 늦은 순입니다.</caption>
             <thead><tr>
-              <th scope="col" className="cell-hsactive" aria-sort="descending">최근 활동</th>
+              <th scope="col" className="cell-hsactive" aria-sort="descending">최근 활동 <span aria-hidden="true">↓</span></th>
               <th scope="col" className="cell-hsruntime">실행 환경</th>
               <th scope="col" className="cell-hssource">출처</th>
               <th scope="col" className="cell-hscounts">검색</th>

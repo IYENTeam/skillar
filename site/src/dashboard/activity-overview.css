@@ -20,6 +20,7 @@
   background-color: var(--dash-panel);
   font: inherit;
 }
+.activity-overview__period > svg { display: none; }
 .activity-overview a { color: inherit; text-decoration: none; }
 .activity-overview a:hover { text-decoration: underline; }
 .activity-overview__metrics { display: grid; grid-template-columns: 1.08fr repeat(3, 1fr); margin: 12px 0 0; padding: 0; }
@@ -27,13 +28,12 @@
 .activity-overview__metrics > div:first-child { padding-inline-start: 0; border: 0; }
 .activity-overview__metrics dt { color: var(--dash-muted); font-size: 14px; }
 .activity-overview__metrics dd { margin: 8px 0 0; font-size: 56px; font-weight: 750; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.activity-overview__metrics a { color: var(--dash-accent); }
 .activity-overview__status:not(:empty) { margin-block: 14px; }
 .activity-overview__lower { display: grid; grid-template-columns: 1fr 1fr; gap: 46px 76px; margin-top: 40px; }
 .activity-overview__panel { min-width: 0; margin: 0; }
 .activity-overview__panel:first-child { grid-column: 1 / -1; position: relative; }
 .activity-overview__chart { padding-bottom: 22px; }
-.activity-overview__legend { display: flex; gap: 20px; justify-content: flex-end; margin: -28px 0 16px; color: var(--dash-muted); }
+.activity-overview__legend { display: flex; gap: 20px; justify-content: flex-end; max-width: none; margin: -28px 0 16px; color: var(--dash-muted); }
 .activity-overview__legend span::before { content: ''; display: inline-block; width: 18px; margin-right: 8px; border-bottom: 2px solid var(--dash-ink); vertical-align: middle; }
 .activity-overview__legend span + span::before { border-color: var(--dash-accent); }
 .activity-overview__plot { position: relative; height: 208px; color: var(--dash-muted); font-size: 13px; }
@@ -106,6 +106,14 @@
 @media (min-width: 768px) {
   .activity-overview > .activity-overview__heading { flex-direction: row; align-items: center; }
   .activity-overview__metrics { margin-block-start: 40px; }
+  .activity-overview__period { position: relative; display: flex; align-items: center; }
+  .activity-overview__period > svg { display: block; position: absolute; inset-inline-start: 8px; pointer-events: none; }
+  .dashboard-top-tabs .activity-overview .activity-overview__period > select { min-width: 0; padding-inline: 42px 34px; border-color: transparent; background: transparent; font-size: 19px; }
+  .activity-overview__period::after {
+    content: ''; position: absolute; inset-inline-end: 12px; inset-block-start: 50%;
+    width: 9px; height: 9px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-75%) rotate(45deg); pointer-events: none;
+  }
 }
 @media (max-width: 650px) {
   .activity-overview__lower { row-gap: 26px; }

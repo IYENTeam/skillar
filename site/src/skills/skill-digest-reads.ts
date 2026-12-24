@@ -88,7 +88,7 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
             h("td", { "data-field": "버전" }, h("code", null, label(digest))),
             h("td", { "data-field": "세션" }, `${row.sessions}`),
             h("td", { "data-field": "누적 읽기" }, onVersion === undefined ? `${row.reads}` :
-              h("span", { className: "digest-reads__count" }, `${row.reads}`,
+              h("span", { className: "digest-reads__count" }, h("span", { className: "digest-reads__value" }, `${row.reads}`),
                 h("span", { className: "digest-reads__track", "aria-hidden": true },
                   h("span", { style: { width: `${maxReads === 0 ? 0 : row.reads / maxReads * 100}%` } })),
                 openVersion && h("button", { className: "digest-reads__open", type: "button",

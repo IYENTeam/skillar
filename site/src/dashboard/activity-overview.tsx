@@ -7,6 +7,7 @@ import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../sk
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
+import { Icon } from "../../../local/dashboard/components/icons";
 import { formatWhen, shortId } from "./status";
 import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
@@ -143,7 +144,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
   return <section className="activity-overview" aria-labelledby="activity-overview-title">
     <div className="activity-overview__heading">
       <div className="activity-overview__hero"><img src="/dashboard-art/overview.png" alt="" /><h1 id="activity-overview-title">활동 개요</h1></div>
-      <label><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
+      <label className="activity-overview__period"><Icon name="calendar" size={24} /><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
         const next = event.currentTarget.value;
         if (next === "7" || next === "30" || next === "90") {
           setPeriod(next); setAttempt(value => value + 1);
