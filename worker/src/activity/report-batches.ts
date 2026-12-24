@@ -16,6 +16,35 @@ import type { IngestPrincipal } from "./types.ts";
 const PAGE = 100;
 /** A Worker invocation may hold six connections open while it waits for response headers. */
 export const PARALLEL = 6;
+/** Batches read ahead of the one applied next, so that one slow object does not leave the other connections idle. */
+const READ_AHEAD = 64;
+/** An isolate has 128 MB, and one batch may have 16 MB. */
+const READ_AHEAD_BYTES = 32 * 1024 * 1024;
+
+/** Map in order with at most PARALLEL calls at a time; results that wait for an earlier one stay within the limits above. */
+async function* inOrder<T extends { readonly bytes: number }, R>(items: readonly T[], read: (item: T) => Promise<R>): AsyncGenerator<R> {
+  const started: { readonly result: Promise<R>; readonly bytes: number }[] = [], active = new Set<Promise<unknown>>();
+  let next = 0, held = 0;
+  const room = () => next < items.length && (started.length === 0 ||
+    (started.length < READ_AHEAD && held + items[next]!.bytes <= READ_AHEAD_BYTES));
+  for (;;) {
+    while (active.size < PARALLEL && room()) {
+      const item = items[next++]!, result = read(item);
+      const ended: Promise<unknown> = result.then(() => active.delete(ended), () => active.delete(ended));
+      active.add(ended);
+      started.push({ result, bytes: item.bytes });
+      held += item.bytes;
+    }
+    const first = started[0];
+    if (first === undefined) return;
+    // Either the next result is there, or a connection is free for another read.
+    const ready = await Promise.race([first.result.then(() => true), ...(room() ? [...active].map(item => item.then(() => false)) : [])]);
+    if (!ready) continue;
+    started.shift();
+    held -= first.bytes;
+    yield first.result;
+  }
+}
 
 type Range = { readonly sequence: number; readonly through: number; readonly journalThrough: number | null };
 type Batch = {
@@ -27,10 +56,11 @@ type Batch = {
  * Hand every batch after `range.sequence` to `apply`, in order. The caller has checked that all of
  * them are kept. Each receipt, manifest, chunk and document hash is verified as in exportContent;
  * the fence, the consent and the retention state are read once before and once after the whole range,
- * and nothing may leave the caller before this function returns.
+ * and nothing may leave the caller before this function returns. `progress` runs after every page.
  */
 export async function readBatches(
   env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, range: Range, apply: (batch: Batch) => void,
+  progress: () => Promise<void>,
 ): Promise<void> {
   const identity = [principal.accountId, principal.generation, principal.deviceId, request.sourceDomain];
   const authorize = async () => {
@@ -52,7 +82,7 @@ export async function readBatches(
   };
   let { sequence, journalThrough: previous } = range;
   while (sequence < range.through) {
-    const page = (await env.ACTIVITY.prepare(`SELECT r.metadata_json,m.manifest_json,
+    const page = (await env.ACTIVITY.prepare(`SELECT r.metadata_json,m.manifest_json,COALESCE(m.total_bytes,0) AS bytes,
         r.batch_id AS batchId,r.payload_hash AS payloadHash,r.sequence,r.durable_at AS durableAt,
         r.projected_through AS projectedThrough,r.change_seq AS changeSeq,r.state
       FROM ingest_receipts r LEFT JOIN content_manifests m
@@ -62,16 +92,15 @@ export async function readBatches(
         AND r.sequence>? AND r.sequence<=? AND r.state='projected' ORDER BY r.sequence LIMIT ?`)
       .bind(...identity, sequence, range.through, PAGE).all()).results;
     if (page.length === 0) throw new ReportError("source_gap");
-    for (let start = 0; start < page.length; start += PARALLEL) {
-      for (const batch of await Promise.all(page.slice(start, start + PARALLEL).map(read))) {
-        if (batch.sequence !== sequence + 1 || (previous !== null && batch.journal.from !== previous)) {
-          throw new ReportError("source_gap");
-        }
-        apply(batch);
-        sequence = batch.sequence;
-        previous = batch.journal.through;
+    for await (const batch of inOrder(page.map(row => ({ row, bytes: Number(row["bytes"]) })), item => read(item.row))) {
+      if (batch.sequence !== sequence + 1 || (previous !== null && batch.journal.from !== previous)) {
+        throw new ReportError("source_gap");
       }
+      apply(batch);
+      sequence = batch.sequence;
+      previous = batch.journal.through;
     }
+    await progress();
   }
   const purged = z.object({ purged: z.number() }).parse(await env.ACTIVITY.prepare(`SELECT EXISTS(
       SELECT 1 FROM ingest_receipts r JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)

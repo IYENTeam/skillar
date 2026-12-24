@@ -84,19 +84,20 @@ test("a changed or missing batch fails instead of leaving a gap", { timeout: 600
   const [other] = await f.rows("SELECT object_key FROM content_uploads WHERE batch_id='scale-5'");
   const bytes = await (await f.bucket.get(stored.object_key)).arrayBuffer();
   await f.bucket.put(stored.object_key, await (await f.bucket.get(other.object_key)).arrayBuffer());
-  const state = async () => {
-    const request = query(end, { kind: "trace", sessionId: "session-0" });
+  // Each check asks for a report of its own: the same request would join the one before.
+  const state = async tz => {
+    const request = query(end, { kind: "trace", sessionId: "session-0" }, { tz });
     // The first attempt decides; the Workflow would only repeat it.
     const attempted = Promise.race([f.finished(request.requestId).then(value => value.state),
       new Promise(resolve => setTimeout(resolve, 2500, "failed attempt"))]);
     await f.api("/v1/activity/query", request);
     return attempted;
   };
-  assert.equal(await state(), "failed attempt");
+  assert.equal(await state("UTC"), "failed attempt");
   await f.bucket.put(stored.object_key, bytes);
-  assert.equal(await state(), "complete");
+  assert.equal(await state("Asia/Seoul"), "complete");
   await f.db.prepare("UPDATE ingest_receipts SET payload_hash=? WHERE batch_id='scale-4'").bind("0".repeat(64)).run();
-  assert.equal(await state(), "failed attempt");
+  assert.equal(await state("Europe/Paris"), "failed attempt");
 });
 
 test("a source with more objects than one run may read fails at once with the reason", { timeout: 60000 }, async t => {
@@ -147,9 +148,10 @@ test("the calls that write the result count towards the limit", { timeout: 12000
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8900)
     SELECT account_id,generation,device_id,source_domain,batch_id,i,revision,plaintext_hash,bytes,scope_hash,
       object_key||i,key_version,'stored',created_at FROM content_uploads,n WHERE batch_id='scale-1'`).run();
-  const fits = await measured(f, end, { kind: "trace", sessionId: "session-0" });
+  const again = { tz: "Asia/Seoul" };
+  const fits = await measured(f, end, { kind: "trace", sessionId: "session-0" }, again);
   assert.equal(fits.outcome.state, "complete", JSON.stringify(fits.outcome));
-  const tooLarge = await measured(f, end, { kind: "trace", sessionId: "session-1" });
+  const tooLarge = await measured(f, end, { kind: "trace", sessionId: "session-1" }, again);
   assert.deepEqual([tooLarge.outcome.state, tooLarge.outcome.error], ["failed", "report_pressure"]);
 });
 

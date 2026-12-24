@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { consentSchema } from "../../../shared/activity-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
-import type { ReportRequest, SourceRevision } from "../../../shared/activity-query.ts";
+import type { ActivityQuery, ReportRequest, SourceRevision } from "../../../shared/activity-query.ts";
 import { contentTables } from "../../../shared/activity-content.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
 import { migrationBeginSchema, summarizeSnapshot } from "../../../shared/activity-sync.ts";
@@ -11,7 +11,7 @@ import type { ReportEnv } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { deviceGrants, sourceBatchExpiry } from "./content-retention.ts";
 import { readBatches } from "./report-batches.ts";
-import { factSet } from "./report-facts.ts";
+import { factSets } from "./report-facts.ts";
 
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 /** Longer than one processing step: a record this close to expiry would take the finished report with it. */
@@ -49,9 +49,11 @@ export async function inputBatchExpiry(
  * expired one is correct without the snapshot. Nothing older crosses that gap: the lost
  * batch may have changed or deleted it. A partly expired snapshot fails its whole-document
  * hash, so it is used complete or not at all. `asOf` is fixed per job, so retries write equal parts.
+ * `request` supplies the scope, which is the same for every query of the pass.
  */
 export async function loadFactRows(
-  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, revision: SourceRevision, asOf: number,
+  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, queries: readonly ActivityQuery[],
+  revision: SourceRevision, asOf: number, progress: () => Promise<void>,
 ) {
   const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' AND cut<=?
@@ -76,7 +78,7 @@ export async function loadFactRows(
   let calls = 0;
   const lost = await lastExpiredBatch();
   let expiredThroughMs: number | null = null;
-  const facts = factSet(request.query);
+  const facts = factSets(queries);
   if (lost !== null) {
     sequence = lost.sequence;
     cut = lost.journalThrough;
@@ -98,10 +100,11 @@ export async function loadFactRows(
       if (row.revision > cut) facts.apply(row);
     }
     cut = batch.journal.through;
-  });
+  }, progress);
   if (sequence !== revision.sequence || cut !== revision.journalThrough) throw new ReportError("source_gap");
   return {
-    rows: facts.rows(),
+    /** Throws when the rows of this query alone were too many. */
+    rows: facts.rows,
     expiresAt,
     /** What this invocation may still spend on writing the result. */
     callsLeft: MAX_CALLS - calls,

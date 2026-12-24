@@ -9,7 +9,7 @@ declare global { interface Crypto { DigestStream: typeof DigestStream } }
 
 const MAX_REPORT_BYTES = 512 * 1024 * 1024;
 /** What writeReportPart spends on one new part. */
-const PART_CALLS = 12;
+export const PART_CALLS = 12;
 const omitted = (value: unknown) => value === undefined || typeof value === "function" || typeof value === "symbol";
 /** Report DTOs are plain JSON values; preserve native object order and undefined semantics. */
 function* tokens(value: unknown): Generator<string> {

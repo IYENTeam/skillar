@@ -11,6 +11,17 @@ import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
 export const REPORT_PART_BYTES = 128 * 1024;
+/** Renewed while a run makes progress, so the reports of a run that died are taken over soon. */
+const LEASE_MS = 2 * 60_000;
+/** Reports answered from one pass over the source. A page asks for five. */
+const GROUP_MAX = 12;
+/** A result this close to its expiry could end while the page still reads it. */
+const REUSE_MARGIN_MS = 60_000;
+/** How long a run waits for reports of the same page that are still being written down. */
+const GATHER_MS = 3_000;
+type RuntimeInput = { readonly sequence: number; readonly sourceSequence: number; readonly sourceCut: number; readonly capturedAtMs: number };
+const sameInput = `account_id=? AND generation=? AND device_id=? AND source_domain=? AND scope_json=?
+  AND input_sequence=? AND input_cut=? AND input_runtime_sequence=? AND analysis_version=?`;
 const encoder = new TextEncoder();
 export const referenceOf = (job: ReportJob) => reportReferenceSchema.parse({
   deviceId: job.device_id, sourceDomain: job.source_domain, generation: job.generation, jobId: job.job_id,
@@ -56,10 +67,31 @@ export async function loadReport(env: ReportEnv, principal: IngestPrincipal, inp
   await authorizeReport(env, principal, job);
   return job;
 }
+/**
+ * A report of the same query over the same data that is waiting, running or complete. The scope holds the consent version
+ * and range. The stored hash covers query, time zone and scope, so an equal hash is an equal request. The caller has
+ * checked the current consent; reading the job checks fence, consent and expiry again.
+ */
+export async function findSameReport(
+  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, runtime: RuntimeInput,
+): Promise<ReportJob | null> {
+  const encode = (requestId: string) => encoder.encode(JSON.stringify({ ...request, requestId }));
+  const rows = (await env.ACTIVITY.prepare(`SELECT * FROM report_jobs WHERE ${sameInput}
+      AND request_bytes=? AND state IN ('queued','running','complete') AND expires_at>?
+    ORDER BY state='complete' DESC,created_at DESC LIMIT 100`)
+    .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
+      JSON.stringify(reportScopeOf(request)), runtime.sourceSequence, runtime.sourceCut, runtime.sequence, ANALYSIS_VERSION,
+      encode(request.requestId).length, Date.now() + REUSE_MARGIN_MS).all()).results;
+  for (const row of rows) {
+    const job = reportJobSchema.parse(row);
+    if (await contentDigest(encode(job.job_id)) === job.request_hash) return loadReport(env, principal, referenceOf(job));
+  }
+  return null;
+}
 /** Intent precedes encrypted R2. Duplicate request IDs retain the first pinned revision. */
 export async function prepareReport(
   env: ReportEnv, principal: IngestPrincipal, input: unknown,
-  runtime: { sequence: number; sourceSequence: number; sourceCut: number; capturedAtMs: number },
+  runtime: RuntimeInput,
 ) {
   const request = reportRequestSchema.parse(input);
   const reference = reportReferenceSchema.parse({
@@ -102,18 +134,53 @@ export async function queueReport(env: ReportEnv, principal: IngestPrincipal, jo
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=? AND state='preparing'`)
     .bind(...reportIdentity(principal, referenceOf(job))).run());
 }
-export async function claimReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
+/**
+ * Take this report and every other waiting one over the same data in one statement, so that only one run reads the source.
+ * Empty when another run holds this report. After a failed attempt a report runs alone: one that cannot be
+ * finished must not keep the others from finishing.
+ */
+export async function claimReports(env: ReportEnv, principal: IngestPrincipal, job: ReportJob): Promise<ReportJob[]> {
   await authorizeReport(env, principal, job);
-  if (job.state === "complete") return job;
-  if (job.state === "failed") throw new ReportError("report_conflict");
+  const input = [principal.accountId, principal.generation, principal.deviceId, job.source_domain, job.scope_json,
+    job.input_sequence, job.input_cut, job.input_runtime_sequence, job.analysis_version];
+  if (job.lease_fence === 0) {
+    for (const until = Date.now() + GATHER_MS; Date.now() < until;) {
+      const preparing = await env.ACTIVITY.prepare(`SELECT 1 FROM report_jobs WHERE ${sameInput}
+        AND state='preparing' AND created_at>? LIMIT 1`).bind(...input, Date.now() - GATHER_MS).first();
+      if (preparing === null) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
   const now = Date.now();
-  const row = await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs
+  const rows = await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs
     SET state='running',lease_fence=lease_fence+1,lease_until=?
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id IN (
+      SELECT job_id FROM report_jobs WHERE ${sameInput} AND state IN ('queued','running') AND lease_until<=? AND expires_at>?
+        AND (job_id=? OR (lease_fence=0 AND ?=0))
+      ORDER BY job_id=? DESC,created_at,job_id LIMIT ${GROUP_MAX}) RETURNING *`)
+    .bind(now + LEASE_MS, ...input.slice(0, 4), ...input, now, now, job.job_id, job.lease_fence, job.job_id).all());
+  return rows.results.map(row => reportJobSchema.parse(row));
+}
+/** Keep the claimed reports while the run makes progress; a run that lost one must not go on. */
+export function leaseKeeper(env: ReportEnv, principal: IngestPrincipal) {
+  let renewed = Date.now();
+  return async (jobs: readonly ReportJob[], force = false) => {
+    const now = Date.now();
+    if (jobs.length === 0 || (!force && now - renewed < LEASE_MS / 4)) return;
+    const results = await reportWrite(() => env.ACTIVITY.batch(jobs.map(job => env.ACTIVITY.prepare(`UPDATE report_jobs
+      SET lease_until=? WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
+        AND state='running' AND lease_fence=? AND lease_until>?`)
+      .bind(now + LEASE_MS, ...reportIdentity(principal, referenceOf(job)), job.lease_fence, now))));
+    // 503: the reports still held go back for another attempt instead of failing with the lost one.
+    if (results.some(result => result.meta.changes !== 1)) throw new ReportError("report_fenced", 503);
+    renewed = now;
+  };
+}
+export async function failReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob, code: string) {
+  await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',error_code=?,lease_until=0
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
-      AND state IN ('queued','running') AND lease_until<=? RETURNING *`)
-    .bind(now + 15 * 60_000, ...reportIdentity(principal, referenceOf(job)), now).first());
-  if (row === null) throw new ReportError("report_busy", 503);
-  return reportJobSchema.parse(row);
+      AND state='running' AND lease_fence=?`)
+    .bind(code, ...reportIdentity(principal, referenceOf(job)), job.lease_fence).run());
 }
 export async function releaseReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
   await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET lease_until=0

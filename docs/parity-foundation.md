@@ -124,6 +124,14 @@ same request ID retains those revisions; a different request under that ID
 conflicts. A later capture makes the old result stale rather than silently
 recomputing it with different inputs.
 
+A new request joins a queued, running or complete job when query, time zone,
+scope with consent version, source and runtime revisions and analysis version
+are all equal, and the job has not expired. Current consent and fences are
+checked for the joining request; failed jobs are never joined. Jobs over the
+same input that wait at the same time share one pass over the source. A run
+renews a two-minute lease while it makes progress; when it dies, the Workflow
+of any waiting job takes over.
+
 Raw requests/results remain encrypted in R2. D1 holds references, hashes,
 leases, manifests and status. The result writer produces 128 KiB encrypted
 parts and a native streaming SHA-256 digest without serializing the entire
