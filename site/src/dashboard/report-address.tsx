@@ -17,15 +17,18 @@ const subscribe = (listener: () => void) => {
   return () => window.removeEventListener("hashchange", listener, true);
 };
 
-/** The device of a report comes from its address. Old addresses have none: with several devices the session index of each is asked instead. */
+/** The device of a report comes from its address. Old addresses have none: unless the account has one device only, the session index of each viewable one is asked instead. */
 export function useReportAddress(
   enabled: boolean, profiles: readonly DashboardProfile[] | null, signal: AbortSignal, onUnauthorized: () => void,
 ): ReportAddress {
   const hash = useSyncExternalStore(subscribe, () => location.hash);
   const route = parseHash(hash);
   const ready = (profiles ?? []).filter(profile => profile.availability === "ready");
+  // The only device needs no search: its reports may have a session that its index does not have.
+  // Any other device, also one that cannot be viewed, may be the one the address was made for.
+  const only = profiles?.length === 1 ? ready[0] : undefined;
   const sessionId = enabled && route.view === "trace" ? route.sessionId : undefined;
-  const search = sessionId !== undefined && route.source === undefined && ready.length > 1
+  const search = sessionId !== undefined && route.source === undefined && only === undefined && ready.length > 0
     ? JSON.stringify([sessionId, ready.map(sourceKey)]) : null;
   const [result, setResult] = useState<{ readonly search: string; readonly kind: "unknown" | "failed" }>();
   const [attempt, setAttempt] = useState(0);
@@ -52,8 +55,7 @@ export function useReportAddress(
     const profile = profiles.find(item => sourceKey(item) === route.source);
     return profile === undefined ? { kind: "unknown" } : { kind: profile.availability === "ready" ? "open" : "unavailable", profile };
   }
-  // One viewable device needs no search: its reports may have a session that its index does not have.
-  if (ready.length === 1 && ready[0] !== undefined) return { kind: "open", profile: ready[0] };
+  if (only !== undefined) return { kind: "open", profile: only };
   // Without any viewable device the page has its own empty state.
   if (search === null) return { kind: "list" };
   if (result?.search !== search) return { kind: "checking" };

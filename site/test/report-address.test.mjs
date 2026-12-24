@@ -132,13 +132,28 @@ for (const [name, hash, options, copy] of [
   });
 }
 
-test("with one viewable device an old address opens it, also when its index does not have the session", async t => {
-  const f = await open(t, "#/sessions/s1", { profiles: [profile("second"), profile("old", "revoked")],
+test("the only device of the account opens an old address, also when its index does not have the session", async t => {
+  const f = await open(t, "#/sessions/s1", { profiles: [profile("second")],
     events: () => Response.json({ schemaVersion: 1, nextCursor: null, rowsRead: 0, events: [] }) });
-  await waitFor(f.dom, () => f.report() ?? f.text().includes("어느 기기의 보고서인지"), "report or notice");
-  assert.ok(f.report());
+  await waitFor(f.dom, f.report, "report");
   assert.deepEqual([[...new Set(f.asked)], f.looked], [["second"], []]);
 });
+
+for (const availability of ["revoked", "local-only"]) {
+  const profiles = [profile("other", availability), profile("second")];
+  test(`one viewable device beside a ${availability} one opens an old address when its index has the session`, async t => {
+    const f = await open(t, "#/sessions/s1", { profiles });
+    await waitFor(f.dom, f.report, "report");
+    assert.deepEqual([[...new Set(f.asked)], f.looked, location.hash], [["second"], ["second"], "#/sessions/s1?source=second%3Adomain_a"]);
+  });
+  test(`one viewable device beside a ${availability} one does not stand in for it`, async t => {
+    const f = await open(t, "#/sessions/s1", { profiles, holders: [] });
+    await waitFor(f.dom, () => f.text().includes("어느 기기의 보고서인지 알 수 없습니다") || f.asked.length > 0, "notice or report");
+    await settle();
+    assert.deepEqual([f.asked, f.looked], [[], ["second"]]);
+    f.never();
+  });
+}
 
 test("a failed device check can be tried again", async t => {
   let failing = true;
