@@ -99,11 +99,16 @@ export function aggregateSkillActivity(
   return bySkill;
 }
 
-export function readStateOf(activity: SkillActivity | undefined): ReadState {
-  if (activity === undefined) return "unread";
-  if (activity.read) return "read";
-  if (activity.searched) return "searched";
-  return "unread";
+/** incomplete: 조회 창에서 빠진 기록이 있을 수 있다. 이때 기록이 없는 스킬은 "읽힘 기록 없음"이 아니라 미확인(null)이다. */
+export function readStateOf(activity: SkillActivity | undefined, incomplete = false): ReadState | null {
+  if (activity?.read) return "read";
+  if (activity?.searched) return "searched";
+  return incomplete ? null : "unread";
+}
+
+/** 0보다 큰 값은 그대로 두고, 빠진 기록이 있을 수 있을 때의 0만 미확인(null)으로 본다. */
+export function knownCount(count: number | undefined, incomplete: boolean): number | null {
+  return count || (incomplete ? null : 0);
 }
 
 /** 서버 평문 집계(스킬 URI·읽힘/검색 노출·읽은 에이전트) 한 행. */

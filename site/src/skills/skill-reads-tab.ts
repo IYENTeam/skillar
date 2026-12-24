@@ -2,6 +2,7 @@ import {createElement as h} from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
 import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, useLibraryActivity } from "./activity-filters.ts";
+import { knownCount } from "./activity-filters-core.ts";
 import { DigestReadsPanel, useDigestReads } from "./skill-digest-reads.ts";
 
 const PERIODS = [7, 30, 90] as const;
@@ -9,7 +10,7 @@ const PERIODS = [7, 30, 90] as const;
 /**
  * "읽힘" 탭: 위쪽은 평문 일별 집계(기간 안의 읽힘·검색 노출·읽은 에이전트), 아래쪽은 버전별 처음 읽은 세션이다.
  * "처음 읽은 세션" 칸은 버전 표와 같은 조회의 서로 다른 세션 수다. 두 지표는 기준이 달라(일별 집계 vs 처음 읽은 시각) 제목에 기준을 적고 같은 기간 값으로 보이지 않게 따로 둔다.
- * 본문은 열지 않는다. 집계 전이거나 읽을 수 없으면 0이 아니라 "—"다.
+ * 본문은 열지 않는다. 집계 전이거나 읽을 수 없거나 빠진 기록 때문에 0을 확정할 수 없으면 0이 아니라 "—"다.
  */
 export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, onDays, onVersion }: {
   /** 목록 상단의 기간(주소의 period)을 그대로 따른다. onDays는 목록이 없는 전체 화면에서만 주어진다. */
@@ -26,6 +27,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
   const incomplete = activity.kind !== "loading" && activity.incomplete === true;
   const firstReadSessions = known && digestReads.state.kind === "ready" ? digestReads.state.data.totalSessions : 0;
   const firstReadKnown = known && digestReads.state.kind === "ready" && (firstReadSessions > 0 || !incomplete);
+  const count = (value: number | undefined) => known ? knownCount(value, incomplete) ?? dash : dash;
   const agents = mine === undefined ? [] : [...mine.agents.keys()];
   const big = (label: string, value: ReactNode) => h("div", { className: "skill-reads-stat" },
     h("span", { className: "skill-reads-stat__value" }, value), h("span", { className: "skill-reads-stat__label" }, label));
@@ -41,10 +43,10 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
       h("h3", { id: "reads-kpi-title", className: "panel__subtitle" }, "읽힘 · 노출 (일별 집계)"),
       activity.kind === "loading" ? h("p", { className: "note", role: "status" }, "읽힘을 집계하는 중…") :
         h("div", { className: "skill-reads-stats" },
-          big("검색 노출", known ? mine?.exposures ?? 0 : dash),
-          big("읽기", known ? mine?.reads ?? 0 : dash),
+          big("검색 노출", count(mine?.exposures)),
+          big("읽기", count(mine?.reads)),
           big("처음 읽은 세션", h("span", { title: "선택 기간에 이 스킬의 어느 버전이든 처음 읽은 세션을 한 번씩 센 수입니다." }, firstReadKnown ? firstReadSessions : dash)),
-          big("읽은 에이전트", !known || agents.length === 0 ? dash :
+          big("읽은 에이전트", agents.length === 0 ? count(0) :
             h("details", { className: "skill-read-agents" },
               h("summary", { "aria-label": `읽은 에이전트 ${agents.length}개 보기` }, agents.length),
               h("p", { className: "note" }, agents.join(", "))))),
