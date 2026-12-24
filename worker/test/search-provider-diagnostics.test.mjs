@@ -77,7 +77,7 @@ for (const afterHeaders of [false, true]) {
     t.mock.method(Date, "now", () => now);
     const timeout = t.mock.method(AbortSignal, "timeout", () => controller.signal);
     const abort = () => {
-      now = startedAtMs + 12_000;
+      now = startedAtMs + 20_000;
       controller.abort(new DOMException("fixture timeout", "TimeoutError"));
       return controller.signal.reason;
     };
@@ -89,8 +89,8 @@ for (const afterHeaders of [false, true]) {
     }, onProviderDiagnostic: diagnostic => reports.push(diagnostic) }), error =>
       error instanceof SearchProviderError && error.timedOut);
     assert.equal(timeout.mock.callCount(), 1);
-    assert.deepEqual(timeout.mock.calls[0].arguments, [12_000]);
-    assert.deepEqual(reports, [{ outcome: "failure", stage: "timeout", startedAtMs, elapsedMs: 12_000,
+    assert.deepEqual(timeout.mock.calls[0].arguments, [20_000]);
+    assert.deepEqual(reports, [{ outcome: "failure", stage: "timeout", startedAtMs, elapsedMs: 20_000,
       ...(afterHeaders ? { headersElapsedMs: 100, httpStatus: 200 } : {}) }]);
   });
 }

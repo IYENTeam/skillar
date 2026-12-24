@@ -562,7 +562,7 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
     const { messages } = await req.json();
     const data = JSON.parse(messages[1].content);
     calls.push({ prompt: messages[0].content, ...data });
-    if (data.query.endsWith("Stall")) await new Promise(resolve => setTimeout(resolve, 12500));
+    if (data.query.endsWith("Stall")) await new Promise(resolve => setTimeout(resolve, 20500));
     if (data.query.endsWith("Fail")) return new Response(null, { status: 502 });
     const action = data.query.split("\nNext action: ").at(-1);
     const target = { quartz: "deploy", "Deploy quartz": "deploy", "Check invoices": "billing" }[action];
