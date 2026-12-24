@@ -107,6 +107,8 @@ jobs:
         working-directory: site
       - name: Test dev D1 deployment gate
         run: bun test scripts/dev-d1.test.mjs
+      - name: Test production D1 migration gate
+        run: bun test scripts/prod-migrations.test.mjs
       - name: Apply and verify all account migrations on an empty local D1
         working-directory: site
         env:
