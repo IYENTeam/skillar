@@ -80,6 +80,7 @@ async function dashboardRequests(t, fetchReport) {
     if (url === routes.devices) return Response.json({ devices: [] });
     if (url === "/api/skills") return Response.json({ revision: 1, skills: [] });
     if (url === "/api/mcp/connections") return Response.json({ resource: "https://skillar.sh/mcp", connections: [] });
+    if (url === "/api/packs/search") return Response.json({ packs: [], totalMatches: 0, offset: 0, limit: 5 });
     return fetchReport(url, init);
   });
   const { dom, container } = await mount(t, Dashboard, { signal });

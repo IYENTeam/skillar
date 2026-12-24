@@ -427,8 +427,7 @@ async function mount(): Promise<void> {
   });
   q<HTMLFieldSetElement>("#execution-location").addEventListener("change", event => {
     if (!(event.target instanceof HTMLInputElement) || !event.target.checked) return;
-    const remote = event.target.value === "remote";
-    showPatForm(remote);
+    if (event.target.value !== "remote") showPatForm(false);
     notify("");
   });
   document.querySelectorAll<HTMLButtonElement>("[data-copy-command]").forEach(button => {

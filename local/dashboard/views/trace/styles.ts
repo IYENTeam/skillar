@@ -3,7 +3,6 @@ export const TRACE_CSS = `
 .trace__back { display: inline-flex; align-items: center; gap: var(--s-1); justify-self: start; min-height: 44px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; text-decoration: none; }
 .trace__back:hover { color: var(--ink); text-decoration: underline; }
 .trace__title--dim { color: var(--ink-3); font-weight: 400; }
-.trace__counts { font-variant-numeric: tabular-nums; }
 .trace__title { overflow-wrap: anywhere; }
 .trace__prompt summary, .tl__args summary, .cand__desc summary { min-height: 44px; min-width: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent); }
 .trace__prompt summary::before, .tl__args summary::before, .cand__desc summary::before { content: "+"; margin-inline-end: var(--s-2); }
