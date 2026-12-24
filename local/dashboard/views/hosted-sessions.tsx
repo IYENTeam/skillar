@@ -8,7 +8,6 @@ import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "..
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
 import { Icon } from "../components/icons";
 import { installStyles } from "../charts/sankey";
-import { Tag } from "../foundation/controls/labels";
 import { IconButton } from "../foundation/controls/buttons";
 import { TimePeriodSelect } from "../foundation/controls/date-range";
 import { TableRow, TableToolbar } from "../foundation/table/parts";
@@ -67,7 +66,7 @@ installStyles("hosted-sessions", `
 .hs-shortcut input{accent-color:var(--accent);margin:0}
 .hs-src{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs-counts{font-variant-numeric:tabular-nums}
-.hs-skills{display:flex;flex-wrap:wrap;gap:4px}
+.hs-skills{display:block;min-width:0;padding-inline-end:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--lf-font-mono,monospace)}
 .hs-pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;font-size:12px;color:var(--ink-2)}
 .hs-rows{font-size:11px;color:var(--ink-3);text-align:right}
 .session-table .cell-hscounts{width:12%}
@@ -129,6 +128,14 @@ function useSkillNames(): ReadonlyMap<string, string> {
     return () => controller.abort();
   }, []);
   return names;
+}
+
+/** 행 높이를 고르게 두려고 한 개만 글자로 보인다(스킬 필터 중이면 그 스킬). 나머지 이름은 title에 둔다. */
+function ReadSkill({ skills, filtered, names }: { readonly skills: Row["skills"]; readonly filtered: string | undefined; readonly names: ReadonlyMap<string, string> }) {
+  const labels = [...new Map(skills.map(s => [skillKey(s.skillId), s.skillId])).values()]
+    .sort((a, b) => Number(filtered !== undefined && b.includes(filtered)) - Number(filtered !== undefined && a.includes(filtered)))
+    .map(id => hostedSkillLabel(id, names));
+  return <span className="hs-skills" title={labels.join(", ")}>{labels[0]}</span>;
 }
 
 export function HostedSessionsView({ route, navigate }: ViewProps) {
@@ -286,7 +293,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
               <td className="cell-hscounts hs-counts" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>
               <td className="cell-hsskills" data-label="읽은 스킬">{row.skills.length === 0 ? <span className="hs-unknown" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
-                : <span className="hs-skills">{[...new Map(row.skills.map(s => [skillKey(s.skillId), s])).values()].map(s => <Tag key={skillKey(s.skillId)} text={hostedSkillLabel(s.skillId, skillNames)} />)}</span>}</td>
+                : <ReadSkill skills={row.skills} filtered={skillId} names={skillNames} />}</td>
             </TableRow>)}</tbody>
           </table>
         </div>}
