@@ -73,6 +73,12 @@ The manually dispatched `Production deployment` workflow runs only on `main`.
 It deploys one explicitly selected existing target and serializes deployments
 of that target. It does not provision a team Worker or turn on activity ingest.
 
+Before uploading, the workflow reads the migration ledger of every D1 bound by
+the restored config and stops if a migration file in the deployed commit is not
+applied, or if the check itself fails. It never applies migrations. The token
+therefore needs D1 query access. Run with `-f check_only=true` to stop after
+this check without deploying.
+
 Configure a `production` environment and the following secrets:
 
 - `CLOUDFLARE_API_TOKEN`: a narrowly scoped deploy token for your account,
