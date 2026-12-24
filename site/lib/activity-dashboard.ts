@@ -7,6 +7,7 @@ import {
   dashboardServicePaths, dashboardSessionCountRequestSchema, dashboardSessionCountResultSchema,
   dashboardSessionEventsRequestSchema, dashboardSessionEventsResultSchema,
   dashboardSessionEventDetailRequestSchema, dashboardSessionEventDetailResultSchema, serviceSessionEventDetailResultSchema,
+  dashboardSessionEventDetailsRequestSchema, dashboardSessionEventDetailsResultSchema,
   dashboardSessionFilterOptionsRequestSchema, dashboardSessionFilterOptionsResultSchema,
   dashboardSessionListRequestSchema, dashboardSessionListResultSchema,
   dashboardSessionMetricsRequestSchema, dashboardSessionMetricsResultSchema,
@@ -44,6 +45,8 @@ const sessionRoutes = [
     request: dashboardSessionEventsRequestSchema, result: dashboardSessionEventsResultSchema },
   { path: dashboardPaths.sessionEventDetail, servicePath: "/v1/activity/sessions/event-detail",
     request: dashboardSessionEventDetailRequestSchema, result: serviceSessionEventDetailResultSchema },
+  { path: dashboardPaths.sessionEventDetails, servicePath: "/v1/activity/sessions/event-details",
+    request: dashboardSessionEventDetailsRequestSchema, result: dashboardSessionEventDetailsResultSchema },
   { path: dashboardPaths.skillReads, servicePath: "/v1/activity/skills/reads",
     request: dashboardSkillReadsRequestSchema, result: dashboardSkillReadsResultSchema },
 ] as const;
@@ -228,6 +231,7 @@ export async function dashboardRequest(
     case dashboardPaths.sessionsFilterOptions:
     case dashboardPaths.sessionsMetrics:
     case dashboardPaths.sessionEventDetail:
+    case dashboardPaths.sessionEventDetails:
     case dashboardPaths.sessionsEvents:
     case dashboardPaths.skillReads: {
       const route = sessionRoute(path)!;

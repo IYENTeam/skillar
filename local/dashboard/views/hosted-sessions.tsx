@@ -3,6 +3,7 @@
 // 이벤트) 시각은 별도 열로만 보이며 시작으로 읽히지 않게 한다. 요청문·상태·토큰·자동 실행·소요 시간은
 // 이 색인에 없으므로 열 자체를 두지 않는다(값을 지어내지 않는다). 본문은 리포트 화면 링크로만 연다.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { SESSION_EVENT_DETAILS_MAX, type SessionEventDetailsItem } from "../../../shared/activity-dashboard";
 import { ApiError } from "../api";
 import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "../cloud";
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
@@ -84,6 +85,8 @@ installStyles("hosted-sessions", `
 .hs-timeline button{display:flex;align-items:center;gap:12px;width:100%;padding:8px;min-height:44px;text-align:left;border:0;border-bottom:1px solid var(--lf-border);background:transparent;color:inherit}
 .hs-timeline button[aria-pressed=true]{background:var(--lf-muted);box-shadow:inset 2px 0 var(--accent)}
 .hs-timeline time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.hs-timeline .hs-event-badge{flex:none}
+.hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:767px){.hs-detail-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:639px){
   .session-table.hs-table tr{display:grid;grid-template-columns:minmax(88px,42%) minmax(0,1fr);gap:4px 8px;padding:12px 4px}
@@ -129,6 +132,17 @@ function useSkillNames(): ReadonlyMap<string, string> {
     return () => controller.abort();
   }, []);
   return names;
+}
+
+const detailKindOf = (event: EventRow) =>
+  event.kind === "search" || event.kind === "read_file" || event.kind === "load" ? event.kind : null;
+/** What a timeline row may add: the search text or the skill name. Without a real value the row stays as it is. */
+function eventText(item: SessionEventDetailsItem | undefined, names: ReadonlyMap<string, string>): string | undefined {
+  if (item?.state !== "ok") return undefined;
+  if (item.detail.kind === "search") return item.detail.value.trim() || undefined;
+  // A private skill is named as in the session list. Other addresses name the skill only by the folder that holds SKILL.md.
+  return item.skillUri !== undefined && (skillKey(item.skillUri) !== item.skillUri || /[^/]\/SKILL\.md$/i.test(item.skillUri))
+    ? hostedSkillLabel(item.skillUri, names) : undefined;
 }
 
 export function HostedSessionsView({ route, navigate }: ViewProps) {
@@ -299,12 +313,13 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
       </div>
     </div>
   </section>
-  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} label={labelOf} select={hosted.select} />}
+  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} select={hosted.select} />}
   </>;
 }
 
-function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<ViewProps, "route" | "navigate"> & {
+function HostedPeek({ route, navigate, row, peek, index, skillNames, label, select }: Pick<ViewProps, "route" | "navigate"> & {
   readonly row?: Row; readonly peek: string; readonly index: ReturnType<typeof createMergedSessionIndex>;
+  readonly skillNames: ReadonlyMap<string, string>;
   readonly label: (key: string) => string; readonly select: (key: string) => void;
 }) {
   const now = Date.now();
@@ -344,7 +359,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   const report = buildHash({ ...route, view: "trace", sessionId, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
-  const detailKind = active?.kind === "search" || active?.kind === "read_file" || active?.kind === "load" ? active.kind : null;
+  const detailKind = active === undefined ? null : detailKindOf(active);
   const eventKey = active?.entityKey;
   const eventTime = active?.timestampMs;
   const [detail, setDetail] = useState<{ key: string; time: number; kind: string; result: EventDetailResult }>();
@@ -360,6 +375,27 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
     return () => controller.abort();
   }, [index, source, sessionId, eventKey, eventTime, detailKind]);
   const activeDetail = detail?.key === eventKey && detail?.time === eventTime && detail?.kind === detailKind ? detail : undefined;
+  // Row texts arrive after the rows, one page at a time. A row is asked for once; undefined means it was asked and has none.
+  const [rowDetails, setRowDetails] = useState<ReadonlyMap<string, SessionEventDetailsItem | undefined>>(new Map());
+  const pending = visible.filter(event => detailKindOf(event) !== null && !rowDetails.has(event.entityKey)).slice(0, SESSION_EVENT_DETAILS_MAX);
+  const pendingKey = JSON.stringify(pending.map(event => event.entityKey));
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const controller = new AbortController();
+    const publish = (items: readonly SessionEventDetailsItem[]) => {
+      if (controller.signal.aborted) return;
+      const found = new Map(items.map(item => [item.entityKey, item]));
+      // Deferred rows stay pending for the next request, as long as this one settled another row.
+      const settled = pending.filter(event => found.get(event.entityKey)?.state !== "deferred");
+      setRowDetails(current => new Map([...current, ...(settled.length > 0 ? settled : pending)
+        .map(event => [event.entityKey, found.get(event.entityKey)] as const)]));
+    };
+    index.eventDetails(source, sessionId, pending.flatMap(event => {
+      const kind = detailKindOf(event);
+      return kind === null ? [] : [{ entityKey: event.entityKey, timestampMs: event.timestampMs, kind }];
+    }), controller.signal).then(result => publish(result.events), () => publish([]));
+    return () => controller.abort();
+  }, [index, source, sessionId, pendingKey]);
   const eventName = (event: EventRow) => event.kind === "search" ? "스킬 검색" : kindLabel(event.kind);
   const eventBadge = (event: EventRow) => {
     const kind = event.kind === "search" ? "search" : event.kind === "load" || event.kind === "read_file" ? "read" : "other";
@@ -393,11 +429,14 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         {state === "loading" && <StatusMessage level="DEFAULT" announce message="이벤트 불러오는 중…" />}
         {state === "failed" && <Alert variant="destructive" announce action={<button type="button" className="btn" onClick={() => load(request.cursor)}>다시 시도</button>}>이벤트를 불러오지 못했습니다</Alert>}
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
-        <ol className="hs-timeline">{visible.map(event => <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
+        <ol className="hs-timeline">{visible.map(event => {
+          const text = eventText(rowDetails.get(event.entityKey), skillNames);
+          return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
             <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time>{eventBadge(event)}
+            {text !== undefined && <span className="hs-event-text">{text}</span>}
           </button>
-        </li>)}</ol>
+        </li>; })}</ol>
         {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>

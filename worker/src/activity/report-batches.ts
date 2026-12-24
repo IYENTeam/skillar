@@ -15,7 +15,7 @@ import type { IngestPrincipal } from "./types.ts";
 
 const PAGE = 100;
 /** A Worker invocation may hold six connections open while it waits for response headers. */
-const PARALLEL = 6;
+export const PARALLEL = 6;
 
 type Range = { readonly sequence: number; readonly through: number; readonly journalThrough: number | null };
 type Batch = {

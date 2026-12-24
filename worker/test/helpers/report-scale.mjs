@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fixture as reportFixture, query, result } from "./activity-reports.mjs";
 
 /** Commits many small batches inside the worker, with the real encryption and ledger code but without one HTTP trip each. */
-const suffix = `
+export const seedSuffix = `
 import { writeContentKey } from "./src/activity/content-keys.ts";
 import { encryptContent } from "./src/activity/crypto.ts";
 import { contentDigest, contentObjectKey } from "./src/activity/content-db.ts";
@@ -77,7 +77,7 @@ export { CountedReportFlow };
 `;
 
 export const fixture = (t, { limit = 10_000 } = {}) =>
-  reportFixture(t, { suffix: suffix + counting, flow: "CountedReportFlow", env: { TEST_CALL_LIMIT: { type: "text", value: String(limit) } } });
+  reportFixture(t, { suffix: seedSuffix + counting, flow: "CountedReportFlow", env: { TEST_CALL_LIMIT: { type: "text", value: String(limit) } } });
 
 const DAY = 86_400_000;
 export const BATCHES_PER_SESSION = 50;

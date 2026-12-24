@@ -308,6 +308,8 @@ test("session routes forward a worker-parseable scope plus only their own filter
     ["/api/dashboard/sessions/events", "/v1/activity/sessions/events", { sessionId: "s1", limit: 10 }],
     ["/api/dashboard/sessions/event-detail", "/v1/activity/sessions/event-detail",
       { sessionId: "s1", entityKey: "e1", timestampMs: 5, kind: "search" }],
+    ["/api/dashboard/sessions/event-details", "/v1/activity/sessions/event-details",
+      { sessionId: "s1", events: [{ entityKey: "e1", timestampMs: 5, kind: "search" }] }],
     ["/api/dashboard/skills/reads", "/v1/activity/skills/reads", { skillId: "00000000-0000-4000-8000-000000000001", firstReadFromMs: 5 }],
   ];
   for (const [path, servicePath, extra] of cases) {
@@ -400,4 +402,33 @@ test("read detail only releases a name from the current account's authorized ski
   status = 200;
   recorded = false;
   assert.deepEqual(await read(), { detail });
+});
+
+test("the event-details route checks the session, the device and the grant before it asks, and again before it answers", async t => {
+  const f = await fixture(t);
+  const path = "/api/dashboard/sessions/event-details";
+  const event = n => ({ entityKey: `e${n}`, timestampMs: 5, kind: "search" });
+  const body = (changes = {}) => ({ profile, requestId: crypto.randomUUID(), sessionId: "s1", events: [event(1)], ...changes });
+  assert.equal((await f.request(path, body())).status, 403);
+  await f.consent();
+  const reply = { schemaVersion: 1, events: [{ entityKey: "e1", state: "ok", detail: { kind: "search", value: "query" } }] };
+  let calls = 0, during = () => {}, answer = reply;
+  f.env.ACTIVITY_SERVICE = { async fetch() { calls++; during(); return Response.json(answer); } };
+  const ok = await f.request(path, body());
+  assert.deepEqual([ok.status, await ok.json(), ok.headers.get("cache-control")], [200, reply, "no-store"]);
+  assert.equal(calls, 1);
+  assert.equal((await f.request(path, body(), { cookie: "" })).status, 401);
+  assert.equal((await f.request(path, body(), { origin: "https://evil.example" })).status, 403);
+  assert.equal((await f.request(path, body({ profile: { ...profile, deviceId: "foreign-device" } }))).status, 404);
+  for (const events of [[], [event(1), event(1)], Array.from({ length: 51 }, (_, n) => event(n)), [{ ...event(1), kind: "prompt" }]]) {
+    assert.equal((await f.request(path, body({ events }))).status, 400);
+  }
+  assert.equal(calls, 1);
+  answer = { schemaVersion: 1, events: [{ entityKey: "e1", state: "expired", detail: { kind: "search", value: "query" } }] };
+  await assert.rejects(async () => assert.equal((await f.request(path, body())).status, 200));
+  answer = reply;
+  during = () => f.db.prepare("DELETE FROM sessions").run();
+  const signedOut = await f.request(path, body());
+  assert.equal(signedOut.status, 401);
+  assert.equal(JSON.stringify(await signedOut.json()).includes("query"), false);
 });
