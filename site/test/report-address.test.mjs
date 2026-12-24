@@ -72,7 +72,7 @@ async function open(t, hash, { profiles = [profile("first"), profile("second")],
         const status = { schemaVersion: 1, jobId: body.requestId, generatedAt: 1, sourceCapturedAt: 1, sourceReceivedAt: 1,
           inputRevision, analysisVersion: 1, stale: false, pending: false };
         if (!holders.includes(deviceId)) return Response.json({ ...status, state: "failed", error: "report_expired", result: null });
-        if (!["trace", "sessions"].includes(body.query.kind)) return Response.json({ ...status, state: "failed", error: "not_in_fixture", result: null });
+        if (!["trace", "sessions"].includes(body.query.kind)) return Response.json({ ...status, state: "failed", error: "report_pressure", result: null });
         const payload = body.query.kind === "trace" ? [{ ts: 1, kind: "prompt", detail: { text: `report of ${deviceId}` } }] : [];
         const bytes = Buffer.from(JSON.stringify({ generatedAt: 1, inputRevision, analysisVersion: 1, coverage: { complete: true },
           sourceCapturedAt: 1, sourceReceivedAt: 1, pending: false, payload }));
@@ -131,6 +131,14 @@ for (const [name, hash, options, copy] of [
     assert.equal(link(f.container, "세션 목록으로 가기").getAttribute("href"), "#/sessions");
   });
 }
+
+test("with one viewable device an old address opens it, also when its index does not have the session", async t => {
+  const f = await open(t, "#/sessions/s1", { profiles: [profile("second"), profile("old", "revoked")],
+    events: () => Response.json({ schemaVersion: 1, nextCursor: null, rowsRead: 0, events: [] }) });
+  await waitFor(f.dom, () => f.report() ?? f.text().includes("어느 기기의 보고서인지"), "report or notice");
+  assert.ok(f.report());
+  assert.deepEqual([[...new Set(f.asked)], f.looked], [["second"], []]);
+});
 
 test("a failed device check can be tried again", async t => {
   let failing = true;

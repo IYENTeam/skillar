@@ -10,7 +10,7 @@ import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activit
 import { REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy, retentionCopy } from "../../shared/report-retention";
 import type { ActivityQuery } from "../../shared/activity-query";
 import type { Filter } from "../src/types.js";
-import { ApiError, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
+import { ApiError, isExpired, isTooLarge, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
 import { createCloudLive, type CloudLiveOptions } from "./cloud-events";
 import { cloudError, readCloudReport } from "./cloud-report";
 
@@ -85,8 +85,8 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   let unauthorized = false;
   let liveState: LiveState = "connecting";
   /** Reports being waited for, by query. Several views ask for the same one, and a refresh must not start them again. */
-  const inFlight = new Map<string, { readonly report: Promise<unknown>; runtimeSequence?: number }>();
-  /** Source revisions of the reports that ended before the first head read. A quick report can end before the connection is up. */
+  const inFlight = new Map<string, { readonly report: Promise<unknown>; runtimeSequence?: number | undefined }>();
+  /** Source revisions of the reports that ended before the first head read, undefined for one worth asking again. A quick report can end before the connection is up. */
   const endedBeforeHead = new Set<number | undefined>();
   let headRead = false;
   const idle = async () => { while (inFlight.size > 0) await Promise.allSettled([...inFlight.values()].map(item => item.report)); };
@@ -204,11 +204,18 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
     // The key holds the whole query, so the report has the type this caller asks for.
     if (pending !== undefined) return pending.report as Promise<T>;
     const report = requestReport<T>(query, undefined, timeout, status => { item.runtimeSequence = status.inputRevision.runtimeSequence; })
+      .catch((error: unknown) => {
+        // Expiry and capacity stay as they are; any other failure may pass.
+        if (!isExpired(error) && !isTooLarge(error)) item.runtimeSequence = undefined;
+        throw error;
+      })
       .finally(() => {
+        // After a rebuild the entry belongs to a newer request.
+        if (inFlight.get(key) !== item) return;
         inFlight.delete(key);
         if (!headRead) endedBeforeHead.add(item.runtimeSequence);
       });
-    const item: { readonly report: Promise<unknown>; runtimeSequence?: number } = { report };
+    const item: { readonly report: Promise<unknown>; runtimeSequence?: number | undefined } = { report };
     inFlight.set(key, item);
     return report;
   }
@@ -316,6 +323,8 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
     },
     refresh() {
       lifetime.signal.throwIfAborted();
+      // Asked for by the user: the views must get new reports, not the ones in flight.
+      inFlight.clear();
       for (const listener of handlers) listener.onRefresh?.();
     },
     dispose() {

@@ -69,6 +69,39 @@ for (const [name, head, refreshed] of [["unchanged", 1, 0], ["changed", 2, 1]]) 
   });
 }
 
+for (const [error, refreshed] of [["runtime_missing", 1], ["report_expired", 0], ["report_pressure", 0]]) {
+  test(`the first head read asks again after a failure that may pass: ${error}`, async () => {
+    const h = cloudHarness(), sub = h.subscribe(), failed = h.api.stats();
+    const wire = reportWire({}, { sequence: 1, journalThrough: 1, runtimeSequence: 1 });
+    (await h.fetches.query.take()).resolve(Response.json({ ...wire.status, state: "failed", error, result: null }));
+    await assert.rejects(failed, { code: error });
+    (await h.fetches.changes.take()).resolve(Response.json(replay({ head: 4 })));
+    ready(await h.sockets.take(), h.scheduler.now() + 300_000);
+    (await h.fetches.other.take()).resolve(profile(1));
+    await settle();
+    assert.equal(sub.refresh.size, refreshed);
+    h.api.dispose();
+  });
+}
+
+test("a rebuild starts new requests, and an old one that ends leaves them shared", async () => {
+  const h = cloudHarness();
+  const old = h.api.stats(), first = await h.fetches.query.take();
+  h.api.refresh();
+  const renewed = h.api.stats();
+  await settle();
+  assert.equal(h.fetches.query.size, 1);
+  const second = await h.fetches.query.take();
+  await answer(h, first, { sessions: 1 });
+  assert.deepEqual(await old, { sessions: 1 });
+  const joined = h.api.stats();
+  await settle();
+  assert.equal(h.fetches.query.size, 0);
+  await answer(h, second, { sessions: 2 });
+  assert.deepEqual(await Promise.all([renewed, joined]), [{ sessions: 2 }, { sessions: 2 }]);
+  h.api.dispose();
+});
+
 test("a change during a report waits for it, then refreshes without asking for the head", async () => {
   const h = cloudHarness(), sub = h.subscribe();
   (await h.fetches.changes.take()).resolve(Response.json(replay({ head: 4 })));

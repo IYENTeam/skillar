@@ -17,7 +17,7 @@ const subscribe = (listener: () => void) => {
   return () => window.removeEventListener("hashchange", listener, true);
 };
 
-/** The device of a report comes from its address. Old addresses have none: the session index of each device is asked instead. */
+/** The device of a report comes from its address. Old addresses have none: with several devices the session index of each is asked instead. */
 export function useReportAddress(
   enabled: boolean, profiles: readonly DashboardProfile[] | null, signal: AbortSignal, onUnauthorized: () => void,
 ): ReportAddress {
@@ -25,7 +25,7 @@ export function useReportAddress(
   const route = parseHash(hash);
   const ready = (profiles ?? []).filter(profile => profile.availability === "ready");
   const sessionId = enabled && route.view === "trace" ? route.sessionId : undefined;
-  const search = sessionId !== undefined && route.source === undefined && ready.length > 0
+  const search = sessionId !== undefined && route.source === undefined && ready.length > 1
     ? JSON.stringify([sessionId, ready.map(sourceKey)]) : null;
   const [result, setResult] = useState<{ readonly search: string; readonly kind: "unknown" | "failed" }>();
   const [attempt, setAttempt] = useState(0);
@@ -52,6 +52,8 @@ export function useReportAddress(
     const profile = profiles.find(item => sourceKey(item) === route.source);
     return profile === undefined ? { kind: "unknown" } : { kind: profile.availability === "ready" ? "open" : "unavailable", profile };
   }
+  // One viewable device needs no search: its reports may have a session that its index does not have.
+  if (ready.length === 1 && ready[0] !== undefined) return { kind: "open", profile: ready[0] };
   // Without any viewable device the page has its own empty state.
   if (search === null) return { kind: "list" };
   if (result?.search !== search) return { kind: "checking" };

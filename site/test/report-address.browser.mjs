@@ -61,7 +61,7 @@ function answer(path, body) {
       const status = { schemaVersion: 1, jobId: body.requestId, generatedAt: now, sourceCapturedAt: now, sourceReceivedAt: now, inputRevision, analysisVersion: 1, stale: false, pending: false };
       if (!mine) return { ...status, state: 'failed', error: 'report_expired', result: null };
       const payload = payloads[body.query.kind];
-      if (payload === undefined) return { ...status, state: 'failed', error: 'not_in_fixture', result: null };
+      if (payload === undefined) return { ...status, state: 'failed', error: 'report_pressure', result: null };
       const bytes = Buffer.from(JSON.stringify({ generatedAt: now, inputRevision, analysisVersion: 1, coverage: { complete: true }, sourceCapturedAt: now, sourceReceivedAt: now, pending: false, payload }));
       const hash = createHash('sha256').update(bytes).digest('hex');
       parts.set(body.requestId, { index: 0, bytes: bytes.length, hash, body: bytes.toString('base64') });
