@@ -77,6 +77,20 @@ test("no first reads beside an expired source is unknown, not zero", async t => 
   assert.ok(!text.includes(NO_FIRST));
 });
 
+test("an old expired source outside the period leaves a certain zero as zero", async t => {
+  const { text, stats } = await tab(t, [{ usage: usage("current", 5), first: none }, { usage: usage("expired", 0, false), first: none }]);
+  assert.ok(stats.includes("0처음 읽은 세션"), stats.join("|"));
+  assert.ok(text.includes(NO_FIRST));
+  assert.ok(!text.includes(NO_KNOWN));
+  assert.ok(!text.includes(NOTICE));
+});
+
+test("only expired sources keep zero first reads unknown even when other reads remain", async t => {
+  const { text, stats } = await tab(t, [{ usage: usage("expired", 5, false), first: none }, { usage: usage("expired", 0, false), first: none }]);
+  assert.ok(stats.includes("—처음 읽은 세션"), stats.join("|"));
+  assert.ok(text.includes(NO_KNOWN));
+});
+
 for (const [name, source] of [
   ["pending backfill", { usage: usage("pending_backfill", 0), first: firstReads(1, [row(digest, 1)]) }],
   ["a failed first-read request", { usage: usage("current", 5) }],
@@ -99,9 +113,9 @@ for (const omitted of [false, true]) {
 }
 
 test("the list uses the same texts for expired sources and keeps the first-use text otherwise", async t => {
-  const list = async source => {
-    serve(t, [source]);
-    const activity = await readLibraryActivity([profile(0)], [skill], new AbortController().signal);
+  const list = async (...sources) => {
+    serve(t, sources);
+    const activity = await readLibraryActivity(sources.map((_, index) => profile(index)), [skill], new AbortController().signal);
     const { container } = await mount(t, LibraryPanel, { skills: [skill], status: "ready", message: "", notice: "",
       selectedId: null, signal: new AbortController().signal, activity, onReload() {}, onOpen() {}, onUnauthorized() {} });
     t.mock.restoreAll();
@@ -111,7 +125,12 @@ test("the list uses the same texts for expired sources and keeps the first-use t
   assert.ok(expired.includes(NO_KNOWN));
   assert.ok(expired.includes(NOTICE));
   assert.ok(!expired.includes("읽기 기록이 쌓이면"));
+  assert.ok((await list({ usage: usage("expired", 0, false) })).includes(NO_KNOWN));
+  assert.ok((await list({ usage: usage("current", 0) }, { usage: usage("expired", 0, true) })).includes(NO_KNOWN));
   assert.ok((await list({ usage: usage("empty", 0) })).includes("읽기 기록이 쌓이면 사용할 수 있어요."));
+  const outside = await list({ usage: usage("current", 0) }, { usage: usage("expired", 0, false) });
+  assert.ok(outside.includes("읽기 기록이 쌓이면 사용할 수 있어요."));
+  assert.ok(!outside.includes(NO_KNOWN));
 });
 
 test("the help explains the first-read basis", async t => {

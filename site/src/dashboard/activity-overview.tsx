@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
 import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
-import { OMITTED_NOTICE } from "../skills/activity-filters";
+import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
@@ -183,7 +183,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
-          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">선택 기간에 스킬 읽기 기록이 없습니다.</p>
+          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
             : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
               <img src={skillIcons[index]} alt="" />
               {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}

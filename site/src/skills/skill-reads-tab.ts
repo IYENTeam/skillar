@@ -23,7 +23,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
   const mine = activity.kind === "ready" ? activity.bySkill.get(detail.skill.skillId) : undefined;
   const dash = h("span", { className: "pe-muted" }, "—");
   const known = activity.kind === "ready";
-  const incomplete = activity.kind !== "loading" && (activity.omitted === true || activity.expired === true);
+  const incomplete = activity.kind !== "loading" && activity.incomplete === true;
   const firstReadSessions = known && digestReads.state.kind === "ready" ? digestReads.state.data.totalSessions : 0;
   const firstReadKnown = known && digestReads.state.kind === "ready" && (firstReadSessions > 0 || !incomplete);
   const agents = mine === undefined ? [] : [...mine.agents.keys()];
@@ -51,7 +51,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
       activity.kind !== "loading" && activity.omitted === true && h("p", { className: "note", role: "status" },
         OMITTED_NOTICE),
       activity.kind === "unavailable" && h("p", { className: "note", role: "status" },
-        activity.reason === "empty" ? activity.expired === true ? EXPIRED_EMPTY_NOTICE : "수집된 기록이 아직 없습니다." :
+        activity.reason === "empty" ? incomplete ? EXPIRED_EMPTY_NOTICE : "수집된 기록이 아직 없습니다." :
           activity.reason === "pending" ? "스킬 읽기 집계 준비 중입니다." : "스킬 읽기 집계를 조회할 수 없습니다.")),
     h(DigestReadsPanel, { detail, reads: digestReads, period: days, incomplete, onVersion }));
 }

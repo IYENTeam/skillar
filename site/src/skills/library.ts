@@ -97,7 +97,7 @@ export function LibraryPanel(props: LibraryProps) {
     ? "활동 기록 응답 형식이 맞지 않아 지금은 사용할 수 없어요."
     : activity?.kind === "unavailable" && activity.reason === "unavailable"
       ? "지금은 읽기 기록을 확인할 수 없어요."
-      : activity?.kind === "unavailable" && activity.expired === true
+      : activity?.kind === "unavailable" && activity.incomplete === true
         ? EXPIRED_EMPTY_NOTICE
         : "읽기 기록이 쌓이면 사용할 수 있어요.";
   const groups = [

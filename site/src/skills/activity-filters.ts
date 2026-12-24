@@ -23,11 +23,11 @@ export type ActivityUnavailableReason = "empty" | "incompatible" | "pending" | "
 export const OMITTED_NOTICE = "확인할 수 없는 기록은 집계에서 빠져 있습니다.";
 export const EXPIRED_EMPTY_NOTICE = "선택 기간에 확인할 수 있는 기록이 없습니다.";
 
-/** expired: 원본이 만료된 출처가 있어, 행이 없어도 기록이 없었다고 단정할 수 없다. */
+/** incomplete: 조회 기간의 기록이 빠졌을 수 있거나(omitted) 모든 출처가 만료되어, 0건을 확정할 수 없다. */
 export type LibraryActivity =
   | { readonly kind: "loading" }
-  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean; readonly expired?: boolean }
-  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean; readonly expired?: boolean };
+  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean; readonly incomplete?: boolean }
+  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean; readonly incomplete?: boolean };
 
 export async function readLibraryActivity(
   profiles: readonly DashboardProfile[], skills: readonly PrivateSkillSummary[], signal: AbortSignal, days: 7 | 30 | 90 = 30,
@@ -48,9 +48,9 @@ export async function readLibraryActivity(
   }
   // 만료된 출처(expired)는 남은 값을 보여 주고, 조회 창에서 빠진 기록이 있을 수 있으면 알린다.
   const omitted = results.some(result => result.omitted === true);
-  const expired = results.some(result => result.coverage === "expired");
-  if (results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty", omitted, expired };
-  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds), omitted, expired };
+  const incomplete = omitted || results.every(result => result.coverage === "expired");
+  if (results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty", omitted, incomplete };
+  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds), omitted, incomplete };
 }
 
 /** 스킬 보관함 화면의 활동 필터 상태. 실패는 필터만 비활성으로 두고 목록은 그대로 둔다. */
