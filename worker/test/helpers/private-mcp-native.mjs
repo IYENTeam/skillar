@@ -29,7 +29,7 @@ async function migrate(db, name) {
   await db.batch(statements);
 }
 export async function createPrivateMcpNativeFixture(t, { outboundService, accounts, publicCatalog, singleRecommendationPreview = false,
-  packRecommendationPreview = false, diagnostics = false, handleStructuredLogs } = {}) {
+  packRecommendationPreview = false, diagnostics = false, alert, handleStructuredLogs } = {}) {
   const [activity, resource] = await bundles;
   const publicBinding = publicCatalog ? { PUBLIC_SKILLS_BUCKET: { type: "r2", name: "native-mcp-public" } } : {};
   const worker = (name, bundle, env, exports = {}) => ({
@@ -45,6 +45,8 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
       ...publicBinding,
       ...privateMcpAuthBindings,
       ...(diagnostics ? { MCP_SEARCH_PROVIDER_DIAGNOSTICS: { type: "text", value: "1" } } : {}),
+      ...(alert ? { SEARCH_ALERT_MAILBOX_URL: { type: "text", value: alert.url },
+        SEARCH_ALERT_MAILBOX_TOKEN: { type: "text", value: alert.token } } : {}),
       ACTIVITY: { type: "d1", name: "native-mcp-activity", id: "native-mcp-activity" },
       ACTIVITY_RAW: { type: "r2", name: "native-mcp-bytes" },
       CONTENT_KEYRING: { type: "text", value: JSON.stringify({
