@@ -5,17 +5,20 @@ import type { ReportRequest, SourceRevision } from "../../../shared/activity-que
 import { contentTables } from "../../../shared/activity-content.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
 import { migrationBeginSchema, summarizeSnapshot } from "../../../shared/activity-sync.ts";
-import { exportContent } from "./export-service.ts";
 import { exportMigration } from "./migrations.ts";
 import { ReportError } from "./report-types.ts";
 import type { ReportEnv } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
-import { sourceBatchExpiry } from "./content-retention.ts";
+import { deviceGrants, sourceBatchExpiry } from "./content-retention.ts";
+import { readBatches } from "./report-batches.ts";
+import { factSet } from "./report-facts.ts";
 
-const key = (row: ContentRow) => `${row.table}\0${row.key}`;
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 /** Longer than one processing step: a record this close to expiry would take the finished report with it. */
 const READ_WINDOW_MS = 30 * 60_000;
+/** Leaves room under the 10,000 calls one Worker invocation may make by default. A batch object takes one call. */
+const MAX_CALLS = 9_000;
+const SNAPSHOT_PAGE_CALLS = 25;
 const uploadSchema = z.object({ uploaded_at: z.number().nullable(), purged: z.number() });
 export async function inputBatchExpiry(
   env: ReportEnv, principal: IngestPrincipal, sourceDomain: string, batchId: string,
@@ -70,51 +73,35 @@ export async function loadFactRows(
       AND state='projected' AND projected_through<=? AND sequence<=?`)
     .bind(...identity, begin.cut, revision.sequence).first();
   let sequence = z.object({ sequence: z.number().int() }).parse(anchor).sequence, cut = begin.cut;
+  let calls = 0;
   const lost = await lastExpiredBatch();
   let expiredThroughMs: number | null = null;
-  let facts = new Map<string, ContentRow>();
+  const facts = factSet(request.query);
   if (lost !== null) {
     sequence = lost.sequence;
     cut = lost.journalThrough;
     expiredThroughMs = lost.uploadedAt;
   } else {
     const snapshot = await snapshotRows();
-    facts = new Map(snapshot.rows.map(row => [key(row), row]));
+    for (const row of snapshot.rows) facts.apply(row);
     expiredThroughMs = snapshot.expiredThroughMs;
   }
   if (expiredThroughMs !== null && sequence === revision.sequence) throw new ReportError("report_expired", 410);
-  for (;;) {
-    const page = await exportContent(env, principal, {
-      deviceId: request.deviceId, sourceDomain: request.sourceDomain, generation: request.generation,
-      consentVersion: request.consentVersion, projectId: request.projectId, rootId: request.rootId,
-      range: request.range, backfill: request.backfill,
-      afterSequence: sequence, throughSequence: revision.sequence, limit: 4,
-    });
-    if (page.start === null || page.start.sequence !== sequence || page.start.journalThrough > cut) {
-      throw new ReportError("source_gap");
+  await readBatches(env, principal, request, { sequence, through: revision.sequence, journalThrough: lost?.journalThrough ?? null }, batch => {
+    if (batch.sequence !== sequence + 1) throw new ReportError("source_gap");
+    if (batch.journal.from > cut) throw new ReportError("source_gap");
+    sequence = batch.sequence;
+    if (batch.journal.through <= cut) return;
+    // A later full read grant cannot recreate columns or original keys omitted
+    // by an earlier selected-field upload. Require a new full baseline instead.
+    for (const row of batch.rows) {
+      if (row.revision > cut) facts.apply(row);
     }
-    let previous = page.start.journalThrough;
-    for (const { batch, document } of page.batches) {
-      if (batch.sequence !== sequence + 1 || batch.journal.from !== previous) throw new ReportError("source_gap");
-      sequence = batch.sequence;
-      previous = batch.journal.through;
-      if (previous <= cut) continue;
-      // A later full read grant cannot recreate columns or original keys omitted
-      // by an earlier selected-field upload. Require a new full baseline instead.
-      for (const row of document.rows) {
-        if (row.revision <= cut) continue;
-        if (row.operation === "delete") facts.delete(key(row));
-        else facts.set(key(row), row);
-      }
-      cut = previous;
-    }
-    if (page.cursor?.sequence !== sequence || page.cursor.journalThrough !== previous ||
-        (page.hasMore && page.batches.length === 0)) throw new ReportError("source_gap");
-    if (!page.hasMore) break;
-  }
+    cut = batch.journal.through;
+  });
   if (sequence !== revision.sequence || cut !== revision.journalThrough) throw new ReportError("source_gap");
   return {
-    rows: [...facts.values()],
+    rows: facts.rows(),
     expiresAt,
     /** Latest upload time of anything left out; null when every record is still kept. */
     expiredThroughMs,
@@ -126,23 +113,30 @@ export async function loadFactRows(
 
   /** Walk back from the pinned revision; stop at the first batch that is no longer kept. */
   async function lastExpiredBatch() {
+    const grants = await deviceGrants(env, principal);
     for (let before = revision.sequence + 1; before > sequence + 1;) {
       const batches = z.array(uploadSchema.extend({
-        sequence: z.number().int(), batch_id: z.string(), journal_through: z.number().int(), consent_version: z.number().int(),
-      })).parse((await env.ACTIVITY.prepare(`SELECT r.sequence,r.batch_id,r.journal_through,
-          json_extract(r.metadata_json,'$.consentVersion') AS consent_version,
+        sequence: z.number().int(), journal_through: z.number().int(), consent_version: z.number().int(),
+        created_at: z.number().nullable(), objects: z.number().int(),
+      })).parse((await env.ACTIVITY.prepare(`SELECT r.sequence,r.journal_through,
+          json_extract(r.metadata_json,'$.consentVersion') AS consent_version,min(u.created_at) AS created_at,count(u.object_key) AS objects,
           max(u.created_at) AS uploaded_at,COALESCE(max(u.state IN ('purging','purged')),0) AS purged
         FROM ingest_receipts r LEFT JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
         WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
-          AND r.sequence>? AND r.sequence<? GROUP BY r.sequence ORDER BY r.sequence DESC LIMIT 50`)
+          AND r.sequence>? AND r.sequence<? GROUP BY r.sequence ORDER BY r.sequence DESC LIMIT 1000`)
         .bind(...identity, sequence, before).all()).results);
       if (batches.length === 0) return null;
       for (const batch of batches) {
-        const expires = await inputBatchExpiry(env, principal, request.sourceDomain,
-          batch.batch_id, batch.consent_version, true);
+        const grant = grants.consent(batch.consent_version), expires = grants.expiry(batch.consent_version, batch.created_at);
+        // Zero means missing upload evidence or grant, not a retention period that passed.
+        if (grant?.mode !== "managed-content" || expires === 0) throw new ReportError("source_gap");
+        // Expired input is never read, so a narrower grant on it no longer matters.
         if (batch.purged === 1 || expires <= horizon) {
           return { sequence: batch.sequence, journalThrough: batch.journal_through, uploadedAt: batch.uploaded_at ?? asOf };
         }
+        if (!contentKinds.every(kind => grant.contentKinds.includes(kind))) throw new ReportError("source_gap");
+        // Stop with a reason before the platform stops the invocation without one.
+        if ((calls += batch.objects) > MAX_CALLS) throw new ReportError("report_pressure");
         expiresAt = Math.min(expiresAt, expires);
         before = batch.sequence;
       }
@@ -171,6 +165,7 @@ export async function loadFactRows(
       // A live-only baseline holds no rows, so its expiry loses nothing.
       return { rows: [], expiredThroughMs: contentTables.some(table => (begin.counts[table] ?? 0) > 0) ? uploadedAt : null };
     }
+    if (calls + begin.pageCount * SNAPSHOT_PAGE_CALLS > MAX_CALLS) throw new ReportError("report_pressure");
     const rows: ContentRow[] = [];
     for (let page = 0; page < begin.pageCount; page++) {
       const exported = await exportMigration(env, principal, { ...reference, page });

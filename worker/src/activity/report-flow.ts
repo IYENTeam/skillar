@@ -4,6 +4,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { reportReferenceSchema } from "../../../shared/activity-query.ts";
 import { accountIdSchema } from "../../../shared/activity-schema.ts";
 import { runReport } from "./report-runner.ts";
+import { ReportError } from "./report-types.ts";
 import type { ReportEnv, ReportParams } from "./report-types.ts";
 import { ActivityLedgerError } from "./types.ts";
 import { ContentConsentError } from "./content-consent.ts";
@@ -27,6 +28,8 @@ export class ReportFlow extends WorkflowEntrypoint<ReportEnv, ReportParams> {
         if (error instanceof ActivityLedgerError || error instanceof ContentConsentError) {
           throw new NonRetryableError(error.code);
         }
+        // The runner logged why; repeating the same reads would only meet the same limit.
+        if (error instanceof ReportError && error.code === "report_pressure") throw new NonRetryableError(error.code);
         throw new Error("report_processing_unavailable");
       }
     });

@@ -51,7 +51,8 @@ const envelopeSchema = z.looseObject({
   payload: z.unknown(),
 });
 
-const MAX_POLLS = 120;
+/** Five minutes: a device with a month of uploads can take two. */
+const MAX_POLLS = 300;
 const POLL_INTERVAL_MS = 1000;
 
 function wait(milliseconds: number, signal: AbortSignal): Promise<void> {

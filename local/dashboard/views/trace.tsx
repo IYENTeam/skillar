@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceStep, SessionSkillReportDto } from "../../src/types.js";
-import { retentionCopy } from "../../../shared/report-retention";
-import { api, ApiError, isExpired, isPartial, type SessionListRow } from "../api";
+import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { UnresolvedLoadNotice } from "../components/skill-evidence";
 import { buildHash, type ViewProps } from "../state";
@@ -100,7 +100,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
       .catch((err: unknown) => {
         if (cancelled) return;
         if (isExpired(err)) { setExpired(true); setError(undefined); return; }
-        setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : "추적 기록을 불러오지 못했습니다");
+        setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : isTooLarge(err) ? reportPressureCopy : "추적 기록을 불러오지 못했습니다");
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [sessionId, refresh]);

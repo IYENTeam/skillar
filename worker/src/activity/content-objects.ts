@@ -13,19 +13,20 @@ import type { StoredChunk } from "./content-db.ts";
 import type { ContentEnv } from "./content-env.ts";
 import { ContentStorageError, readContentKey, writeContentKey } from "./content-keys.ts";
 import { decryptContent, encryptContent } from "./crypto.ts";
+import type { ManagedKey } from "./crypto.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { initializeContentAccount } from "./content-account.ts";
 import { requireChunkReadable } from "./content-retention.ts";
 
-export async function readChunkBytes(
-  env: ContentEnv, principal: IngestPrincipal,
-  stored: Pick<StoredChunk, "object_key" | "key_version" | "revision" | "plaintext_hash" | "bytes">,
+type ChunkSource = Pick<StoredChunk, "object_key" | "key_version" | "revision" | "plaintext_hash" | "bytes">;
+
+/** Fetch, decrypt and verify one chunk. The caller owns the fence, consent and retention checks around it. */
+export async function openChunk(
+  env: ContentEnv, principal: IngestPrincipal, stored: ChunkSource, readKey: (version: number) => Promise<ManagedKey>,
 ): Promise<Uint8Array> {
-  await requireChunkReadable(env, principal, stored.object_key);
   const object = await env.ACTIVITY_RAW.get(stored.object_key);
   if (object === null) throw new ContentStorageError("content_missing", 409);
-  const key = await readContentKey(env.ACTIVITY, principal, env.CONTENT_KEYRING,
-    Number(stored.key_version));
+  const key = await readKey(Number(stored.key_version));
   const envelope: unknown = await object.json();
   const bytes = await decryptContent(key, {
     accountId: principal.accountId, generation: principal.generation,
@@ -34,6 +35,15 @@ export async function readChunkBytes(
   if (bytes.byteLength !== stored.bytes || await contentDigest(bytes) !== stored.plaintext_hash) {
     throw new ContentStorageError("content_conflict", 409);
   }
+  return bytes;
+}
+
+export async function readChunkBytes(
+  env: ContentEnv, principal: IngestPrincipal, stored: ChunkSource,
+): Promise<Uint8Array> {
+  await requireChunkReadable(env, principal, stored.object_key);
+  const bytes = await openChunk(env, principal, stored,
+    version => readContentKey(env.ACTIVITY, principal, env.CONTENT_KEYRING, version));
   await requireChunkReadable(env, principal, stored.object_key);
   return bytes;
 }

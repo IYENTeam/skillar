@@ -7,6 +7,10 @@ export const retentionCopy = {
   all: "보존 기간이 지나 기록을 볼 수 없습니다",
 } as const;
 
+/** Failure code of a report with more records than one run can read. A retry reads the same records again. */
+export const REPORT_PRESSURE = "report_pressure";
+export const reportPressureCopy = "기록이 너무 많아 보고서를 만들지 못했습니다";
+
 /** Whether the report says some of its records were left out. */
 export function leftOutRecords(coverage: unknown): boolean {
   return typeof coverage === "object" && coverage !== null && "expired" in coverage && coverage.expired === true;

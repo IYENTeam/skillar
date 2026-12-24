@@ -1,8 +1,8 @@
 import { kstDay } from "../time";
 import { useEffect, useMemo, useState } from "react";
 import type { FlowListDto, RuntimeId } from "../../src/types.js";
-import { retentionCopy } from "../../../shared/report-retention";
-import { api, ApiError, isExpired, isPartial, type SessionListRow, type Stats } from "../api";
+import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow, type Stats } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { installStyles } from "../charts/sankey";
 import {
@@ -160,6 +160,7 @@ function NoSessionsEmpty() {
   );
 }
 
+const WORKSPACE_MISSING = "선택한 작업 공간을 찾을 수 없습니다";
 const LIVE_REFRESH_DEBOUNCE_MS = 300;
 
 export function SessionsView({ route, navigate, live, embedded = false, detail = false, onRows }: ViewProps & {
@@ -216,16 +217,17 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof ApiError && err.status === 403 ? "permission" : isExpired(err) ? "expired" : "failed");
+          setError(err instanceof ApiError && err.status === 403 ? "permission" : isExpired(err) ? "expired" : isTooLarge(err) ? "pressure" : "failed");
           if (err instanceof ApiError && err.status === 403) { setMatched(undefined); setFacetRows(undefined); setStats(undefined); }
         }
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [filterKey, refresh]);
 
+  const failureText = error === "permission" ? "이 기록을 볼 권한이 없습니다" : error === "pressure" ? reportPressureCopy : "세션을 불러오지 못했습니다";
   const failure = error === "expired" ? <EmptyState title={retentionCopy.all} /> : error && <Alert variant="destructive" announce action={
     <button type="button" className="btn" onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
-  }>{error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</Alert>;
+  }>{failureText}</Alert>;
   // The session beside this list already says the retention period has passed.
   if (detail && error === "expired") return null;
   if (detail && error) return <section className="session-picker" role="group" aria-label="세션 목록 다시 시도" tabIndex={0} aria-busy={busy}
@@ -233,7 +235,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       if (event.key !== "Enter") return;
       event.preventDefault(); setError(undefined); setRefresh(n => n + 1);
     }}>
-    <StatusMessage level="ERROR" announce message={error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"} />
+    <StatusMessage level="ERROR" announce message={failureText} />
     <p>엔터 키로 목록을 다시 불러올 수 있습니다.</p>
     <button type="button" className="btn" tabIndex={-1} onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
   </section>;
@@ -271,7 +273,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
         <span>{row.id === route.sessionId ? "✓ " : ""}<code>{row.id}</code></span>
         <When row={row} /><span className="rowlink">{row.firstPrompt ?? "(요청문 기록 없음)"}</span>
       </a>)}
-      {rows.length === 0 && <p>조건에 맞는 세션이 없습니다. 세션 목록에서 필터를 조정하세요.</p>}
+      {rows.length === 0 && <p>{workspaceMissing ? `${WORKSPACE_MISSING}. 세션 목록에서 작업 공간 필터를 해제하세요.` : "조건에 맞는 세션이 없습니다. 세션 목록에서 필터를 조정하세요."}</p>}
     </div>}
   </section>;
 
@@ -279,7 +281,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   if (rows === undefined) {
     body = null;
   } else if (workspaceMissing) {
-    body = <EmptyState title="선택한 작업 공간을 찾을 수 없습니다"
+    body = <EmptyState title={WORKSPACE_MISSING}
       description="작업 공간 기록을 확인할 수 없어 세션을 고를 수 없습니다. 작업 공간 필터를 해제하면 다른 세션을 볼 수 있습니다."
       action={<button type="button" className="btn" onClick={() => navigate({ ...route, workspace: undefined })}>작업 공간 필터 해제</button>} />;
   } else if (rows.length === 0 && stats && stats.lastEventTs === undefined) {

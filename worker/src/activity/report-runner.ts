@@ -61,6 +61,14 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
         .bind(error.code, ...reportIdentity(principal, referenceOf(job)), job.lease_fence).run());
       return { jobId: job.job_id, state: "failed", error: error.code };
     }
+    // Only names and codes: a message may contain query or source text.
+    const limited = error instanceof Error && /too many (api|sub)\s?requests/i.test(error.message);
+    console.error("report failed", JSON.stringify({
+      jobId: job.job_id, attempt: job.lease_fence, limited, error: error instanceof Error ? error.name : "unknown",
+      code: error instanceof Error && "code" in error ? error.code : undefined,
+    }));
+    // After the platform's call limit no further call can succeed, neither here nor in a retry.
+    if (limited) throw new ReportError("report_pressure");
     await releaseReport(env, principal, job);
     // Workflow retries must never persist exception messages containing query or source text.
     throw new Error("report_processing_unavailable");

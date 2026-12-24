@@ -7,7 +7,7 @@ import {
   type DashboardSource, type DashboardReportStatus,
 } from "../../shared/activity-dashboard";
 import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activity-events";
-import { REPORT_EXPIRED, retentionCopy } from "../../shared/report-retention";
+import { REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy, retentionCopy } from "../../shared/report-retention";
 import type { ActivityQuery } from "../../shared/activity-query";
 import type { Filter } from "../src/types.js";
 import { ApiError, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
@@ -71,7 +71,8 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   const lifetime = new AbortController();
   const handlers = new Set<EventHandlers>();
   const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
-  const maxPolls = options.maxPolls ?? 120;
+  // Five minutes: a device with a month of uploads can take two.
+  const maxPolls = options.maxPolls ?? 300;
   const interval = options.pollIntervalMs ?? 1000;
   const timeout = options.timeoutMs ?? 180_000;
   if (!Number.isInteger(maxPolls) || maxPolls < 0 || !Number.isFinite(interval) || interval < 0 ||
@@ -172,6 +173,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
         signal.throwIfAborted();
         switch (status.state) {
           case "failed": throw cloudError(status.error ?? "cloud_failed", status.error === REPORT_EXPIRED ? retentionCopy.all :
+            status.error === REPORT_PRESSURE ? reportPressureCopy :
             "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
           case "complete":
             if (status.pending) throw cloudError("cloud_integrity", "클라우드 보고서의 완료 상태가 올바르지 않습니다.");

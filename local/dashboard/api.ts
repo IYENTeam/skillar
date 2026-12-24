@@ -2,7 +2,7 @@ import { requestRecords, summarizeRequests } from "../src/request-status.js";
 import type { Attribution, AutomatedMode, Filter, FlowDto, FlowListDto, FlowReportDto, HeatmapDto, SessionRow, SessionSkillReportDto,
   SkillEntry, SkillWeekDto, Store, TraceStep } from "../src/types.js";
 import { matchesFilter, serializeFilter } from "./state";
-import { REPORT_EXPIRED } from "../../shared/report-retention";
+import { REPORT_EXPIRED, REPORT_PRESSURE } from "../../shared/report-retention";
 import type { WorkflowSpec } from "../src/workflow/spec.js";
 
 export type Stats = ReturnType<Store["stats"]>;
@@ -58,6 +58,7 @@ export function markPartial<T>(report: T): T {
 }
 export const isPartial = (report: object | undefined): boolean => report !== undefined && partialReports.has(report);
 export const isExpired = (error: unknown): boolean => error instanceof ApiError && error.code === REPORT_EXPIRED;
+export const isTooLarge = (error: unknown): boolean => error instanceof ApiError && error.code === REPORT_PRESSURE;
 
 function withQuery(path: string, filter: Filter, extra: Record<string, string | number | undefined> = {}): string {
   const parts = [serializeFilter(filter)];

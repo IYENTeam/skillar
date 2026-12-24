@@ -10,7 +10,7 @@ const views = await loadViews(`
   export { SessionsView } from "./local/dashboard/views/sessions.tsx";
   export { DashboardView } from "./local/dashboard/views/dashboard.tsx";
   export { AutomatedToggle } from "./local/dashboard/main.tsx";
-  export { retentionCopy } from "./shared/report-retention.ts";
+  export { retentionCopy, reportPressureCopy } from "./shared/report-retention.ts";
 `);
 const { retentionCopy } = views;
 const props = { route: { view: "trace", sessionId: "s", filter: {} }, live: { state: "paused", seq: 0 }, navigate() {}, embedded: true };
@@ -105,6 +105,9 @@ test("a chosen workspace that is not found never shows every session", async t =
     const { dom, container } = await mount(t, views.SessionsView, { ...sessionsProps({ workspace: "ws:gone" }), onRows: rows => seen.push(rows.length) });
     await waitFor(dom, () => container.textContent.includes("선택한 작업 공간을 찾을 수 없습니다"), "missing workspace");
     assert.deepEqual([...new Set(seen)], [0]);
+    const picker = await mount(t, views.SessionsView, { ...sessionsProps({ workspace: "ws:gone" }), detail: true });
+    await waitFor(picker.dom, () => picker.container.textContent.includes("선택한 작업 공간을 찾을 수 없습니다"), "picker message");
+    assert.equal(picker.container.textContent.includes("조건에 맞는 세션이 없습니다"), false);
   }
   let rows = [];
   views.configureApi({ ...views.api, flows: async () => flowList(["s1"]) });
@@ -126,4 +129,13 @@ test("the hidden automated count says when it comes from kept records only", asy
   const { dom, container } = await mount(t, views.AutomatedToggle, sessionsProps());
   await waitFor(dom, () => container.textContent.includes("자동 실행 세션 3개 숨김"), "toggle");
   assert.equal(container.textContent.includes(retentionCopy.partial), true);
+});
+
+test("a source with too many records says so", async t => {
+  const tooLarge = async () => { throw new views.ApiError(0, "report_pressure", views.reportPressureCopy); };
+  views.configureApi({ ...views.api, trace: tooLarge, sessions: tooLarge, stats: tooLarge, skillReport: tooLarge });
+  for (const [View, next] of [[views.TraceView, props], [views.SessionsView, sessionsProps()]]) {
+    const { dom, container } = await mount(t, View, next);
+    await waitFor(dom, () => container.textContent.includes(views.reportPressureCopy), "reason");
+  }
 });
