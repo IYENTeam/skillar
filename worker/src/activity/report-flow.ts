@@ -4,6 +4,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { reportReferenceSchema } from "../../../shared/activity-query.ts";
 import { accountIdSchema } from "../../../shared/activity-schema.ts";
 import { runReport } from "./report-runner.ts";
+import { REPORT_RETRIES } from "./report-store.ts";
 import { ReportError } from "./report-types.ts";
 import type { ReportEnv, ReportParams } from "./report-types.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -26,7 +27,7 @@ export class ReportFlow extends WorkflowEntrypoint<ReportEnv, ReportParams> {
   private attempt(params: ReportParams, step: WorkflowStep) {
     // Step state contains only opaque identifiers and status. Raw inputs/results remain encrypted R2.
     return step.do("calculate-and-publish", {
-      retries: { limit: 5, delay: "5 seconds", backoff: "exponential" }, timeout: "15 minutes",
+      retries: { limit: REPORT_RETRIES, delay: "5 seconds", backoff: "exponential" }, timeout: "15 minutes",
     }, async () => {
       try {
         const result = await runReport(this.env, params);

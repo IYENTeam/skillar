@@ -8,8 +8,20 @@ const BATCHES = 60;
 const slowReads = `
 const reads={count:0,active:0,most:0};
 class SlowReportFlow extends TestReportFlow {
-  async run(event,step) {
+  async run(event,realStep) {
     const env=this.env;
+    let step=realStep,dead=false;
+    // A killed run: it stops at its first read and cannot release its report; its lease ends a little later.
+    const die=async()=>{
+      dead=true;
+      await env.ACTIVITY.prepare("UPDATE report_jobs SET lease_until=? WHERE state='running'").bind(Date.now()+200).run();
+      throw new Error("killed");
+    };
+    if(env.TEST_DIE==="true")step={
+      do:(name,options,run)=>realStep.do(name,{...options,retries:{...options.retries,delay:20,backoff:"constant"}},
+        ()=>{dead=false;return run();}),
+      sleep:name=>realStep.sleep(name,50),
+    };
     const bucket=new Proxy(env.ACTIVITY_RAW,{get(target,key){
       const value=Reflect.get(target,key,target);
       if(key==="put")return async(name,...rest)=>{
@@ -20,7 +32,9 @@ class SlowReportFlow extends TestReportFlow {
         if(name.includes("/reports/"))return value.call(target,name,...rest);
         // The first of every ten objects is slow.
         const wait=Number(env.TEST_READ_MS)*(env.TEST_SLOW==="true"&&reads.count%10===0?10:1);
-        reads.count++;reads.most=Math.max(reads.most,++reads.active);
+        reads.count++;
+        if(env.TEST_DIE==="true")return die();
+        reads.most=Math.max(reads.most,++reads.active);
         try{await scheduler.wait(wait);return await value.call(target,name,...rest);}finally{reads.active--;}
       };
       return typeof value==="function"?value.bind(target):value;
@@ -31,7 +45,12 @@ class SlowReportFlow extends TestReportFlow {
       if(key==="batch")return async list=>{await scheduler.wait(Number(env.TEST_GRANT_MS));return target.batch(list);};
       return typeof value==="function"?value.bind(target):value;
     }});
-    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:key==="ACCOUNTS"?accounts:env[key]});
+    const database=new Proxy(env.ACTIVITY,{get(target,key){
+      if(dead)throw new Error("killed");
+      const value=Reflect.get(target,key,target);
+      return typeof value==="function"?value.bind(target):value;
+    }});
+    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:key==="ACCOUNTS"?accounts:key==="ACTIVITY"?database:env[key]});
     return super.run(event,step);
   }
 }
@@ -44,10 +63,10 @@ const page = [
   { kind: "trace", sessionId: "session-0" }, { kind: "session-report", sessionId: "session-0", automated: "include" },
   { kind: "sessions", filter: {} }, { kind: "stats", filter: {} }, { kind: "flows", limit: 20, automated: "exclude" },
 ];
-async function source(t, { readMs = 5, writeMs = 0, grantMs = 0, batches = BATCHES, slow = false, documents = [], make, observeParts } = {}) {
+async function source(t, { readMs = 5, writeMs = 0, grantMs = 0, batches = BATCHES, slow = false, documents = [], make, die = false } = {}) {
   const text = value => ({ type: "text", value: String(value) });
-  const f = await reportFixture(t, { suffix: seedSuffix + slowReads, flow: "SlowReportFlow", observeParts,
-    env: { TEST_READ_MS: text(readMs), TEST_WRITE_MS: text(writeMs), TEST_GRANT_MS: text(grantMs), TEST_SLOW: text(slow) } });
+  const f = await reportFixture(t, { suffix: seedSuffix + slowReads, flow: "SlowReportFlow",
+    env: { TEST_READ_MS: text(readMs), TEST_WRITE_MS: text(writeMs), TEST_GRANT_MS: text(grantMs), TEST_SLOW: text(slow), TEST_DIE: text(die) } });
   const begin = await publish(f, [{ schemaVersion: 2, rows: [clock] }, ...documents]);
   const end = await seed(f, begin, batches, make);
   await runtime(f, end, {});
@@ -359,4 +378,37 @@ test("a report too large even alone fails with the reason, and what it spent cou
   assert.deepEqual([small.state, small.error], ["complete", null]);
   // The large one used up the shared run, so both had an attempt of their own.
   assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [2, 2]);
+});
+
+test("a report whose runs keep dying fails after a fixed number of claims and is not read again", { timeout: 60000 }, async t => {
+  const s = await source(t, { die: true });
+  await s.reads();
+  const status = await s.open(page[0]);
+  assert.deepEqual([status.state, status.error], ["failed", "report_processing_unavailable"]);
+  assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [7]);
+  // Every run got as far as its first read.
+  assert.equal(await s.reads(), 7);
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  assert.equal(await s.reads(), 0);
+  assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), [["failed", 7]]);
+});
+
+test("the last claim of a report still counts, the one after it is refused before any read", { timeout: 60000 }, async t => {
+  const s = await source(t);
+  for (const [claims, tz, state, reads] of [[6, "UTC", "complete", true], [7, "Asia/Seoul", "failed", false]]) {
+    const request = query(s.end, page[0], { tz });
+    s.f.onStart(request.requestId, () => s.f.db.prepare(`UPDATE report_jobs SET state='running',lease_until=0,lease_fence=?
+      WHERE job_id=?`).bind(claims, request.requestId).run());
+    await s.reads();
+    assert.equal((await s.settle(request, await s.ask(request))).state, state);
+    assert.equal(await s.reads() > 0, reads);
+  }
+  assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [7, 7]);
+});
+
+test("fewer batches than one page keep the lease while they are read slowly", { timeout: 60000 }, async t => {
+  const s = await source(t, { readMs: 300, batches: 90 });
+  await s.ask(query(s.end, page[0]));
+  assert.ok(await hurry(s, allEnded(s)) > 5);
+  assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), [["complete", 1]]);
 });

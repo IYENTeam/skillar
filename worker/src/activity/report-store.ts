@@ -13,6 +13,13 @@ import type { IngestPrincipal } from "./types.ts";
 export const REPORT_PART_BYTES = 128 * 1024;
 /** Renewed while a run makes progress, so the reports of a run that died are taken over soon. */
 const LEASE_MS = 2 * 60_000;
+/** Retries of one Workflow step, after its first attempt. */
+export const REPORT_RETRIES = 5;
+/**
+ * A run that dies without a word leaves its report to a new step, whose retries count from zero. Only the claims tell how
+ * often a report was tried: once beside others, then every attempt of a step alone.
+ */
+const MAX_CLAIMS = 1 + 1 + REPORT_RETRIES;
 /** Reports answered from one pass over the source. A page asks for five. */
 const GROUP_MAX = 12;
 /** A result this close to its expiry could end while the page still reads it. */
@@ -137,7 +144,7 @@ export async function queueReport(env: ReportEnv, principal: IngestPrincipal, jo
 /**
  * Take this report and every other waiting one over the same data in one statement, so that only one run reads the source.
  * Empty when another run holds this report. After a failed attempt a report runs alone: one that cannot be
- * finished must not keep the others from finishing.
+ * finished must not keep the others from finishing. A report that used up its claims fails here, before anything is read.
  */
 export async function claimReports(env: ReportEnv, principal: IngestPrincipal, job: ReportJob): Promise<ReportJob[]> {
   await authorizeReport(env, principal, job);
@@ -152,14 +159,17 @@ export async function claimReports(env: ReportEnv, principal: IngestPrincipal, j
     }
   }
   const now = Date.now();
-  const rows = await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs
+  const [, rows] = await reportWrite(() => env.ACTIVITY.batch([env.ACTIVITY.prepare(`UPDATE report_jobs
+    SET state='failed',error_code='report_processing_unavailable',lease_until=0
+    WHERE ${sameInput} AND state IN ('queued','running') AND lease_until<=? AND lease_fence>=${MAX_CLAIMS}`)
+    .bind(...input, now), env.ACTIVITY.prepare(`UPDATE report_jobs
     SET state='running',lease_fence=lease_fence+1,lease_until=?
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id IN (
       SELECT job_id FROM report_jobs WHERE ${sameInput} AND state IN ('queued','running') AND lease_until<=? AND expires_at>?
         AND (job_id=? OR (lease_fence=0 AND ?=0))
       ORDER BY job_id=? DESC,created_at,job_id LIMIT ${GROUP_MAX}) RETURNING *`)
-    .bind(now + LEASE_MS, ...input.slice(0, 4), ...input, now, now, job.job_id, job.lease_fence, job.job_id).all());
-  return rows.results.map(row => reportJobSchema.parse(row));
+    .bind(now + LEASE_MS, ...input.slice(0, 4), ...input, now, now, job.job_id, job.lease_fence, job.job_id)]));
+  return (rows?.results ?? []).map(row => reportJobSchema.parse(row));
 }
 /**
  * Keep the claimed reports while the run makes progress; a run that lost one must not go on. A lost lease is always

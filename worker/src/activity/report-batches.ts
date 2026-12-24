@@ -56,7 +56,7 @@ type Batch = {
  * Hand every batch after `range.sequence` to `apply`, in order. The caller has checked that all of
  * them are kept. Each receipt, manifest, chunk and document hash is verified as in exportContent;
  * the fence, the consent and the retention state are read once before and once after the whole range,
- * and nothing may leave the caller before this function returns. `progress` runs after every page.
+ * and nothing may leave the caller before this function returns. `progress` runs after every batch.
  */
 export async function readBatches(
   env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, range: Range, apply: (batch: Batch) => void,
@@ -99,8 +99,8 @@ export async function readBatches(
       apply(batch);
       sequence = batch.sequence;
       previous = batch.journal.through;
+      await progress();
     }
-    await progress();
   }
   const purged = z.object({ purged: z.number() }).parse(await env.ACTIVITY.prepare(`SELECT EXISTS(
       SELECT 1 FROM ingest_receipts r JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
