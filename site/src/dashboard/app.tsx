@@ -181,7 +181,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   return (
     <>
       {emptyView === "skills" && overviewOnly && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
-      {!allSources && <div className="dash-account">
+      {emptyView !== "sessions" && <div className="dash-account">
         <div className="account-user">
           <div>
             <p className="note">로그인 계정</p>
@@ -191,7 +191,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
-      {!overviewOnly && !allSources && <SearchProviderSettings key={user.email} signal={signal} />}
+      {!overviewOnly && emptyView !== "sessions" && <SearchProviderSettings key={user.email} signal={signal} />}
       {!overviewOnly && <>
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
