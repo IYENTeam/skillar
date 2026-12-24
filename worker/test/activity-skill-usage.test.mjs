@@ -312,7 +312,7 @@ test("snapshot-less source backfills from retained batches only; empty source st
   // 마이그레이션 기록만 제거해 완료 스냅샷이 없는 상태로 둔다(수신 기록·보관 배치는 남음).
   const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
   await f.db.prepare("DELETE FROM migration_pages").run();
-  await f.db.prepare("DELETE FROM migration_runs").run();
+  await f.db.prepare("UPDATE migration_runs SET state='abandoned'").run();
   assert.equal((await ingest(f, begin, [
     ev("e1", "load", Date.now(), "claude-code", { uri: SKILL }),
   ])).status, 200);
@@ -447,7 +447,10 @@ test("expiry sweep of the last original batch revokes the scope aggregate and ma
   assert.equal((await f.rows("SELECT * FROM skill_daily_usage")).length, 0);
   assert.equal((await f.rows("SELECT * FROM skill_usage_batches")).length, 0);
   assert.equal((await f.rows("SELECT * FROM skill_usage_backfills")).length, 0);
-  assert.equal((await readUsage(f, begin)).body.coverage, "pending_backfill");
+  // 원본이 모두 지워지면 재집계할 수 없으므로 대기로 두지 않는다.
+  const usage = (await readUsage(f, begin)).body;
+  assert.equal(usage.coverage, "expired");
+  assert.deepEqual(usage.rows, []);
 });
 
 test("consent withdrawal purges the scope aggregate on the next sweep", async t => {
@@ -489,6 +492,44 @@ test("partial expiry keeps surviving batches' rows and cleans days beyond the re
   const usage = await readUsage(f, begin);
   assert.equal(usage.body.coverage, "current");
   assert.deepEqual(usage.body.rows, [{ skillUri: SKILL2, agent: "claude-code", reads: 1, exposures: 0 }]);
+});
+
+test("expired source: omission is flagged only when the query window reaches its last upload", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", 100, "claude-code", { uri: SKILL, revision: 0 })] }]);
+  await f.db.prepare("UPDATE content_uploads SET state='purged', created_at=?").bind(Date.now() - 34 * DAY).run();
+  const read = async days => (await (await f.api("/v1/activity/skill-usage", { ...scopeOf(begin), days })).json());
+  for (const [days, omitted] of [[7, false], [30, false], [90, true]]) {
+    const usage = await read(days);
+    assert.equal(usage.coverage, "expired");
+    assert.equal(usage.omitted, omitted, `${days}일`);
+  }
+});
+
+test("expired source: the omission check allows the device clock to run one day ahead of the upload", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", 100, "claude-code", { uri: SKILL, revision: 0 })] }]);
+  // 30일 창의 시작일은 29일 전이다. 하루 전 업로드에는 창 안 날짜의 이벤트가 있을 수 있고, 이틀 전은 아니다.
+  for (const [age, omitted] of [[30, true], [31, false]]) {
+    await f.db.prepare("UPDATE content_uploads SET state='purged', created_at=?").bind(Date.now() - age * DAY).run();
+    const usage = (await readUsage(f, begin)).body;
+    assert.equal(usage.coverage, "expired");
+    assert.equal(usage.omitted, omitted, `${age}일 전 업로드`);
+  }
+});
+
+test("snapshot-less source: retained batches keep it pending until every original is purged", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
+  const now = Date.now();
+  assert.equal((await ingest(f, begin, [ev("e1", "load", now, "codex", { uri: SKILL })], { batchId: "kept" })).status, 200);
+  await f.db.prepare("UPDATE migration_runs SET state='abandoned'").run();
+  await f.db.prepare("DELETE FROM skill_usage_batches").run();
+  assert.equal((await readUsage(f, begin)).body.coverage, "pending_backfill");
+  await f.db.prepare("UPDATE content_uploads SET state='purged'").run();
+  const usage = (await readUsage(f, begin)).body;
+  assert.equal(usage.coverage, "expired");
+  assert.equal(usage.omitted, true);
 });
 
 // ---- 대시보드 재디자인 1단계: 세션 평문 인덱스 (0014_session_index.sql) ----

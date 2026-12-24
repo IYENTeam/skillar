@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { dashboardActivityCountsResultSchema, dashboardPaths, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { contentKinds } from "../../../shared/dist/activity-schema.js";
+import { OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized } from "../skills/version-metrics";
 import { kstActivityWindow } from "../../../local/dashboard/time";
 import { formatWhen, shortId } from "./status";
@@ -53,7 +54,7 @@ export function CountingSessions({ profiles, signal, onUnauthorized, showWhileLo
     <h2>집계 전용 활동 세션 · 최근 7일</h2>
     {read === undefined ? <p role="status">세션 집계를 불러오는 중…</p> : read === "failed" ?
       <p role="status">세션 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p> : <>
-      {read.omitted && <p>확인할 수 없는 이전 기록은 집계에서 빠졌어요.</p>}
+      {read.omitted && <p>{OMITTED_NOTICE}</p>}
       {read.results.every(({ result }) => result.sessions.length === 0) ? <p>{read.omitted ? "표시할 수 있는 세션 활동이 없습니다." : "집계 가능한 세션의 활동: 검색 0건 · 읽기 0건"}</p> :
         <ul>{read.results.flatMap(({ key, label, result }) => result.sessions.map(session =>
           <li key={JSON.stringify([key, session.sessionRef])}>{label} · {formatWhen(session.lastEventMs)} · 세션 {shortId(session.sessionRef)} · 검색 {session.searches}건 · 읽기 {session.reads}건</li>))}</ul>}

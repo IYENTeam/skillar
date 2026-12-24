@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
 import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
+import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
@@ -22,7 +23,7 @@ type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
 type TrendDay = { date: number; counts: { searches: number; reads: number } | null };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
-type SkillRanking = { kind: "ready"; rows: TopSkill[] } | { kind: "unavailable" | "pending" | "failed" };
+type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean } | { kind: "unavailable" | "pending" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
@@ -50,7 +51,7 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
       if (row) row.reads += reads;
       else byKey.set(key, { key, reads, name: hostedSkillLabel(skillUri, names), ...(names.has(key) ? { privateId: key } : {}) });
     }
-    return { kind: "ready", rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
+    return { kind: "ready", omitted: usage.some(result => result.omitted === true), rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
   } catch (error) {
     if (isMetricsUnauthorized(error) || isCatalogUnauthorized(error)) expire();
     return { kind: error instanceof VersionMetricsError && error.status === 403 ? "unavailable" : "failed" };
@@ -165,7 +166,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     <div className="activity-overview__status" role="status">
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
-      {(result?.kind === "mixed" || result?.kind === "ready") && result.omitted && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
+      {(result?.kind === "mixed" && result.omitted || result?.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && OMITTED_NOTICE}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
@@ -182,7 +183,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
-          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">선택 기간에 스킬 읽기 기록이 없습니다.</p>
+          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
             : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
               <img src={skillIcons[index]} alt="" />
               {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
