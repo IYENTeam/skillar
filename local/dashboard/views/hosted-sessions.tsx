@@ -93,8 +93,7 @@ installStyles("hosted-sessions", `
   .session-table.hs-table td::before{content:attr(data-label);color:var(--ink-2)}
   .session-table.hs-table td .rowlink{min-height:44px}
   .hs-timeline button{flex-wrap:wrap;align-content:center}
-  /* The mono font has one weight and the site turns synthesis off, so bold needs it back here. */
-  .hs-event-text{flex-basis:100%;font-weight:700;font-synthesis:weight}
+  .hs-event-text{flex-basis:100%;font-family:inherit;font-weight:700}
 }
 
 `);
