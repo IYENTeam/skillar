@@ -2,7 +2,7 @@
 // Mock account and API only. CAPTURE_DIR=… also writes captures at 390 and 1448.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright');
 const origin = new URL(process.env.PRODUCT_URL || 'http://localhost:4173').origin;
 const out = process.env.CAPTURE_DIR;
@@ -24,6 +24,22 @@ const connections = [['오래된 토큰', 'pat', 7], ['새 브라우저 연결',
 const row = { sessionId, startedMs: null, firstEventMs: now - 60000, lastEventMs: now - 1000, events: 2, reads: 0, searches: 1, runtime: 'claude-code', skills: [] };
 const inputRevision = { sequence: 7, journalThrough: 70, runtimeSequence: 3 };
 const parts = new Map(), reports = [];
+const cursor = seq => `${'a'.repeat(64)}.1.${seq}`;
+/** What one opened report asks for, once each and only of the device that has the session. */
+const five = async page => {
+  await page.waitForTimeout(1500);
+  assert.deepEqual(reports.map(item => item.kind).sort(), ['flows', 'session-report', 'sessions', 'stats', 'trace']);
+  assert.ok(reports.every(item => item.mine));
+  reports.length = 0;
+};
+const fixture = async name => JSON.parse(await readFile(new URL(`../../local/dashboard/${name}.json`, import.meta.url), 'utf8'));
+const fixtures = await fixture('dev-fixtures'), usage = await fixture('dev-fixtures-usage');
+const payloads = {
+  trace: [{ ts: now - 60000, kind: 'prompt', detail: { text: '예시 요청문' } }],
+  sessions: [{ ...fixtures.sessions[0], id: sessionId, runtime: 'claude-code', startedAt: now - 60000, firstPrompt: '예시 요청문' }],
+  stats: { ...fixtures.stats, ...usage.stats },
+  flows: { generatedAt: now, from: null, to: null, limit: 20, automated: 'exclude', flows: [], nextCursor: null },
+};
 let signedIn = true;
 function answer(path, body) {
   const mine = body?.profile?.deviceId === longId;
@@ -38,12 +54,13 @@ function answer(path, body) {
     case '/api/dashboard/sessions/filter-options': return { schemaVersion: 1, runtimes: mine ? [{ runtime: 'claude-code', sessions: 1 }] : [], rowsRead: 1 };
     case '/api/dashboard/sessions/events': return { schemaVersion: 1, nextCursor: null, rowsRead: 1,
       events: mine ? [{ entityKey: 'e1', kind: 'prompt', timestampMs: now - 60000 }, { entityKey: 'e2', kind: 'search', timestampMs: now - 1000 }] : [] };
+    case '/api/changes': return { state: 'ok', head: 4, cursor: cursor(4), changes: [], hasMore: false };
     case '/api/dashboard/reports/result': return parts.get(body.jobId);
     case '/api/dashboard/query': {
-      reports.push(mine);
+      reports.push({ kind: body.query.kind, mine });
       const status = { schemaVersion: 1, jobId: body.requestId, generatedAt: now, sourceCapturedAt: now, sourceReceivedAt: now, inputRevision, analysisVersion: 1, stale: false, pending: false };
       if (!mine) return { ...status, state: 'failed', error: 'report_expired', result: null };
-      const payload = body.query.kind === 'trace' ? [{ ts: now - 60000, kind: 'prompt', detail: { text: '예시 요청문' } }] : body.query.kind === 'sessions' ? [] : undefined;
+      const payload = payloads[body.query.kind];
       if (payload === undefined) return { ...status, state: 'failed', error: 'not_in_fixture', result: null };
       const bytes = Buffer.from(JSON.stringify({ generatedAt: now, inputRevision, analysisVersion: 1, coverage: { complete: true }, sourceCapturedAt: now, sourceReceivedAt: now, pending: false, payload }));
       const hash = createHash('sha256').update(bytes).digest('hex');
@@ -63,6 +80,8 @@ async function open(width, path) {
     const json = answer(url.pathname, route.request().postDataJSON());
     return json === undefined ? route.fulfill({ status: 404, json: { error: 'not_found' } }) : route.fulfill({ json });
   });
+  await context.routeWebSocket('**/api/events/ws**', socket => socket.send(JSON.stringify({ type: 'ready', cursor: cursor(4),
+    connectionId: new URL(socket.url()).searchParams.get('connectionId'), expiresAtMs: Date.now() + 300000 })));
   const page = await context.newPage();
   await page.goto(origin + path);
   return page;
@@ -96,15 +115,19 @@ try {
       await page.locator('[data-hosted-session] a').click();
       const button = page.getByRole('link', { name: '세션 보고서 열기' });
       await button.waitFor();
-      reports.length = 0;
+      assert.equal(reports.length, 0, 'the list asks for no report');
       const [tab] = await Promise.all([page.context().waitForEvent('page'), button.click({ button: 'middle' })]);
       await report(tab);
+      await five(tab);
+      await tab.close();
       await button.click();
       await report(page);
+      await five(page);
       await page.reload();
       await report(page);
+      await five(page);
+      assert.equal(await page.getByText('세션을 불러오지 못했습니다').count(), 0);
       await capture(page, `report-after-reload-${width}`);
-      assert.ok(reports.length > 0 && reports.every(Boolean), 'only the device of the session was asked');
       await page.goBack();
       await button.waitFor();
       await page.goForward();
@@ -118,13 +141,17 @@ try {
       await page.context().close();
     });
     await check(`old and unknown addresses ${width}`, async () => {
+      reports.length = 0;
       const page = await open(width, `/sessions/#/sessions/${sessionId}`);
       await report(page);
+      await five(page);
       assert.match(page.url(), /[?&]source=/);
       await page.context().close();
       const unknown = await open(width, '/sessions/#/sessions/not-kept-anywhere?source=gone%3Amcp');
       await unknown.getByText('어느 기기의 보고서인지 알 수 없습니다').waitFor();
       assert.equal(await unknown.getByText(expired).count(), 0);
+      await unknown.waitForTimeout(500);
+      assert.equal(reports.length, 0, 'no report without a device');
       await capture(unknown, `report-unknown-device-${width}`);
       await unknown.getByRole('link', { name: '세션 목록으로 가기' }).click();
       await unknown.locator('[data-hosted-session]').waitFor();

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  dashboardPaths, dashboardSourceSchema, dashboardReportStatusSchema, dashboardEvalReceiptSchema,
+  dashboardPaths, dashboardProfilesSchema, dashboardSourceSchema, dashboardReportStatusSchema, dashboardEvalReceiptSchema,
   dashboardSessionListResultSchema, dashboardSessionCountResultSchema, dashboardSessionFilterOptionsResultSchema,
   dashboardSessionMetricsResultSchema, dashboardSessionEventsResultSchema, dashboardOverviewResultSchema,
   dashboardSessionEventDetailResultSchema, dashboardSessionEventDetailsResultSchema, type sessionEventSelectionSchema,
@@ -84,6 +84,37 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
       !Number.isFinite(timeout) || timeout <= 0) throw cloudError("cloud_options", "클라우드 조회 설정이 올바르지 않습니다.");
   let unauthorized = false;
   let liveState: LiveState = "connecting";
+  /** Reports being waited for, by query. Several views ask for the same one, and a refresh must not start them again. */
+  const inFlight = new Map<string, { readonly report: Promise<unknown>; runtimeSequence?: number }>();
+  /** Source revisions of the reports that ended before the first head read. A quick report can end before the connection is up. */
+  const endedBeforeHead = new Set<number | undefined>();
+  let headRead = false;
+  const idle = async () => { while (inFlight.size > 0) await Promise.allSettled([...inFlight.values()].map(item => item.report)); };
+  let refreshWaiting: { initial: boolean } | undefined;
+  /** Views ask again on a refresh, so it waits until they have what they asked for. */
+  async function refreshWhenIdle(initial: boolean) {
+    if (refreshWaiting !== undefined) { refreshWaiting.initial &&= initial; return; }
+    const waiting = refreshWaiting = { initial };
+    await idle();
+    refreshWaiting = undefined;
+    if (lifetime.signal.aborted) return;
+    const shown = [...endedBeforeHead];
+    headRead = true;
+    endedBeforeHead.clear();
+    if (waiting.initial && shown.length > 0 && await isCurrent(shown)) return;
+    for (const listener of handlers) listener.onRefresh?.();
+  }
+  /** Whether reports requested before the first head read already show the newest data. */
+  async function isCurrent(sequences: readonly (number | undefined)[]): Promise<boolean> {
+    try {
+      const { profiles } = await run(async post => dashboardProfilesSchema.parse(await post(dashboardPaths.profiles)));
+      const head = profiles.find(item => item.deviceId === source.deviceId && item.sourceDomain === source.sourceDomain);
+      return head?.availability === "ready" && sequences.every(sequence => sequence === head.runtimeSequence);
+    } catch (error) {
+      if (error instanceof Error) return false;
+      throw error;
+    }
+  }
   let snapshot: { readonly filter: Filter; readonly rows: readonly SessionListRow[] } | undefined;
   const live = options.live === undefined ? undefined : createCloudLive({
     changes: (since, signal) => run(async (post) => replaySchema.parse(
@@ -97,7 +128,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
       for (const listener of handlers) listener.onState?.(state);
     },
     onSession: (row) => { for (const listener of handlers) listener.onSession?.(row); },
-    onRefresh: () => { for (const listener of handlers) listener.onRefresh?.(); },
+    onRefresh: (initial = false) => { void refreshWhenIdle(initial); },
   }, options.live);
   const invalidate = () => {
     options.signal?.removeEventListener("abort", externalAbort);
@@ -159,13 +190,31 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
   }
   /** Live invalidations name no sessions: the last subscribed filter is requeried and diffed row by row. */
   async function requerySessions(signal: AbortSignal): Promise<readonly SessionListRow[]> {
+    // The reports in flight show the data before this change; the views ask again after this one.
+    await idle();
+    signal.throwIfAborted();
     const filter = snapshot?.filter ?? {};
     const previous = new Map((snapshot?.rows ?? []).map((row) => [row.id, JSON.stringify(row)]));
-    const rows = await query<SessionListRow[]>({ kind: "sessions", filter }, signal, shortTimeout);
+    const rows = await requestReport<SessionListRow[]>({ kind: "sessions", filter }, signal, shortTimeout);
     snapshot = { filter, rows };
     return rows.filter((row) => previous.get(row.id) !== JSON.stringify(row));
   }
-  function query<T>(query: ActivityQuery, extra?: AbortSignal, limit = timeout): Promise<T> {
+  function query<T>(query: ActivityQuery): Promise<T> {
+    const key = JSON.stringify(query), pending = inFlight.get(key);
+    // The key holds the whole query, so the report has the type this caller asks for.
+    if (pending !== undefined) return pending.report as Promise<T>;
+    const report = requestReport<T>(query, undefined, timeout, status => { item.runtimeSequence = status.inputRevision.runtimeSequence; })
+      .finally(() => {
+        inFlight.delete(key);
+        if (!headRead) endedBeforeHead.add(item.runtimeSequence);
+      });
+    const item: { readonly report: Promise<unknown>; runtimeSequence?: number } = { report };
+    inFlight.set(key, item);
+    return report;
+  }
+  function requestReport<T>(
+    query: ActivityQuery, extra: AbortSignal | undefined, limit: number, onStatus?: (status: DashboardReportStatus) => void,
+  ): Promise<T> {
     return run(async (post, signal) => {
       let status = dashboardReportStatusSchema.parse(await post(dashboardPaths.query, {
         profile: source, requestId: crypto.randomUUID(), query, tz: options.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -175,6 +224,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
       for (;;) {
         if (status.jobId !== jobId) throw cloudError("cloud_integrity", "클라우드 보고서 식별 정보가 변경되었습니다.");
         signal.throwIfAborted();
+        onStatus?.(status);
         options.onReport?.(status);
         signal.throwIfAborted();
         switch (status.state) {

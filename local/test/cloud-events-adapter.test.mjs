@@ -68,10 +68,10 @@ test("an activity invalidation requeries the last subscribed filter and emits on
   // Given
   const h = cloudHarness();
   const rows = [{ id: "a", runtime: "codex", startedAt: 1 }, { id: "b", runtime: "codex", startedAt: 2 }];
+  const { sub, socket } = await connectAdapter(h);
   const listing = h.api.sessions({ q: "alpha" });
   await serveReport(h, rows);
   assert.deepEqual(await listing, rows);
-  const { sub, socket } = await connectAdapter(h);
   // When
   frame(socket, change(1, 5));
   // Then

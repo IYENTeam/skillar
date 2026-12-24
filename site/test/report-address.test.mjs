@@ -14,15 +14,33 @@ globalThis.innerHeight ??= 900;
 for (const name of ["addEventListener", "removeEventListener"]) globalThis[name] = (...args) => window[name](...args);
 const user = { sub: "fixture", email: "fixture@example.test", name: "fixture", picture: "", createdAt: 1, lastLogin: 1 };
 const inputRevision = { sequence: 1, journalThrough: 1, runtimeSequence: 1 };
-const profile = (deviceId, availability = "ready") => ({ deviceId, sourceDomain: "mcp", sourceSequence: 1, journalThrough: 1,
+const profile = (deviceId, availability = "ready") => ({ deviceId, sourceDomain: "domain/a", sourceSequence: 1, journalThrough: 1,
   runtimeSequence: 1, capturedAtMs: 1, receivedAtMs: 1, availability });
+const cursor = seq => `${"a".repeat(64)}.1.${seq}`;
+/** What one opened report asks for. */
+const FIVE = ["flows", "session-report", "sessions", "stats", "trace"];
+/** Updates are drawn when the wait ends, so a chain of them needs several short waits. */
 const settle = (ms = 60) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 const go = hash => act(async () => { location.hash = hash; await new Promise(resolve => setTimeout(resolve, 60)); });
 const link = (container, text) => byTag(container, "a").find(node => node.textContent.trim() === text);
 
 /** Device `first` comes first and has only expired records; `holders` have the session "s1". */
-async function open(t, hash, { profiles = [profile("first"), profile("second")], holders = ["second"], events } = {}) {
-  const asked = [], looked = [], parts = new Map();
+async function open(t, hash, { profiles = [profile("first"), profile("second")], holders = ["second"], events, lateHead = false, pending = false } = {}) {
+  const asked = [], kinds = [], looked = [], parts = new Map(), sockets = [];
+  const head = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  if (!pending) gate.resolve();
+  if (!lateHead) head.resolve();
+  const socket = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    constructor(url) {
+      sockets.push(this);
+      const connectionId = new URL(url).searchParams.get("connectionId");
+      setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: "ready", connectionId, cursor: cursor(4), expiresAtMs: Date.now() + 300_000 }) }));
+    }
+    close() {}
+  };
+  t.after(() => { globalThis.WebSocket = socket; });
   let placed = false;
   // mount() makes a new window, so the address is set right before the first render.
   function Page(props) {
@@ -45,9 +63,12 @@ async function open(t, hash, { profiles = [profile("first"), profile("second")],
         if (events) return events(deviceId);
         return Response.json({ schemaVersion: 1, nextCursor: null, rowsRead: 0,
           events: holders.includes(deviceId) ? [{ entityKey: "e", kind: "tool_call", timestampMs: 1 }] : [] });
+      case "/api/changes": await head.promise; return Response.json({ state: "ok", head: 4, cursor: cursor(4), changes: [], hasMore: false });
       case "/api/dashboard/reports/result": return Response.json(parts.get(body.jobId));
       case "/api/dashboard/query": {
         asked.push(deviceId);
+        kinds.push(body.query.kind);
+        await gate.promise;
         const status = { schemaVersion: 1, jobId: body.requestId, generatedAt: 1, sourceCapturedAt: 1, sourceReceivedAt: 1,
           inputRevision, analysisVersion: 1, stale: false, pending: false };
         if (!holders.includes(deviceId)) return Response.json({ ...status, state: "failed", error: "report_expired", result: null });
@@ -64,37 +85,42 @@ async function open(t, hash, { profiles = [profile("first"), profile("second")],
   });
   const { dom, container } = await mount(t, Page, { signal: new AbortController().signal, emptyView: "sessions" });
   const report = () => all(container, node => node.getAttribute("data-pe-screen") === "session-detail")[0];
-  return { dom, container, asked, looked, report, text: () => container.textContent,
+  return { dom, container, asked, kinds, looked, head, gate,
+    change: seq => act(() => sockets.at(-1).onmessage({ data: JSON.stringify({ generation: 1, seq, invalidationKind: "activity" }) })), report, text: () => container.textContent,
     never: () => assert.equal(container.textContent.includes(retentionCopy.all), false) };
 }
 
 test("the report button puts its device in the address, and the address alone opens that device", async t => {
-  const f = await open(t, "#/sessions?peek=second%3Amcp%2Fs1");
+  const f = await open(t, "#/sessions?src=second%3Adomain_a&peek=second%3Adomain_a%2Fs1");
   await waitFor(f.dom, () => link(f.container, "세션 보고서 열기"), "report button");
   const href = link(f.container, "세션 보고서 열기").getAttribute("href");
-  assert.equal(href, "#/sessions/s1?source=second%3Amcp");
+  assert.equal(href, "#/sessions/s1?source=second%3Adomain_a");
   assert.equal(loginReturnPathSchema.safeParse(`/sessions/${href}`).success, true);
   // A new tab and a reload start from the address only.
   const g = await open(t, href);
   await waitFor(g.dom, g.report, "report");
-  assert.deepEqual([[...new Set(g.asked)], g.looked], [["second"], []]);
+  await settle(400);
+  assert.deepEqual([g.kinds.sort(), [...new Set(g.asked)], g.looked], [FIVE, ["second"], []]);
   g.never();
+  // The way back does not filter the list by the device of the report.
+  assert.equal(link(g.container, "세션").getAttribute("href"), "#/sessions");
 });
 
 test("an old address finds the one device that has the session and keeps it in the address", async t => {
   const f = await open(t, "#/sessions/s1");
   await waitFor(f.dom, f.report, "report");
-  assert.deepEqual([[...new Set(f.asked)], location.hash], [["second"], "#/sessions/s1?source=second%3Amcp"]);
+  await settle(400);
+  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)], location.hash], [FIVE, ["second"], "#/sessions/s1?source=second%3Adomain_a"]);
   f.never();
 });
 
 for (const [name, hash, options, copy] of [
   ["no device has the session", "#/sessions/s1", { holders: [] }, "어느 기기의 보고서인지 알 수 없습니다"],
   ["two devices have the session", "#/sessions/s1", { holders: ["first", "second"] }, "어느 기기의 보고서인지 알 수 없습니다"],
-  ["the address names an unknown device", "#/sessions/s1?source=gone%3Amcp", {}, "어느 기기의 보고서인지 알 수 없습니다"],
-  ["the address names a revoked device", "#/sessions/s1?source=old%3Amcp",
+  ["the address names an unknown device", "#/sessions/s1?source=gone%3Adomain_a", {}, "어느 기기의 보고서인지 알 수 없습니다"],
+  ["the address names a revoked device", "#/sessions/s1?source=old%3Adomain_a",
     { profiles: [profile("first"), profile("old", "revoked")] }, "이 기기의 보고서를 볼 수 없습니다"],
-  ["the only device is revoked", "#/sessions/s1?source=old%3Amcp", { profiles: [profile("old", "revoked")] }, "이 기기의 보고서를 볼 수 없습니다"],
+  ["the only device is revoked", "#/sessions/s1?source=old%3Adomain_a", { profiles: [profile("old", "revoked")] }, "이 기기의 보고서를 볼 수 없습니다"],
 ]) {
   test(`no report is asked for and no expiry is claimed when ${name}`, async t => {
     const f = await open(t, hash, options);
@@ -117,11 +143,47 @@ test("a failed device check can be tried again", async t => {
   await waitFor(f.dom, f.report, "report");
 });
 
+test("a click on the report button asks five questions, all of the device of the session", async t => {
+  const f = await open(t, "#/sessions?peek=second%3Adomain_a%2Fs1");
+  await waitFor(f.dom, () => link(f.container, "세션 보고서 열기"), "report button");
+  await settle();
+  assert.deepEqual(f.asked, []);
+  await act(() => link(f.container, "세션 보고서 열기").click());
+  await waitFor(f.dom, f.report, "report");
+  await settle(400);
+  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)]], [FIVE, ["second"]]);
+});
+
+test("a live connection that comes up after the report does not ask again", async t => {
+  const f = await open(t, "#/sessions/s1?source=second%3Adomain_a", { lateHead: true });
+  await waitFor(f.dom, f.report, "report");
+  await settle();
+  await act(() => f.head.resolve());
+  await settle(400);
+  assert.deepEqual(f.kinds.sort(), FIVE);
+});
+
+test("a new record during a pending report keeps the device", async t => {
+  const f = await open(t, "#/sessions/s1?source=second%3Adomain_a", { pending: true });
+  await settle(200);
+  await f.change(5);
+  await settle(200);
+  assert.deepEqual([...f.kinds].sort(), FIVE);
+  await act(() => f.gate.resolve());
+  await waitFor(f.dom, f.report, "report");
+  // The list beside the report waits a moment before it asks again.
+  for (let n = 0; n < 8; n++) await settle(100);
+  assert.deepEqual([...new Set(f.kinds.slice(5))].sort(), FIVE);
+  assert.deepEqual([[...new Set(f.asked)], location.hash, f.looked], [["second"], "#/sessions/s1?source=second%3Adomain_a", []]);
+  assert.ok(f.report());
+  f.never();
+});
+
 test("moving between the reports of two devices never asks the wrong one, and the list keeps every device", async t => {
-  const f = await open(t, "#/sessions/s1?source=second%3Amcp", { holders: ["first", "second"] });
+  const f = await open(t, "#/sessions/s1?source=second%3Adomain_a", { holders: ["first", "second"] });
   await waitFor(f.dom, f.report, "second report");
   f.asked.length = 0;
-  await go("#/sessions/s1?source=first%3Amcp");
+  await go("#/sessions/s1?source=first%3Adomain_a");
   await waitFor(f.dom, f.report, "first report");
   assert.deepEqual([...new Set(f.asked)], ["first"]);
   f.asked.length = 0;
