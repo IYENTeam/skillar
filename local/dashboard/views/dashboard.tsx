@@ -1,7 +1,7 @@
-import { api } from "../api";
+import { api, isPartial } from "../api";
 import { buildHash, serializeFilter, skillName, type ViewProps } from "../state";
 import { summarizeRequests } from "../../src/request-status.js";
-import { AnalysisEmpty, AnalysisError, AnalysisToolbar, AnalysisWidget, Metric, conditions, useAnalysisReport } from "../components/analysis";
+import { AnalysisEmpty, AnalysisError, AnalysisToolbar, AnalysisWidget, Metric, PartialNotice, conditions, useAnalysisReport } from "../components/analysis";
 import { observedRequests, requestsInRange } from "./analysis-data";
 import { StatusMessage } from "../foundation/widgets/messages";
 import { Glyph, type ControlIcon } from "../foundation/controls/icons";
@@ -68,6 +68,7 @@ export function DashboardView({ route, live, embedded, navigate }: ViewProps) {
     <AnalysisToolbar route={route} navigate={navigate} />
     {report.busy && <StatusMessage level="DEFAULT" announce message={data ? `갱신 중: ${conditions(route.filter)}` : "세션 활동 집계 중…"} />}
     <AnalysisError error={report.error} title="세션 활동을 불러올 수 없습니다" retry={report.refresh} />
+    {data && (isPartial(data.rows) || data.traces.partial) && <PartialNotice />}
     {data && <>{data.rows.length === 0 ? <AnalysisEmpty route={route} navigate={navigate} /> : <>
         <div className="analysis-tiles">
           <Metric label="세션" value={data.rows.length} icon="clock" />

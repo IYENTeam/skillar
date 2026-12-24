@@ -14,6 +14,9 @@ import { sourceBatchExpiry } from "./content-retention.ts";
 
 const key = (row: ContentRow) => `${row.table}\0${row.key}`;
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
+/** Longer than one processing step: a record this close to expiry would take the finished report with it. */
+const READ_WINDOW_MS = 30 * 60_000;
+const uploadSchema = z.object({ uploaded_at: z.number().nullable(), purged: z.number() });
 export async function inputBatchExpiry(
   env: ReportEnv, principal: IngestPrincipal, sourceDomain: string, batchId: string,
   consentVersion: number, full: boolean,
@@ -23,20 +26,29 @@ export async function inputBatchExpiry(
       .bind(principal.accountId, principal.deviceId, principal.generation, consentVersion).first();
   if (saved === null) throw new ReportError("source_gap");
   const grant = consentSchema.parse(JSON.parse(z.object({ consent_json: z.string() }).parse(saved).consent_json));
-  if (grant.mode !== "managed-content" || (full && !contentKinds.every(kind => grant.contentKinds.includes(kind)))) {
-    throw new ReportError("source_gap");
-  }
+  if (grant.mode !== "managed-content") throw new ReportError("source_gap");
   const expires = await sourceBatchExpiry(env, {
     account_id: principal.accountId, generation: principal.generation,
     device_id: principal.deviceId, source_domain: sourceDomain, batch_id: batchId,
   }, consentVersion);
-  if (expires <= Date.now()) throw new ReportError("report_expired", 410);
+  // Zero means missing upload evidence or grant, not a retention period that passed.
+  if (expires === 0) throw new ReportError("source_gap");
+  // Expired input is never read, so a narrower grant on it no longer matters.
+  if (full && expires > Date.now() && !contentKinds.every(kind => grant.contentKinds.includes(kind))) {
+    throw new ReportError("source_gap");
+  }
   return expires;
 }
 
-/** One source namespace and one fixed accepted cut; never joins equal IDs across devices. */
+/**
+ * One source namespace and one fixed accepted cut; never joins equal IDs across devices.
+ * Every change carries its whole row, so the unbroken run of kept batches after the last
+ * expired one is correct without the snapshot. Nothing older crosses that gap: the lost
+ * batch may have changed or deleted it. A partly expired snapshot fails its whole-document
+ * hash, so it is used complete or not at all. `asOf` is fixed per job, so retries write equal parts.
+ */
 export async function loadFactRows(
-  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, revision: SourceRevision,
+  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, revision: SourceRevision, asOf: number,
 ) {
   const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' AND cut<=?
@@ -50,45 +62,28 @@ export async function loadFactRows(
     deviceId: request.deviceId, sourceDomain: request.sourceDomain, generation: request.generation,
     snapshotId: begin.snapshotId,
   };
-  const status = await exportMigration(env, principal, reference);
-  if (!status.accepted || status.migration.snapshotHash !== begin.snapshotHash) throw new ReportError("source_gap");
-  const rows: ContentRow[] = [];
+  const identity = [principal.accountId, principal.generation, principal.deviceId, request.sourceDomain];
+  const horizon = asOf + READ_WINDOW_MS;
   let expiresAt = MAX_TIME;
-  for (let page = 0; page < begin.pageCount; page++) {
-    const declared = status.stagedPages[page];
-    if (declared === undefined) throw new ReportError("source_gap");
-    expiresAt = Math.min(expiresAt, await inputBatchExpiry(env, principal, request.sourceDomain,
-      declared.batchId, begin.consentVersion, Object.values(declared.counts).some(count => count > 0)));
-    const exported = await exportMigration(env, principal, { ...reference, page });
-    if (exported.document === null || exported.migration.snapshotHash !== begin.snapshotHash) {
-      throw new ReportError("source_gap");
-    }
-    rows.push(...exported.document.rows);
-  }
-  const summary = await summarizeSnapshot(rows);
-  if (summary.snapshotHash !== begin.snapshotHash ||
-      contentTables.some(table => summary.counts[table] !== begin.counts[table])) {
-    throw new ReportError("report_integrity");
-  }
-  const facts = new Map(rows.map(row => [key(row), row]));
   const anchor = await env.ACTIVITY.prepare(`SELECT COALESCE(max(sequence),0) AS sequence FROM ingest_receipts
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
       AND state='projected' AND projected_through<=? AND sequence<=?`)
-    .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
-      begin.cut, revision.sequence).first();
+    .bind(...identity, begin.cut, revision.sequence).first();
   let sequence = z.object({ sequence: z.number().int() }).parse(anchor).sequence, cut = begin.cut;
+  const lost = await lastExpiredBatch();
+  let expiredThroughMs: number | null = null;
+  let facts = new Map<string, ContentRow>();
+  if (lost !== null) {
+    sequence = lost.sequence;
+    cut = lost.journalThrough;
+    expiredThroughMs = lost.uploadedAt;
+  } else {
+    const snapshot = await snapshotRows();
+    facts = new Map(snapshot.rows.map(row => [key(row), row]));
+    expiredThroughMs = snapshot.expiredThroughMs;
+  }
+  if (expiredThroughMs !== null && sequence === revision.sequence) throw new ReportError("report_expired", 410);
   for (;;) {
-    const metadata = z.array(z.object({ batch_id: z.string(), metadata_json: z.string() })).parse(
-      (await env.ACTIVITY.prepare(`SELECT batch_id,metadata_json FROM ingest_receipts
-        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
-          AND sequence>? AND sequence<=? ORDER BY sequence LIMIT 4`)
-        .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
-          sequence, revision.sequence).all()).results);
-    for (const row of metadata) {
-      const grant = z.object({ consentVersion: z.number().int() }).parse(JSON.parse(row.metadata_json));
-      expiresAt = Math.min(expiresAt, await inputBatchExpiry(env, principal, request.sourceDomain,
-        row.batch_id, grant.consentVersion, true));
-    }
     const page = await exportContent(env, principal, {
       deviceId: request.deviceId, sourceDomain: request.sourceDomain, generation: request.generation,
       consentVersion: request.consentVersion, projectId: request.projectId, rootId: request.rootId,
@@ -121,9 +116,75 @@ export async function loadFactRows(
   return {
     rows: [...facts.values()],
     expiresAt,
+    /** Latest upload time of anything left out; null when every record is still kept. */
+    expiredThroughMs,
     coverage: {
       complete: begin.backfill !== null && begin.range.fromMs === MIN_TIME && begin.range.toMs === MAX_TIME,
       fromMs: begin.range.fromMs, toMs: begin.range.toMs,
     },
   };
+
+  /** Walk back from the pinned revision; stop at the first batch that is no longer kept. */
+  async function lastExpiredBatch() {
+    for (let before = revision.sequence + 1; before > sequence + 1;) {
+      const batches = z.array(uploadSchema.extend({
+        sequence: z.number().int(), batch_id: z.string(), journal_through: z.number().int(), consent_version: z.number().int(),
+      })).parse((await env.ACTIVITY.prepare(`SELECT r.sequence,r.batch_id,r.journal_through,
+          json_extract(r.metadata_json,'$.consentVersion') AS consent_version,
+          max(u.created_at) AS uploaded_at,COALESCE(max(u.state IN ('purging','purged')),0) AS purged
+        FROM ingest_receipts r LEFT JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
+        WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
+          AND r.sequence>? AND r.sequence<? GROUP BY r.sequence ORDER BY r.sequence DESC LIMIT 50`)
+        .bind(...identity, sequence, before).all()).results);
+      if (batches.length === 0) return null;
+      for (const batch of batches) {
+        const expires = await inputBatchExpiry(env, principal, request.sourceDomain,
+          batch.batch_id, batch.consent_version, true);
+        if (batch.purged === 1 || expires <= horizon) {
+          return { sequence: batch.sequence, journalThrough: batch.journal_through, uploadedAt: batch.uploaded_at ?? asOf };
+        }
+        expiresAt = Math.min(expiresAt, expires);
+        before = batch.sequence;
+      }
+    }
+    return null;
+  }
+
+  async function snapshotRows(): Promise<{ readonly rows: ContentRow[]; readonly expiredThroughMs: number | null }> {
+    const status = await exportMigration(env, principal, reference);
+    if (!status.accepted || status.migration.snapshotHash !== begin.snapshotHash) throw new ReportError("source_gap");
+    let earliest = MAX_TIME, uploadedAt = MIN_TIME, expired = false;
+    for (let page = 0; page < begin.pageCount; page++) {
+      const declared = status.stagedPages[page];
+      if (declared === undefined) throw new ReportError("source_gap");
+      const expires = await inputBatchExpiry(env, principal, request.sourceDomain,
+        declared.batchId, begin.consentVersion, Object.values(declared.counts).some(count => count > 0));
+      const upload = uploadSchema.parse(await env.ACTIVITY.prepare(`SELECT max(created_at) AS uploaded_at,
+          COALESCE(max(state IN ('purging','purged')),0) AS purged FROM content_uploads
+        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND batch_id=?`)
+        .bind(...identity, declared.batchId).first());
+      expired ||= upload.purged === 1 || expires <= horizon;
+      uploadedAt = Math.max(uploadedAt, upload.uploaded_at ?? asOf);
+      earliest = Math.min(earliest, expires);
+    }
+    if (expired) {
+      // A live-only baseline holds no rows, so its expiry loses nothing.
+      return { rows: [], expiredThroughMs: contentTables.some(table => (begin.counts[table] ?? 0) > 0) ? uploadedAt : null };
+    }
+    const rows: ContentRow[] = [];
+    for (let page = 0; page < begin.pageCount; page++) {
+      const exported = await exportMigration(env, principal, { ...reference, page });
+      if (exported.document === null || exported.migration.snapshotHash !== begin.snapshotHash) {
+        throw new ReportError("source_gap");
+      }
+      rows.push(...exported.document.rows);
+    }
+    const summary = await summarizeSnapshot(rows);
+    if (summary.snapshotHash !== begin.snapshotHash ||
+        contentTables.some(table => summary.counts[table] !== begin.counts[table])) {
+      throw new ReportError("report_integrity");
+    }
+    expiresAt = Math.min(expiresAt, earliest);
+    return { rows, expiredThroughMs: null };
+  }
 }

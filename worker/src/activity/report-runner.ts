@@ -2,6 +2,7 @@ import { ANALYSIS_VERSION, reportReferenceSchema } from "../../../shared/activit
 import { AnalysisReportError } from "../../../shared/activity-reports.ts";
 import { contentDigest } from "./content-db.ts";
 import { executeReport } from "./report-execute.ts";
+import { keptInput } from "./report-kept.ts";
 import { readReportRequest } from "./report-objects.ts";
 import { writeReportResult } from "./report-result.ts";
 import { inputBatchExpiry, loadFactRows } from "./report-source.ts";
@@ -30,18 +31,22 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
     const commit = runtimeCommit(runtimeRow);
     const runtimeExpiry = await inputBatchExpiry(env, principal, job.source_domain,
       commit.batchId, commit.consentVersion, true);
+    // The runtime context follows every pinned batch, so nothing older can still be kept.
+    if (runtimeExpiry <= Date.now()) throw new ReportError("report_expired", 410);
     const runtime = await readRuntimeContext(env, principal, {
       sourceDomain: job.source_domain, sequence: job.input_runtime_sequence,
     });
     if (runtime.sourceSequence !== job.input_sequence || runtime.sourceCut !== job.input_cut ||
         runtime.capturedAtMs !== job.input_runtime_captured_at) throw new ReportError("source_gap");
-    const snapshot = await loadFactRows(env, principal, request, revisionOf(job));
+    const snapshot = await loadFactRows(env, principal, request, revisionOf(job), job.created_at);
+    const input = keptInput(request, snapshot.rows, snapshot.expiredThroughMs);
     job = await boundReportExpiry(env, principal, job, Math.min(snapshot.expiresAt, runtimeExpiry));
-    const payload = executeReport(request, snapshot.rows, runtime.context, job.created_at);
+    const payload = executeReport(request, input.rows, runtime.context, job.created_at);
     const result = await writeReportResult(env, principal, job, {
       generatedAt: job.created_at,
       inputRevision: { ...revisionOf(job), runtimeSequence: job.input_runtime_sequence },
-      analysisVersion: job.analysis_version, coverage: snapshot.coverage,
+      analysisVersion: job.analysis_version,
+      coverage: input.expired ? { ...snapshot.coverage, complete: false, expired: true } : snapshot.coverage,
       sourceCapturedAt: job.input_runtime_captured_at, sourceReceivedAt: runtime.receivedAtMs, pending: false, payload,
     });
     await completeReport(env, principal, job, result);

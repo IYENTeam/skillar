@@ -1,7 +1,9 @@
 import { kstDay } from "../time";
 import { useEffect, useMemo, useState } from "react";
 import type { FlowListEntry, RuntimeId } from "../../src/types.js";
-import { api, ApiError, type SessionListRow, type Stats } from "../api";
+import { retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, type SessionListRow, type Stats } from "../api";
+import { PartialNotice } from "../components/analysis";
 import { installStyles } from "../charts/sankey";
 import {
   RUNTIME_IDS, RUNTIME_LABEL,
@@ -209,16 +211,18 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof ApiError && err.status === 403 ? "permission" : "failed");
+          setError(err instanceof ApiError && err.status === 403 ? "permission" : isExpired(err) ? "expired" : "failed");
           if (err instanceof ApiError && err.status === 403) { setRows(undefined); setFacetRows(undefined); setStats(undefined); }
         }
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [filterKey, refresh]);
 
-  const failure = error && <Alert variant="destructive" announce action={
+  const failure = error === "expired" ? <EmptyState title={retentionCopy.all} /> : error && <Alert variant="destructive" announce action={
     <button type="button" className="btn" onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
   }>{error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</Alert>;
+  // The session beside this list already says the retention period has passed.
+  if (detail && error === "expired") return null;
   if (detail && error) return <section className="session-picker" role="group" aria-label="세션 목록 다시 시도" tabIndex={0} aria-busy={busy}
     onKeyDown={event => {
       if (event.key !== "Enter") return;
@@ -286,6 +290,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       <SessionToolbar route={route} navigate={navigate} count={rows?.length} facetsOpen={facetsOpen} sheet={narrow}
         toggleFacets={() => setFacetsOpen(value => !value)} />
       {failure}
+      {isPartial(facetRows) && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
       <div className="sessions-body" data-facets-open={facetsOpen}>
         {facetRows && !(narrow && facetsOpen) && <SessionFacets rows={facetRows} route={route} navigate={navigate} flows={flows} />}

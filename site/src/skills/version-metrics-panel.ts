@@ -1,6 +1,7 @@
 import {createElement as h} from "react";
 import { useEffect, useState } from "react";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
+import { retentionCopy } from "../../../shared/dist/report-retention.js";
 import { describeFailure, isUnauthorized, readProfiles } from "../dashboard/api";
 import { kstDay } from "../time.ts";
 import { versionLabel } from "./version-label.ts";
@@ -24,7 +25,7 @@ type MetricsState =
   | { readonly kind: "loading" }
   | { readonly kind: "no-sources" }
   | { readonly kind: "failed"; readonly message: string; readonly technical: string | null }
-  | { readonly kind: "ready"; readonly from: number; readonly to: number; readonly before: VersionMetrics; readonly after: VersionMetrics | null };
+  | { readonly kind: "ready"; readonly from: number; readonly to: number; readonly before: VersionMetrics; readonly after: VersionMetrics | null; readonly partial: boolean };
 
 function kstDateTime(milliseconds: number): string {
   const shifted = new Date(milliseconds + 9 * 3600000);
@@ -97,7 +98,8 @@ export function VersionMetricsPanel({ detail, before, after, signal, onUnauthori
       const afterMetrics = after === before ? null :
         await readVersionMetrics(ready, detail.skill.skillId, after, from, to, signal);
       if (!live) return;
-      setState({ kind: "ready", from, to, before: beforeMetrics, after: afterMetrics });
+      setState({ kind: "ready", from, to, before: beforeMetrics, after: afterMetrics,
+        partial: beforeMetrics.partial || afterMetrics?.partial === true });
     };
     run().catch((error: unknown) => {
       if (!live || (error instanceof DOMException && error.name === "AbortError")) return;
@@ -125,6 +127,7 @@ export function VersionMetricsPanel({ detail, before, after, signal, onUnauthori
       h("p", { className: "note", role: "status" }, state.message),
       h("button", { className: "button secondary", type: "button", onClick: () => setRetry(value => value + 1) }, "다시 시도"),
       state.technical !== null && h("details", { className: "technical" }, h("summary", null, "기술 정보"), h("code", null, state.technical))),
+    state.kind === "ready" && state.partial && h("p", { className: "note" }, retentionCopy.partial),
     state.kind === "ready" && h("div", { className: "version-metrics__grid" },
       h(MetricsCard, { detail, digest: before, metrics: state.before, from: state.from, to: state.to }),
       state.after !== null
