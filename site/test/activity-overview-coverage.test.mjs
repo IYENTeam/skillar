@@ -40,7 +40,7 @@ for (const full of [false, true]) {
       await waitFor(dom, () => JSON.stringify(values()) === JSON.stringify(expected) &&
         !container.textContent.includes("불러오는 중"), "settled activity counters");
       assert.deepEqual(values(), expected);
-      assert.equal(container.textContent.includes("집계에서 빠졌어요"), omitted);
+      assert.equal(container.textContent.includes("확인할 수 없는 기록은 집계에서 빠져 있습니다."), omitted);
     });
   }
 }
@@ -85,4 +85,59 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   assert.match(paths[0].getAttribute("d"), /^M [\d.]+ 100 C /);
   assert.match(paths[1].getAttribute("d"), /^M [\d.]+ 5 C /);
   assert.match(container.textContent, /그래프의 빈 구간과 표의 —/);
+});
+
+for (const omitted of [false, true]) {
+  test(`popular skills without rows ${omitted ? "do not claim there were no reads" : "say there were no reads"} (omitted=${omitted})`, async t => {
+    const deviceId = "device-a", sourceDomain = "source-a";
+    globalThis.__t10Cloud = () => ({
+      overview: async () => ({ sessions: 1, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+      sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+    });
+    t.after(() => { delete globalThis.__t10Cloud; });
+    t.mock.method(globalThis, "fetch", async path => {
+      if (path === "/api/dashboard/profiles") return Response.json({
+        schemaVersion: 1, ingestEnabled: true,
+        devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+          mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+          scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+        } }],
+        profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+          journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+      });
+      if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+        hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+      if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "expired", omitted, rows: [] });
+      if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+      return new Response(null, { status: 404 });
+    });
+    const { container, dom } = await mount(t, ActivityOverview, {
+      signal: new AbortController().signal, onUnauthorized() {},
+    });
+    await waitFor(dom, () => container.textContent.includes("많이 읽힌 스킬"), "popular skills panel");
+    const text = container.textContent;
+    assert.equal(text.includes("선택 기간에 확인할 수 있는 기록이 없습니다."), omitted);
+    assert.equal(text.includes("선택 기간에 스킬 읽기 기록이 없습니다."), !omitted);
+    assert.equal(text.includes("확인할 수 없는 기록은 집계에서 빠져 있습니다."), omitted);
+  });
+}
+
+test("the counting panel uses the same omission notice", async t => {
+  const { CountingSessions } = await loadViews('export { CountingSessions } from "./site/src/dashboard/counting-activity.tsx";', { cloud: true });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    searches: 0, reads: 0, omitted: true, hasCoverage: true, sessions: [], moreSessions: false,
+  }));
+  const { container, dom } = await mount(t, CountingSessions, {
+    signal: new AbortController().signal, onUnauthorized() {}, showWhileLoading: true,
+    profiles: {
+      devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds: ["query"], countingKinds: ["search"],
+      } }],
+      profiles: [{ deviceId, sourceDomain, availability: "partial" }],
+    },
+  });
+  await waitFor(dom, () => !container.textContent.includes("불러오는 중"), "settled counting panel");
+  assert.ok(container.textContent.includes("확인할 수 없는 기록은 집계에서 빠져 있습니다."));
 });

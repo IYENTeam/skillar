@@ -16,6 +16,7 @@ import {
   CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
 } from "./activity-filters-core.ts";
 import type { SkillActivity } from "./activity-filters-core.ts";
+import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "./activity-filters.ts";
 import type { LibraryActivity } from "./activity-filters.ts";
 
 export type LibraryProps = {
@@ -96,7 +97,9 @@ export function LibraryPanel(props: LibraryProps) {
     ? "활동 기록 응답 형식이 맞지 않아 지금은 사용할 수 없어요."
     : activity?.kind === "unavailable" && activity.reason === "unavailable"
       ? "지금은 읽기 기록을 확인할 수 없어요."
-      : "읽기 기록이 쌓이면 사용할 수 있어요.";
+      : activity?.kind === "unavailable" && activity.incomplete === true
+        ? EXPIRED_EMPTY_NOTICE
+        : "읽기 기록이 쌓이면 사용할 수 있어요.";
   const groups = [
     ...(activityMap === undefined ? [{
       id: "read", label: `읽힘 상태 · 최근 ${view.period}일 · KST`, values: [],
@@ -168,6 +171,8 @@ export function LibraryPanel(props: LibraryProps) {
     notice !== "" && h("p", { className: "note", role: "status" }, notice),
     h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
     status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
+    (activity?.kind === "ready" || activity?.kind === "unavailable") && activity.omitted === true &&
+      h("p", { className: "note", role: "status" }, OMITTED_NOTICE),
     status === "ready" && skills.length === 0 && h("p", { className: "library-empty" },
       "아직 게시한 비공개 스킬이 없습니다. 위의 ‘+ 스킬 추가’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
     h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
