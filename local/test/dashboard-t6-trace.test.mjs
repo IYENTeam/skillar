@@ -125,3 +125,28 @@ for (const [name, Component, methods] of [
     assert.equal(all(container, node => node.hasAttribute("aria-busy"))[0].getAttribute("aria-busy"), "true");
   });
 }
+
+for (const [name, trace] of [["pending", () => new Promise(() => {})], ["failed", async () => { throw new TypeError("offline"); }]]) {
+  test(`a ${name} trace shows no event or read counts`, async t => {
+    // Given
+    views.configureApi({ ...views.api, trace, sessions: async () => [], skillReport: async () => { throw new TypeError("unavailable"); } });
+    // When
+    const { dom, container } = await mount(t, views.TraceView, props);
+    if (name === "failed") await waitFor(dom, () => container.textContent.includes("추적 기록을 불러오지 못했습니다"), "failure notice");
+    // Then
+    assert.ok(container.textContent.includes("test"));
+    assert.doesNotMatch(container.textContent, /이벤트 0개|읽기 0회/);
+  });
+}
+
+test("a loaded session without events keeps its real zero counts", async t => {
+  // Given
+  views.configureApi({ ...views.api, trace: async () => [], sessions: async () => [{ id: "test", startedAt: 1 }],
+    skillReport: async () => { throw new TypeError("unavailable"); } });
+  // When
+  const { dom, container } = await mount(t, views.TraceView, { ...props, presentation: "peek" });
+  await waitFor(dom, () => all(container, node => node.localName === "dd")[0], "summary");
+  // Then
+  const facts = all(container, node => node.localName === "dd").map(node => node.textContent);
+  assert.ok(facts.includes("0개") && facts.includes("0회"));
+});

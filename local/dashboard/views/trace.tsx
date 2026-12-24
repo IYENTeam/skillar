@@ -97,7 +97,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   if (steps === undefined) {
     return (
       <section className="trace pe-console" aria-busy={busy}>
-        <Header sessionId={sessionId} steps={[]} embedded={embedded} />
+        <Header sessionId={sessionId} embedded={embedded} />
         {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
         {error && <Alert variant="destructive" announce action={<button type="button" className="btn"
           onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>{error}</Alert>}
