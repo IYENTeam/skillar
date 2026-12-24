@@ -256,7 +256,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
           case "End": next = rows.length - 1; break;
           case "Enter": {
             const row = rows[index];
-            if (row) navigate({ view: "trace", sessionId: row.id, filter: route.filter });
+            if (row) navigate({ view: "trace", sessionId: row.id, source: route.source, filter: route.filter });
             event.preventDefault(); return;
           }
           default: return;
@@ -270,7 +270,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       }}>
       {rows.map(row => <a key={row.id} id={`session-option-${encodeURIComponent(row.id)}`} role="option" tabIndex={-1}
         aria-selected={row.id === route.sessionId} className="session-picker__row" data-active={row.id === active}
-        href={buildHash({ view: "trace", sessionId: row.id, filter: route.filter })}>
+        href={buildHash({ view: "trace", sessionId: row.id, source: route.source, filter: route.filter })}>
         <span>{row.id === route.sessionId ? "✓ " : ""}<code>{row.id}</code></span>
         <When row={row} /><span className="rowlink">{row.firstPrompt ?? "(요청문 기록 없음)"}</span>
       </a>)}

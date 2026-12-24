@@ -34,8 +34,8 @@ export const KIND_LABEL: Record<string, string> = {
 };
 export const kindLabel = (kind: string | null): string => kind === null ? "종류 알 수 없음" : KIND_LABEL[kind] ?? kind;
 
-/** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. select는 리포트(본문) 화면이 쓰는 출처를 바꾼다. */
-export type HostedSources = { readonly sources: readonly SourceIndex[]; readonly select: (key: string) => void };
+/** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. */
+export type HostedSources = { readonly sources: readonly SourceIndex[] };
 let registry: HostedSources | undefined;
 const listeners = new Set<() => void>();
 export function configureHostedSources(next: HostedSources | undefined): void {
@@ -327,14 +327,14 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
       </div>
     </div>
   </section>
-  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} select={hosted.select} />}
+  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} />}
   </>;
 }
 
-function HostedPeek({ route, navigate, row, peek, index, skillNames, label, select }: Pick<ViewProps, "route" | "navigate"> & {
+function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pick<ViewProps, "route" | "navigate"> & {
   readonly row?: Row; readonly peek: string; readonly index: ReturnType<typeof createMergedSessionIndex>;
   readonly skillNames: ReadonlyMap<string, string>;
-  readonly label: (key: string) => string; readonly select: (key: string) => void;
+  readonly label: (key: string) => string;
 }) {
   const now = Date.now();
   const { source, sessionId } = splitPeek(peek);
@@ -370,7 +370,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
   }, [index, source, sessionId, request]);
   const load = (next: SessionIndexEvents["nextCursor"]) => { setState("loading"); setRequest({ cursor: next }); };
   const close = () => navigate({ ...route, peek: undefined, event: undefined });
-  const report = buildHash({ ...route, view: "trace", sessionId, peek: undefined, event: undefined });
+  const report = buildHash({ ...route, view: "trace", sessionId, source, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
   // The heading has the day of the last event, so the first row shows its own date when the session began on another day.
   const lastEventMs = row?.lastEventMs ?? events.at(-1)?.timestampMs;
@@ -478,7 +478,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
           {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
-      <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
+      <footer className="hs-detail-footer"><a className="pe-button" href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
     </div>
   </section>;
 }

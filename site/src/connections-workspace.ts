@@ -8,7 +8,7 @@ import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDis
 import { ConnectDevice, DeviceCard } from "./dashboard/devices";
 import type { DeviceState } from "./dashboard/devices";
 import { describeConsent } from "./dashboard/consent";
-import { DataTable, FacetPanel, KeyValueGrid, PeekPanel, Pill, Skeleton, usePeekSelection } from "./ui";
+import { DataTable, FacetPanel, KeyValueGrid, PeekPanel, Pill, Skeleton, sortRows, usePeekSelection } from "./ui";
 import type { TableColumn, TableSort } from "./ui";
 import { KST_TIME_ZONE } from "./time.ts";
 import { iconEl } from "./icon";
@@ -227,6 +227,9 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
     { id: "assignment", label: "스킬 배정 관리", hideLabel: true, sortable: false, value: () => "", render: assignmentAction },
     { id: "actions", label: "해제", hideLabel: true, sortable: false, value: () => "", render: revokeAction },
   ];
+  // The cards of narrow screens keep the order of the table.
+  const sortColumn = columns.find(column => column.id === view.sort.column);
+  const cards = sortColumn ? sortRows(filtered, sortColumn, view.sort.direction) : filtered;
   const filterTarget = document.getElementById("connections-filter-tools");
   const deviceTarget = document.getElementById("connections-device-tools");
   const extraColumns = ["status", "lastUsed", "created"];
@@ -272,7 +275,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
         caption: "연결 목록", hideCaption: true,
         rows: filtered, columns, controls: false, hidden: extraColumns, rowId: row => row.id, sort: view.sort, onSort: sort => change({ ...view, sort }) })),
       h("div", { className: "connections-mobile-list" },
-        filtered.map(row => h("article", { className: "connection-card", key: row.id },
+        cards.map(row => h("article", { className: "connection-card", key: row.id },
           h("h3", null, columns[0]?.render?.(row)),
           h("dl", null, columns.filter(column => ["kind", "scope", "activity", "expires"].includes(column.id)).map(column => h("div", { key: column.id },
             h("dt", null, column.label), h("dd", null, column.render ? column.render(row) : column.value(row))))), rowActions(row))))),
