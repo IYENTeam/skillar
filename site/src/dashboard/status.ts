@@ -62,6 +62,11 @@ export function profileKey(profile: Pick<DashboardProfile, "deviceId" | "sourceD
   return `${profile.deviceId}\u0000${profile.sourceDomain}`;
 }
 
+/** The key of a source in the addresses of the session screen. */
+export function sourceKey(profile: Pick<DashboardProfile, "deviceId" | "sourceDomain">): string {
+  return `${profile.deviceId}:${profile.sourceDomain}`.replaceAll("/", "_");
+}
+
 export type SnapshotLine = { readonly term: string; readonly detail: string; readonly technical?: string; readonly tone?: "pending" | "stale" | "failed" };
 
 export const REPORT_STATE_TEXT: Record<DashboardReportStatus["state"], string> = {

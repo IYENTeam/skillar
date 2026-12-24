@@ -214,3 +214,18 @@ test("connection counts remain hidden while the MCP list reloads", async t => {
   // Then
   assert.equal(byTag(fixture.container, "caption").length, 1);
 });
+
+test("the cards keep the order of the table, by default and after a sort", async t => {
+  // Given: the server sends the devices first, but the token connection is newer
+  const fixture = await workspaceFixture(t);
+  await waitFor(fixture.dom, () => fixture.rows().length === 2, "active rows");
+  const table = () => fixture.rows().map(row => byTag(row, "button")[0].getAttribute("data-id"));
+  const cards = () => all(fixture.container, node => node.className === "connection-card")
+    .map(card => byTag(card, "button")[0].getAttribute("data-id"));
+  // Then
+  assert.deepEqual(cards(), ["active", "device:test"]);
+  for (const direction of ["ascending", "descending"]) for (const sort of ["name", "created"]) {
+    await fixture.restore(`https://skillar.sh/connections/?sort=${sort}&direction=${direction}`);
+    assert.deepEqual(cards(), table(), `${sort} ${direction}`);
+  }
+});

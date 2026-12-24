@@ -21,7 +21,8 @@ import { hasLimitedActivity } from "./limited-activity";
 import { CountingSessions } from "./counting-activity";
 import { SkillsEmpty } from "./skills-empty";
 import { loadDevices } from "./devices";
-import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId } from "./status";
+import { ReportAddressNotice, useReportAddress } from "./report-address";
+import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId, sourceKey } from "./status";
 import type { RequestFailure } from "./status";
 import { dashboardPaths, dashboardQuerySchema, dashboardReferenceSchema, dashboardReportStatusSchema, dashboardResultPartRequestSchema } from "../../../shared/dist/activity-dashboard.js";
 
@@ -107,6 +108,15 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const list = profiles.data?.profiles ?? [];
   const hasViewableSources = list.some(profile => profile.availability === "ready");
   const sourcesLoad = profiles.completedLoads;
+  const address = useReportAddress(emptyView === "sessions", profiles.data?.profiles ?? null, signal, onUnauthorized);
+  const addressKey = address.kind === "open" ? profileKey(address.profile) : null;
+  // 보고서 주소에서는 그 주소의 기기를 연 뒤에만 기록을 그린다.
+  const reportHeld = address.kind !== "list" && (addressKey === null || selected === null || profileKey(selected) !== addressKey);
+  const reportNotice = address.kind === "unknown" || address.kind === "unavailable" || address.kind === "failed";
+  useEffect(() => {
+    if (address.kind !== "open" || !reportHeld) return;
+    onSelect(address.profile, devices.data?.find(device => device.deviceId === address.profile.deviceId)?.label ?? null);
+  }, [addressKey, reportHeld]);
   const needsSourceGuidance = profiles.status !== "ready" || !hasViewableSources;
   useEffect(() => {
     if (selected === null || profiles.status !== "ready") return;
@@ -118,7 +128,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const dismissedAutoSelect = useRef<string | null>(null);
   const autoSelectedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (profiles.status !== "ready" || !devicesSettledForAutoSelect(emptyView, devices.status) || selected !== null) return;
+    if (profiles.status !== "ready" || !devicesSettledForAutoSelect(emptyView, devices.status) || selected !== null || address.kind !== "list") return;
     // 출처 전체 보기가 기본이라 선택 단계가 없다: 보기 가능한 출처가 있으면 첫 출처를 리포트(본문·스킬 화면) 기준으로 연다.
     // 스킬 화면은 기존대로 출처가 하나뿐일 때만 자동으로 연다. 세션 화면만 출처 전체 보기라 첫 출처를 연다.
     const live = emptyView === "sessions" ? list.filter(profile => profile.availability === "ready") : list.filter(profile => profile.availability !== "revoked");
@@ -127,7 +137,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     if (autoSelectedKey.current === key || dismissedAutoSelect.current === key) return;
     autoSelectedKey.current = key;
     onSelect(live[0], devices.data?.find(device => device.deviceId === live[0].deviceId)?.label ?? null);
-  }, [profiles, devices, selected]);
+  }, [profiles, devices, selected, address.kind]);
   // 세션 목록은 보기 가능한 모든 출처를 합쳐 읽는다(출처 전체 기본). 출처마다 라이브 연결 없는 읽기 전용 어댑터를 둔다.
   // 기기 이름이 늦게 도착해도 출처 등록은 이름이 바뀔 때만 다시 한다(이름 없이도 목록은 먼저 열린다).
   const deviceLabelsKey = list.filter(profile => profile.availability === "ready").map(profile => devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? "").join("\n");
@@ -138,16 +148,11 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     if (ready.length === 0) { configureHostedSources(undefined); return; }
     const apis = ready.map(profile => {
       const label = devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null;
-      const key = `${profile.deviceId}:${profile.sourceDomain}`.replaceAll("/", "_");
-      return { profile, key, label: label ?? `기기 ${shortId(profile.deviceId)} · ${shortId(profile.sourceDomain)}`,
+      return { key: sourceKey(profile), label: label ?? `기기 ${shortId(profile.deviceId)} · ${shortId(profile.sourceDomain)}`,
         api: createCloudApi({ deviceId: profile.deviceId, sourceDomain: profile.sourceDomain, label }, { signal, onUnauthorized }) };
     });
     configureHostedSources({
       sources: apis.map(item => ({ key: item.key, label: item.label, index: item.api.sessionIndex })),
-      select: key => {
-        const item = apis.find(entry => entry.key === key);
-        if (item !== undefined) onSelect(item.profile, devices.data?.find(device => device.deviceId === item.profile.deviceId)?.label ?? null);
-      },
     });
     return () => { configureHostedSources(undefined); for (const item of apis) item.api.dispose(); };
   }, [emptyView, profiles.status, readyKeys, deviceLabelsKey]);
@@ -211,10 +216,11 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
             <CountingSessions profiles={profiles.data} signal={signal} onUnauthorized={onUnauthorized} showWhileLoading={limitedSessions} />}
           {/* 세션 화면은 출처가 보이면 자동으로 연다. 그 사이에 예전 "출처를 선택하세요" 화면을 보이지 않고 로딩으로 둔다.
               사용자가 닫은 뒤(dismissed)에는 직접 고르도록 선택 화면을 둔다. */}
-          {selected === null && openingSessions && <p className="note session-status" role="status" aria-live="polite">세션을 여는 중{"\u2026"}</p>}
-          {selected === null && !openingSessions && needsSourceGuidance && checklist}
+          {reportNotice && <section className="panel snapshot" role="status"><div className="dash-embed"><ReportAddressNotice address={address} /></div></section>}
+          {(selected === null || reportHeld) && !reportNotice && openingSessions && <p className="note session-status" role="status" aria-live="polite">세션을 여는 중{"\u2026"}</p>}
+          {selected === null && !reportNotice && !openingSessions && needsSourceGuidance && checklist}
           {selected === null && !openingSessions && !needsSourceGuidance && checklist}
-          {allSources && selected !== null && current !== null && (
+          {allSources && !reportHeld && selected !== null && current !== null && (
             <section className="panel snapshot" aria-label="세션 기록">
               <div className="dash-embed"><LocalViews key={profileKey(selected)} embedded /></div>
             </section>

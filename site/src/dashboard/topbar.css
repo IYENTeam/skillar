@@ -205,6 +205,9 @@ body.dashboard-top-tabs > main.dashboard-page { padding-top: 54px; }
   .dashboard-top-tabs .dashboard-body-hero h1 { font-size: 27px; }
   .dashboard-top-tabs .hs-detail-grid { gap: 20px; }
   .dashboard-top-tabs .hs-source select, .dashboard-top-tabs .hs-runtime select { min-width: 122px; }
+  /* A long device name is cut inside its box, so both selects stay on one line. */
+  .dashboard-sessions-main .hs-list :is(.hs-source,.hs-runtime) { max-width: calc(50% - 6px); }
+  .dashboard-sessions-main .hs-list :is(.hs-source,.hs-runtime) select { text-overflow: ellipsis; }
   .dashboard-top-tabs .skill-reads-stat + .skill-reads-stat { padding-top: 8px; border-top: 1px solid var(--dash-line); }
 }
 
