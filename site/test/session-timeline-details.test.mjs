@@ -12,11 +12,14 @@ const search = (entityKey, value) => ({ entityKey, state: "ok", detail: { kind: 
 const read = (entityKey, skillUri, kind = "load", value = null) => ({ entityKey, state: "ok", detail: { kind, value }, ...(skillUri ? { skillUri } : {}) });
 
 /** The session detail over a fake index; `answer(keys, n)` decides the nth details reply. */
-async function open(t, events, answer, more = []) {
+async function open(t, events, answer, more = [], lastEventMs) {
   const asked = [], times = [], selected = [];
+  // The heading takes its date from the row of the session list. A shared address can open a session without that row.
+  const sessions = lastEventMs === undefined ? [] : [{ sessionId: "session-1", startedMs: null, firstEventMs: events[0].timestampMs, lastEventMs,
+    events: events.length + more.length, reads: 1, searches: 1, runtime: "codex", skills: [] }];
   t.mock.method(globalThis, "fetch", async () => Response.json({ skills: [{ skillId: SKILL, name: "릴리스 노트" }] }));
   const index = {
-    list: async () => ({ sessions: [], nextCursor: null, rowsRead: 0 }), count: async () => ({ total: 0, rowsRead: 0 }),
+    list: async () => ({ sessions, nextCursor: null, rowsRead: 0 }), count: async () => ({ total: 0, rowsRead: 0 }),
     filterOptions: async () => ({ runtimes: [], rowsRead: 0 }),
     events: async (_sessionId, page) => page.cursor === null
       ? { events, nextCursor: more.length > 0 ? { timestampMs: 1, entityKey: "next" } : null, rowsRead: 0 }
@@ -147,17 +150,17 @@ test("a session within one Korean day has no date line", async t => {
   assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
 });
 
-test("a session over two Korean days has one date line, where the day changes", async t => {
+test("a session over two Korean days shows the date of the first row and where the day changes", async t => {
   const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-23T23:59:59")),
     event("c", "search", kst("2026-12-24T00:00:00")), event("d", "load", kst("2026-12-24T00:10:00"))], quiet);
-  assert.deepEqual(lines(f.container), ["23:50:00", "23:59:59", "2026. 12. 24.", "00:00:00", "00:10:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00", "23:59:59", "2026. 12. 24.", "00:00:00", "00:10:00"]);
 });
 
 test("the date line follows the event filter", async t => {
   const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-23T23:55:00")),
     event("c", "search", kst("2026-12-24T00:00:00")), event("d", "load", kst("2026-12-24T00:10:00"))], quiet);
   await pick(f.container, "read");
-  assert.deepEqual(lines(f.container), ["23:55:00", "2026. 12. 24.", "00:10:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:55:00", "2026. 12. 24.", "00:10:00"]);
 });
 
 test("a filter that hides the first day still shows that the rows are of a later day", async t => {
@@ -165,7 +168,7 @@ test("a filter that hides the first day still shows that the rows are of a later
   await pick(f.container, "read");
   assert.deepEqual(lines(f.container), ["2026. 12. 24.", "00:10:00"]);
   await pick(f.container, "search");
-  assert.deepEqual(lines(f.container), ["23:50:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00"]);
 });
 
 test("loading more events adds the date line only where the day changes", async t => {
@@ -174,5 +177,31 @@ test("loading more events adds the date line only where the day changes", async 
   assert.deepEqual(lines(f.container), ["23:50:00"]);
   await choose(byTag(f.container, "button").find(node => node.textContent === "이벤트 더 보기"));
   await waitFor(f.dom, () => f.rows().length === 4, "second page");
-  assert.deepEqual(lines(f.container), ["23:50:00", "23:55:00", "2026. 12. 24.", "00:10:00", "00:20:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00", "23:55:00", "2026. 12. 24.", "00:10:00", "00:20:00"]);
+});
+
+test("the first row shows its date when the heading has a later one, also before the later events are loaded", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00"))], quiet,
+    [event("b", "load", kst("2026-12-24T00:10:00"))], kst("2026-12-24T00:10:00"));
+  await waitFor(f.dom, () => f.container.textContent.includes("codex") || f.container.textContent.includes("Codex"), "heading");
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00"]);
+  await choose(byTag(f.container, "button").find(node => node.textContent === "이벤트 더 보기"));
+  await waitFor(f.dom, () => f.rows().length === 2, "second page");
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00", "2026. 12. 24.", "00:10:00"]);
+});
+
+test("a one-day session with a heading date has no date line", async t => {
+  const f = await open(t, [event("a", "search", kst("2026-12-23T00:30:00")), event("b", "load", kst("2026-12-23T23:30:00"))], quiet,
+    [], kst("2026-12-23T23:30:00"));
+  await f.settle();
+  assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
+});
+
+test("a session that went past midnight after the list was read still dates the rows of the new day", async t => {
+  // The heading keeps the day of the list, 12-23, and the filter hides every row of that day.
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-24T00:10:00"))], quiet,
+    [], kst("2026-12-23T23:50:00"));
+  await f.settle();
+  await pick(f.container, "read");
+  assert.deepEqual(lines(f.container), ["2026. 12. 24.", "00:10:00"]);
 });

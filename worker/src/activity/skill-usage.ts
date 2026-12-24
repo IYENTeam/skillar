@@ -9,6 +9,7 @@
 // 재도착은 표식 검사로 건너뛴다. 재기준선·백필은 증분 가산 없이 출처 집계를 현재 데이터로
 // 재계산해 교체한다. 툼스톤(개별 삭제)은 거친 행 감산이 불가해 출처 범위 집계를 회수한다.
 import { z } from "zod";
+import { consentSchema } from "../../../shared/activity-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
@@ -490,14 +491,61 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
           WHERE b.account_id=u.account_id AND b.generation=u.generation AND b.device_id=u.device_id
             AND b.source_domain=u.source_domain AND b.batch_id=u.batch_id)`)
       .bind(...identity).first<{ at: number | null }>();
-    const omitted = typeof lost?.at === "number" && kstDay(lost.at + 86_400_000) >= startDay;
+    const omitted = typeof lost?.at === "number" && kstDay(lost.at + 86_400_000) >= startDay ||
+      await retentionRemoved(env, identity, startDay);
     return { schemaVersion: 1 as const, coverage: "expired" as const, omitted, rows };
   }
   return {
     schemaVersion: 1 as const,
     coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
+    ...(current && await retentionRemoved(env, identity, startDay) ? { omitted: true } : {}),
     rows,
   };
+}
+
+/** 조회 창이 보존 기간보다 길 때, 보존 정리가 지운 일자(창의 첫 일자부터 보존 경계 전날까지)에 기록이
+ *  있었을 수 있는지. 일별 행은 지워져도 event_facts의 시각은 남으므로 그것으로 확인한다. 세션 인덱스
+ *  영수증이 없는 콘텐츠는 이벤트 시각을 알 수 없어 있었을 수 있다고 본다. 원본은 읽지 않는다. */
+async function retentionRemoved(
+  env: ContentEnv, identity: readonly (string | number)[], startDay: string,
+): Promise<boolean> {
+  const dayStart = (day: string) => Date.parse(`${day}T00:00:00+09:00`);
+  const [accountId, generation, deviceId] = identity;
+  const grants = z.array(z.object({ consent_json: z.string(), until: z.number().nullable() })).parse(
+    (await env.ACCOUNTS.prepare(`SELECT consent_json,LEAD(granted_at_ms) OVER (ORDER BY version) AS until
+      FROM device_consents WHERE account_id=? AND generation=? AND device_id=?`)
+      .bind(accountId, generation, deviceId).all()).results);
+  // 보존을 늘려도 짧았던 동안 지운 행은 돌아오지 않으므로, 동의마다 그 동의가 끝난 때의 경계까지 본다.
+  const cutoff = Math.max(...grants.map(({ consent_json, until }) => {
+    const grant = consentSchema.parse(JSON.parse(consent_json));
+    return grant.mode !== "managed-content" ? -Infinity : (until ?? Date.now()) -
+      Math.min(grant.retention.contentDays, grant.retention.projectionDays) * 86_400_000;
+  }));
+  const from = dayStart(startDay);
+  if (cutoff < from || kstDay(cutoff) <= startDay) return false;
+  // 업로드 시각 뒤의 이벤트는 그 업로드에 없다. 기기 시계가 빠른 경우를 하루까지 허용한다.
+  const uploadedFrom = from - 86_400_000;
+  const found = await env.ACTIVITY.prepare(`
+    WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?1,?2,?3,?4))
+    SELECT EXISTS (SELECT 1 FROM event_facts
+        WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4
+          AND timestamp_ms>=?5 AND timestamp_ms<?6 AND (kind IN ('search','load') OR kind IS NULL))
+      OR EXISTS (SELECT 1 FROM content_manifests m
+        JOIN source USING(account_id,generation,device_id,source_domain)
+        JOIN ingest_receipts r USING(account_id,generation,device_id,source_domain,batch_id)
+        WHERE r.durable_at>=?7 AND NOT EXISTS (SELECT 1 FROM session_index_batches i
+          WHERE i.account_id=m.account_id AND i.batch_id=m.batch_id))
+      OR EXISTS (SELECT 1 FROM migration_runs r
+        JOIN source USING(account_id,generation,device_id,source_domain)
+        JOIN migration_pages p USING(account_id,generation,device_id,source_domain,snapshot_id)
+        JOIN content_uploads u USING(account_id,generation,device_id,source_domain,batch_id)
+        WHERE r.state='complete' AND u.created_at>=?7
+          AND EXISTS (SELECT 1 FROM json_each(r.begin_json,'$.counts') WHERE value<>0)
+          AND NOT EXISTS (SELECT 1 FROM session_index_batches i
+            JOIN source USING(account_id,generation,device_id,source_domain)
+            WHERE i.batch_id LIKE 'snapshot:%')) AS removed`)
+    .bind(...identity, from, dayStart(kstDay(cutoff)), uploadedFrom).first<{ removed: number }>();
+  return found?.removed === 1;
 }
 
 /** 백필이 끝까지 갈 수 없는지: 백필이 고르는 스냅샷의 페이지 원본이 하나라도 지워졌거나,

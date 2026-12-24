@@ -12,8 +12,8 @@ const { SkillReadsTab, SkillReadsHelp, LibraryPanel, readLibraryActivity, readSk
 const skillId = "00000000-0000-4000-8000-000000000001", digest = "a".repeat(64), older = "b".repeat(64);
 const skill = { skillId, name: "deploy", description: "", head: { digest, revision: 2 }, updatedAt: Date.now() };
 const detail = { skill, versions: [digest, older].map((value, index) => ({ digest: value, createdAt: index + 1, pinned: false })) };
-const profile = id => ({ deviceId: `device-${id}`, sourceDomain: `source-${id}`, sourceSequence: 1, journalThrough: 1,
-  runtimeSequence: 1, capturedAtMs: null, receivedAtMs: null, availability: "ready" });
+const profile = (id, availability = "ready") => ({ deviceId: `device-${id}`, sourceDomain: `source-${id}`, sourceSequence: 1, journalThrough: 1,
+  runtimeSequence: 1, capturedAtMs: null, receivedAtMs: null, availability });
 const usage = (coverage, reads, omitted) => ({ schemaVersion: 1, coverage, ...(omitted === undefined ? {} : { omitted }),
   rows: reads === 0 ? [] : [{ skillUri: `skill://private/${skillId}/${digest}/skill.md`, agent: "codex", reads, exposures: 0 }] });
 const row = (value, sessions) => ({ digest: value, sessions, reads: sessions, firstReadMs: 1, lastFirstReadMs: 1 });
@@ -28,7 +28,7 @@ function serve(t, sources) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (path, options) => {
     if (path === "/api/dashboard/profiles") return Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [],
-      profiles: sources.map((_, index) => profile(index)) });
+      profiles: sources.map((source, index) => profile(index, source.availability)) });
     const body = JSON.parse(options.body);
     const source = sources[Number(body.profile.deviceId.split("-")[1])];
     calls.push(path);
@@ -181,6 +181,67 @@ for (const [name, coverage, omitted, unknown] of [
   });
 }
 
+/** The list for one skill: its reads cell, its place in the unread filter, and that filter's count (undefined while disabled). */
+async function listed(t, sources) {
+  serve(t, sources);
+  const activity = await readLibraryActivity(sources.map((source, index) => profile(index, source.availability)), [skill], new AbortController().signal);
+  const show = async view => (await mount(t, LibraryPanel, { skills: [skill], status: "ready", message: "", notice: "",
+    selectedId: null, signal: new AbortController().signal, activity, onReload() {}, onOpen() {}, onUnauthorized() {}, ...view })).container;
+  const all = await show({}), unread = await show({ view: { ...readSkillsView("https://skillar.sh/skills/"), readStates: ["unread"] } });
+  t.mock.restoreAll();
+  const choice = all.querySelectorAll(".lf-facet-choice").find(node => node.textContent.startsWith("읽힘 기록 없음"));
+  return { cell: byTag(byTag(byTag(all, "tbody")[0], "tr")[0], "td")[2].textContent.replace(/^최근 \d+일 읽기/, ""),
+    unread: byTag(unread, "strong").some(node => node.textContent === "deploy"),
+    count: choice && Number(/\d+$/.exec(choice.textContent)[0]), text: all.textContent };
+}
+
+for (const [name, sources] of [
+  ["one source", [{ usage: usage("current", 0), first: none }]],
+  ["a source that never had a record", [{ usage: usage("empty", 0), first: none }]],
+  ["a disconnected device beside it", [{ usage: usage("current", 0), first: none }, { availability: "revoked" }]],
+]) {
+  test(`no rows at all is a certain zero in list, detail and filter: ${name}`, async t => {
+    const { cell, unread, count } = await listed(t, sources);
+    assert.deepEqual({ cell, unread, count }, { cell: "0", unread: true, count: 1 });
+    const { stats, text } = await tab(t, sources);
+    assert.deepEqual(stats, ["0검색 노출", "0읽기", "0처음 읽은 세션", "0읽은 에이전트"]);
+    assert.ok(!text.includes(NOTICE));
+  });
+}
+
+test("records missing from a current source make its zero unknown in list, detail and filter", async t => {
+  const sources = [{ usage: usage("current", 0, true), first: none }];
+  const { cell, unread, count } = await listed(t, sources);
+  assert.deepEqual({ cell, unread, count }, { cell: "—", unread: false, count: undefined });
+  const { stats, text } = await tab(t, sources);
+  assert.deepEqual(stats, ["—검색 노출", "—읽기", "—처음 읽은 세션", "—읽은 에이전트"]);
+  assert.ok(text.includes(NOTICE));
+});
+
+for (const availability of ["awaiting-runtime", "partial", "metadata-only", "local-only"]) {
+  test(`a source that is not ready (${availability}) makes a zero unknown and keeps the values above zero`, async t => {
+    const others = { usage: usageOf("current", false, [[otherId, 4, 1]]), first: none };
+    for (const sources of [[others, { availability }], [{ usage: usage("current", 0), first: none }, { availability }], [{ availability }]]) {
+      const { cell, unread, count, text } = await listed(t, sources);
+      assert.deepEqual({ cell, unread, count }, { cell: "—", unread: false, count: sources[0] === others ? 0 : undefined });
+      assert.ok(text.includes(NOTICE));
+      t.mock.restoreAll();
+      assert.deepEqual((await tab(t, sources)).stats, ["—검색 노출", "—읽기", "—처음 읽은 세션", "—읽은 에이전트"]);
+      t.mock.restoreAll();
+    }
+    const { stats, text } = await tab(t, [{ usage: usage("current", 5), first: firstReads(2, [row(digest, 2)]) }, { availability }]);
+    assert.deepEqual([stats[1], stats[2]], ["5읽기", "2처음 읽은 세션"]);
+    assert.ok(text.includes(NOTICE));
+  });
+}
+
+test("without a connected source the count is unknown in list and filter alike", async t => {
+  const { cell, unread, count, text } = await listed(t, []);
+  assert.deepEqual({ cell, unread, count }, { cell: "—", unread: false, count: undefined });
+  assert.ok(text.includes("읽기 기록이 쌓이면 사용할 수 있어요."));
+  assert.ok(!text.includes(NOTICE));
+});
+
 test("the unread filter lists no skill while the reads cannot be checked", async t => {
   const list = async activity => {
     const { container } = await mount(t, LibraryPanel, { skills: [skill], status: "ready", message: "", notice: "",
@@ -191,7 +252,8 @@ test("the unread filter lists no skill while the reads cannot be checked", async
   assert.equal(await list({ kind: "unavailable", reason: "unavailable" }), false);
   assert.equal(await list({ kind: "unavailable", reason: "pending" }), false);
   assert.equal(await list({ kind: "unavailable", reason: "empty", omitted: true, incomplete: true }), false);
-  assert.equal(await list({ kind: "unavailable", reason: "empty", omitted: false, incomplete: false }), true);
+  assert.equal(await list({ kind: "unavailable", reason: "empty" }), false);
+  assert.equal(await list({ kind: "ready", bySkill: new Map(), omitted: false, incomplete: false }), true);
 });
 
 test("the help explains the first-read basis", async t => {
