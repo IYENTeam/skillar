@@ -179,15 +179,13 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        include:
-          - runner: macos-15
-            target: darwin-arm64
-          - runner: macos-15-intel
-            target: darwin-x64
-          - runner: ubuntu-latest
-            target: linux-x64
-          - runner: ubuntu-24.04-arm
-            target: linux-arm64
+        # PRs skip darwin-arm64: runner allocation often times out and blocks merges.
+        include: >-
+          ${{ fromJSON(format('[{0}
+          {{"runner":"macos-15-intel","target":"darwin-x64"}},
+          {{"runner":"ubuntu-latest","target":"linux-x64"}},
+          {{"runner":"ubuntu-24.04-arm","target":"linux-arm64"}}]',
+          github.event_name != 'pull_request' && '{"runner":"macos-15","target":"darwin-arm64"},' || '')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
