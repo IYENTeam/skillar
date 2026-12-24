@@ -141,11 +141,11 @@ test("the calls that write the result count towards the limit", { timeout: 12000
   assert.deepEqual([small.outcome.state, large.outcome.state], ["complete", "complete"]);
   const parts = large.calls.puts - small.calls.puts;
   assert.ok(parts >= 10, JSON.stringify(large.calls));
-  assert.equal((large.calls.calls - small.calls.calls) / parts, 12);
-  // Same source, now with so many recorded objects that only the small result still fits.
+  assert.ok((large.calls.calls - small.calls.calls) / parts < 2.5, JSON.stringify(large.calls));
+  // Same source, now with so many recorded objects that 30 calls are left: enough for the small result only.
   await f.db.prepare(`INSERT INTO content_uploads (account_id,generation,device_id,source_domain,batch_id,chunk_index,revision,
       plaintext_hash,bytes,scope_hash,object_key,key_version,state,created_at)
-    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8900)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8921)
     SELECT account_id,generation,device_id,source_domain,batch_id,i,revision,plaintext_hash,bytes,scope_hash,
       object_key||i,key_version,'stored',created_at FROM content_uploads,n WHERE batch_id='scale-1'`).run();
   const again = { tz: "Asia/Seoul" };

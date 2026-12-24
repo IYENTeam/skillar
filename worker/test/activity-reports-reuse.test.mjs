@@ -319,12 +319,12 @@ test("one page with many chunks keeps the lease between its chunks", { timeout: 
 });
 
 test("a long write keeps the lease of its report and of the others that wait", { timeout: 90000 }, async t => {
-  // Two reports of about 35 parts: whichever is written first, the other one waits.
-  const s = await source(t, { writeMs: 200, batches: 100, make: wide(30_000) });
-  const requests = ["session-0", "session-1"].map(sessionId => query(s.end, { kind: "trace", sessionId }));
+  // Four reports of about 35 parts, three groups each: the last one waits for minutes while the others are written.
+  const s = await source(t, { writeMs: 350, batches: 200, make: wide(30_000) });
+  const requests = [0, 1, 2, 3].map(index => query(s.end, { kind: "trace", sessionId: `session-${index}` }));
   requests.push(query(s.end, page[3]));
   await Promise.all(requests.map(s.ask));
-  assert.ok(await hurry(s, allEnded(s)) > 12);
+  assert.ok(await hurry(s, allEnded(s)) > 5);
   assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), requests.map(() => ["complete", 1]));
 });
 
@@ -360,7 +360,7 @@ test("a report that does not fit beside the others of its run is made alone", { 
   const [{ result_chunks: parts }] = await s.f.rows("SELECT result_chunks FROM report_jobs");
   assert.ok(parts > 3);
   // Room for one report and a half.
-  await leaveCalls(s, 100, Math.floor(parts * 12 * 1.5));
+  await leaveCalls(s, 100, Math.floor((Math.ceil(parts / 12) * 10 + parts * 2) * 1.5));
   const opened = await Promise.all(sessions.map(sessionId => s.open({ kind: "trace", sessionId }, { tz: "Asia/Seoul" })));
   assert.deepEqual(opened.map(status => [status.state, status.error]), sessions.map(() => ["complete", null]));
   assert.deepEqual((await jobs(s.f)).slice(1).map(job => job.lease_fence).sort(), [1, 2]);
@@ -369,7 +369,8 @@ test("a report that does not fit beside the others of its run is made alone", { 
 test("a report too large even alone fails with the reason, and what it spent counts for the others", { timeout: 60000 }, async t => {
   // Session 0 is large, session 1 small. Reports of one run are written in the order of their IDs.
   const s = await source(t, { batches: 100, make: (index, ...rest) => wide(index < 50 ? 30_000 : 3000)(index, ...rest) });
-  await leaveCalls(s, 100, 120);
+  // The large one writes two of its three groups and leaves less than the small one needs.
+  await leaveCalls(s, 100, 80);
   const requests = [["1", "session-0"], ["2", "session-1"]].map(([first, sessionId]) =>
     query(s.end, { kind: "trace", sessionId }, { requestId: id(first) }));
   const accepted = await Promise.all(requests.map(s.ask));

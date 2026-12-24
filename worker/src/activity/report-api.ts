@@ -52,8 +52,7 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
       job = await loadReport(env, principal, referenceOf(job));
     }
   }
-  const current = await sourceRevision(env, principal, job.source_domain);
-  const runtime = z.object({ sequence: z.number().int(), received_at_ms: z.number().nullable() }).parse(await env.ACTIVITY.prepare(
+  const [current, row] = await Promise.all([sourceRevision(env, principal, job.source_domain), env.ACTIVITY.prepare(
     // Two indexed seeks instead of one prefix scan: the CASE aggregate defeats
     // SQLite's max() optimization, so keep the head and the pinned receipt apart.
     `SELECT COALESCE((SELECT max(sequence) FROM runtime_contexts
@@ -62,7 +61,8 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
         WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND sequence=?) AS received_at_ms`,
   ).bind(principal.accountId, principal.generation, principal.deviceId, job.source_domain,
     principal.accountId, principal.generation, principal.deviceId, job.source_domain,
-    job.input_runtime_sequence).first());
+    job.input_runtime_sequence).first()]);
+  const runtime = z.object({ sequence: z.number().int(), received_at_ms: z.number().nullable() }).parse(row);
   return {
     schemaVersion: 1, jobId: job.job_id, state: job.state,
     generatedAt: job.created_at, sourceCapturedAt: job.input_runtime_captured_at,
@@ -82,8 +82,13 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
 export async function startReport(env: ReportEnv, principal: IngestPrincipal, input: unknown) {
   const request = reportRequestSchema.parse(input);
   if (!env.REPORT_FLOW) throw new ReportError("report_unavailable", 503);
-  await requireContentConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds));
-  const runtime = await latestRuntimeRevision(env, principal, request.sourceDomain);
+  const [allowed, latest] = await Promise.allSettled([
+    requireContentConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds)),
+    latestRuntimeRevision(env, principal, request.sourceDomain),
+  ]);
+  if (allowed.status === "rejected") throw allowed.reason;
+  if (latest.status === "rejected") throw latest.reason;
+  const runtime = latest.value;
   if (runtime === null) throw new ReportError("report_pending", 503);
   const same = await findSameReport(env, principal, request, runtime);
   if (same !== null) {
