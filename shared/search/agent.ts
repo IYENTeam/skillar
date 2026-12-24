@@ -26,6 +26,9 @@ export class SearchProviderError extends Error {
   }
 }
 
+/** Below the 30 s a Durable Object may hold its request lock, with room for reading candidates. */
+const providerTimeoutMs = 20_000;
+
 type ProviderStage = "fetch" | "http_status" | "missing_body" | "read_body" | "body_limit" | "timeout" |
   "response_json" | "content_type" | "content_empty" | "content_json" | "content_fence" | "content_prose" | "content_cut" |
   "content_multiple" | "content_shape" | "candidate_ids";
@@ -113,7 +116,7 @@ export async function selectSkills<T extends Metadata>(options: {
     candidates: eligible.map(({ name, description, automatic }, id) => ({ id, name, description, automatic })) });
   if (new TextEncoder().encode(data).length > 512_000) throw new SearchProviderError("Search candidate metadata exceeds the provider request limit");
   const start = Date.now();
-  const deadline = start + 12_000;
+  const deadline = start + providerTimeoutMs;
   const report = options.onProviderDiagnostic;
   let stage: ProviderStage = "fetch";
   let headersElapsedMs: number | undefined;
@@ -121,7 +124,7 @@ export async function selectSkills<T extends Metadata>(options: {
   let httpStatus: number | undefined;
   let completionId: string | undefined;
   let answer: "fence" | "prose" | undefined;
-  const timeout = AbortSignal.timeout(12_000);
+  const timeout = AbortSignal.timeout(providerTimeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const diagnostics = () => ({
     startedAtMs: start,
