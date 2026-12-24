@@ -269,22 +269,83 @@ for (const recording of [false, true]) test(`native code exchange validates real
     code: issued.code, redirect_uri: redirect, code_verifier: verifier, resource })).status, 400);
 });
 
-test("native refresh rotates primary hashes and rejects replay without sleeps", async t => {
+const refresh = (f, clientId, refreshToken) => f.token({ grant_type: "refresh_token",
+  client_id: clientId, refresh_token: refreshToken, resource });
+async function rotated(f, clientId, refreshToken) {
+  const response = await refresh(f, clientId, refreshToken);
+  assert.equal(response.status, 200);
+  return response.body;
+}
+async function rejected(f, clientId, refreshToken) {
+  const response = await refresh(f, clientId, refreshToken);
+  assert.equal(response.status, 400);
+  assert.equal(response.body.error, "invalid_grant");
+}
+const revokedAt = async (f, token) => (await f.rows(
+  "SELECT revoked_at FROM mcp_credentials WHERE token_hash=?", hash(token)))[0].revoked_at;
+
+test("native refresh rotates and rejects the old token once its successor is used", async t => {
   // Given a real offline grant and refresh credential.
   const f = await fixture(t), issued = await issue(f);
-  // When refreshing via the native provider.
-  const refreshed = await f.token({ grant_type: "refresh_token", client_id: issued.clientId,
-    refresh_token: issued.refresh_token, resource });
-  assert.equal(refreshed.status, 200);
-  // Then new tokens validate and the old refresh credential is fenced in primary storage.
-  assert.equal(refreshed.body.refresh_token !== issued.refresh_token, true);
-  assert.ok(await f.validate(refreshed.body.access_token));
-  const old = (await f.rows("SELECT revoked_at FROM mcp_credentials WHERE token_hash=?", hash(issued.refresh_token)))[0];
-  assert.ok(old.revoked_at);
-  const replay = await f.token({ grant_type: "refresh_token", client_id: issued.clientId,
-    refresh_token: issued.refresh_token, resource });
-  assert.equal(replay.status, 400);
-  assert.equal(replay.body.error, "invalid_grant");
+  // When the client receives a rotation and then uses the successor.
+  const second = await rotated(f, issued.clientId, issued.refresh_token);
+  assert.notEqual(second.refresh_token, issued.refresh_token);
+  assert.ok(await f.validate(second.access_token));
+  const third = await rotated(f, issued.clientId, second.refresh_token);
+  // Then the first token is fenced in primary storage and the chain keeps working.
+  assert.ok(await revokedAt(f, issued.refresh_token));
+  await rejected(f, issued.clientId, issued.refresh_token);
+  assert.ok(await f.validate(third.access_token));
+  await rotated(f, issued.clientId, third.refresh_token);
+});
+
+test("native refresh recovers when rotation responses are lost", async t => {
+  // Given rotations the server completed but the client never received.
+  const f = await fixture(t), issued = await issue(f);
+  const lost = await rotated(f, issued.clientId, issued.refresh_token);
+  const lostAgain = await rotated(f, issued.clientId, issued.refresh_token);
+  // When the client retries with the only token it has.
+  const recovered = await rotated(f, issued.clientId, issued.refresh_token);
+  // Then the same connection authorizes calls, and undelivered tokens are rejected.
+  const principal = (await f.validate(recovered.access_token)).props.principal;
+  assert.equal((await f.call("authority", "/", { principal })).status, 200);
+  assert.equal((await f.rows("SELECT revoked_at FROM mcp_connections"))[0].revoked_at, null);
+  await rejected(f, issued.clientId, lost.refresh_token);
+  await rejected(f, issued.clientId, lostAgain.refresh_token);
+  // And using the recovered token retires the retried one.
+  const next = await rotated(f, issued.clientId, recovered.refresh_token);
+  await rejected(f, issued.clientId, issued.refresh_token);
+  assert.ok(await f.validate(next.access_token));
+});
+
+for (const [name, sql] of Object.entries({
+  "connection expiry": "UPDATE mcp_connections SET expires_at=1",
+  "grant revocation": "UPDATE mcp_connections SET revoked_at=1",
+  "account revocation": "UPDATE accounts SET state='revoked' WHERE account_id='account-a'",
+  generation: "UPDATE accounts SET auth_generation=2 WHERE account_id='account-a'",
+  device: "UPDATE devices SET revoked_at=1",
+})) test(`native lost-response retry cannot recover past ${name}`, async t => {
+  // Given a rotation whose response was lost.
+  const f = await fixture(t), issued = await issue(f);
+  const lost = await rotated(f, issued.clientId, issued.refresh_token);
+  // When the session ends before the client retries.
+  await f.db.prepare(sql).run();
+  // Then neither the retried token nor the undelivered one grants access.
+  await rejected(f, issued.clientId, issued.refresh_token);
+  await rejected(f, issued.clientId, lost.refresh_token);
+});
+
+test("native revocation with the retried token ends the recovered session", async t => {
+  // Given a client still holding the pre-rotation token after a lost response.
+  const f = await fixture(t), issued = await issue(f);
+  const lost = await rotated(f, issued.clientId, issued.refresh_token);
+  // When it logs out with that token.
+  const response = await f.token({ client_id: issued.clientId, token: issued.refresh_token,
+    token_type_hint: "refresh_token" });
+  // Then the whole connection is revoked.
+  assert.equal(response.status, 200);
+  assert.equal(await f.validate(lost.access_token), null);
+  await rejected(f, issued.clientId, issued.refresh_token);
 });
 
 for (const [name, sql] of Object.entries({

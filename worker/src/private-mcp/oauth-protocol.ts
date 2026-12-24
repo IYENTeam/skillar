@@ -5,7 +5,9 @@ import { mcpClaimsSchema, mcpScopes } from "../../../shared/mcp-auth.ts";
 import { readBody } from "../http.ts";
 import { sha256 } from "./hash.ts";
 import { activeConnection, connectionSummary } from "./connections.ts";
-import { credentialRecord, liveCredential, revokeCredential, storeCredentials } from "./credentials.ts";
+import {
+  credentialRecord, liveCredential, revokeCredential, storeCredentials, supersededRefreshHashes,
+} from "./credentials.ts";
 import type { McpAuthEnv } from "./contracts.ts";
 
 const responseSchema = z.object({
@@ -81,10 +83,15 @@ export async function protocolRequest(
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
   const previous = form.get("grant_type") === "refresh_token" ? form.get("refresh_token") : null;
-  if (previous !== null && !liveCredential(await credentialRecord(env, await sha256(previous)), "refresh")) {
-    return Response.json({ error: "invalid_grant" }, {
-      status: 400, headers: { "cache-control": "no-store" },
-    });
+  let superseded: readonly string[] = [];
+  if (previous !== null) {
+    const hash = await sha256(previous), credential = await credentialRecord(env, hash);
+    if (!liveCredential(credential, "refresh")) {
+      return Response.json({ error: "invalid_grant" }, {
+        status: 400, headers: { "cache-control": "no-store" },
+      });
+    }
+    superseded = await supersededRefreshHashes(env, credential.connectionId, hash);
   }
   const response = await server.fetch(forwarded, env, ctx);
   if (!response.ok) return response;
@@ -104,7 +111,7 @@ export async function protocolRequest(
     connectionId: connection.connectionId, accessToken: tokens.access_token,
     accessExpiresAt: native.expiresAt, connectionExpiresAt: connection.expiresAt, scopes: native.scope,
     ...(tokens.refresh_token === undefined ? {} : { refreshToken: tokens.refresh_token }),
-    ...(previous === null ? {} : { previousRefreshToken: previous }),
+    ...(tokens.refresh_token === undefined ? {} : { supersededRefreshHashes: superseded }),
   });
   if (!liveCredential(await credentialRecord(env, await sha256(tokens.access_token)), "access")) {
     throw new OAuthError("invalid_grant", { description: "Connection is no longer active." });
