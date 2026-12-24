@@ -483,13 +483,14 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       .bind(...identity).first()) !== null;
   if (!current && hasContent && await backfillOriginalsPurged(env.ACTIVITY, identity, request)) {
     // 집계 영수증이 없는 업로드만 빠졌을 수 있다. 업로드 시각 뒤의 이벤트는 그 원본에 없다.
+    // 이벤트는 기기 시계, 업로드는 서버 시계라 기기가 빠른 경우를 하루까지 허용한다.
     const lost = await env.ACTIVITY.prepare(`SELECT MAX(u.created_at) AS at FROM content_uploads u
       WHERE u.account_id=? AND u.generation=? AND u.device_id=? AND u.source_domain=?
         AND NOT EXISTS (SELECT 1 FROM skill_usage_batches b
           WHERE b.account_id=u.account_id AND b.generation=u.generation AND b.device_id=u.device_id
             AND b.source_domain=u.source_domain AND b.batch_id=u.batch_id)`)
       .bind(...identity).first<{ at: number | null }>();
-    const omitted = typeof lost?.at === "number" && kstDay(lost.at) >= startDay;
+    const omitted = typeof lost?.at === "number" && kstDay(lost.at + 86_400_000) >= startDay;
     return { schemaVersion: 1 as const, coverage: "expired" as const, omitted, rows };
   }
   return {

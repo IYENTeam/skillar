@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
 import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
+import { OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
@@ -165,7 +166,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     <div className="activity-overview__status" role="status">
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
-      {(result?.kind === "mixed" && result.omitted || result?.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && "선택 기간 중 확인할 수 없는 기록은 집계에서 빠졌어요."}
+      {(result?.kind === "mixed" && result.omitted || result?.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && OMITTED_NOTICE}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}

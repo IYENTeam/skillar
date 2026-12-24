@@ -506,6 +506,18 @@ test("expired source: omission is flagged only when the query window reaches its
   }
 });
 
+test("expired source: the omission check allows the device clock to run one day ahead of the upload", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", 100, "claude-code", { uri: SKILL, revision: 0 })] }]);
+  // 30일 창의 시작일은 29일 전이다. 하루 전 업로드에는 창 안 날짜의 이벤트가 있을 수 있고, 이틀 전은 아니다.
+  for (const [age, omitted] of [[30, true], [31, false]]) {
+    await f.db.prepare("UPDATE content_uploads SET state='purged', created_at=?").bind(Date.now() - age * DAY).run();
+    const usage = (await readUsage(f, begin)).body;
+    assert.equal(usage.coverage, "expired");
+    assert.equal(usage.omitted, omitted, `${age}일 전 업로드`);
+  }
+});
+
 test("snapshot-less source: retained batches keep it pending until every original is purged", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [] }]);
