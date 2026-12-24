@@ -41,7 +41,7 @@ function EventRow({ item, selected, bounds, trigger, route, navigate, index, cou
       onClick={() => navigate({ ...route, event: item.key })}>
       <Icon name={step ? EVENT_ICON[step.kind] : "book"} /><span className="trace-event-row__kind">{title}</span>
       <code className="trace-event-row__summary" title={summary}>{summary}</code>
-      {skillUri && <span className="trace-event-row__skill pe-muted" title={skillUri}>{label(skillUri)}</span>}
+      {skillUri && <span className="trace-event-row__skill pe-muted" title={`${label(skillUri)}\n${skillUri}`}>{label(skillUri)}</span>}
       {status && <span className={`badge badge--${status}`}>{STATE_LABEL[status]}</span>}
       <time className="pe-muted" dateTime={new Date(ts).toISOString()}>{bounds.startedAt === undefined ? "미측정" : formatOffset(ts - bounds.startedAt)}</time>
     </button>
