@@ -39,7 +39,7 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
     if (runtime.sourceSequence !== job.input_sequence || runtime.sourceCut !== job.input_cut ||
         runtime.capturedAtMs !== job.input_runtime_captured_at) throw new ReportError("source_gap");
     const snapshot = await loadFactRows(env, principal, request, revisionOf(job), job.created_at);
-    const input = keptInput(request, snapshot.rows, snapshot.expiredThroughMs);
+    const input = keptInput(request, snapshot.rows, snapshot.expiredThroughMs, runtime);
     job = await boundReportExpiry(env, principal, job, Math.min(snapshot.expiresAt, runtimeExpiry));
     const payload = executeReport(request, input.rows, runtime.context, job.created_at);
     const result = await writeReportResult(env, principal, job, {

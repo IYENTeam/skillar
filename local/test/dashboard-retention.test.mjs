@@ -9,6 +9,7 @@ const views = await loadViews(`
   export { TraceView } from "./local/dashboard/views/trace.tsx";
   export { SessionsView } from "./local/dashboard/views/sessions.tsx";
   export { DashboardView } from "./local/dashboard/views/dashboard.tsx";
+  export { AutomatedToggle } from "./local/dashboard/main.tsx";
   export { retentionCopy } from "./shared/report-retention.ts";
 `);
 const { retentionCopy } = views;
@@ -84,4 +85,45 @@ test("lists and totals carry the same notices", async t => {
     await waitFor(none.dom, () => none.container.textContent.includes(retentionCopy.all), `${view} expired`);
     assert.equal(retry(none.container).length, 0);
   }
+});
+
+const row = (id, startedAt = prompt.ts) => ({ id, runtime: "codex", startedAt, state: "not_used", attribution: "session_id", loaded: [], exposed: [] });
+const flowList = ids => ({ flows: [{ id: "ws:a", label: "team", workspaceId: "a", counts: { sessions: ids.length }, sessionIds: ids }] });
+const sessionsProps = extra => ({ ...props, route: { view: "sessions", filter: {}, ...extra } });
+
+test("a workspace list with left out records marks the sessions", async t => {
+  views.configureApi({ ...views.api, sessions: async () => [row("s1")], stats: async () => ({ lastEventTs: 1 }),
+    flows: async () => views.markPartial(flowList(["s1"])) });
+  const { dom, container } = await mount(t, views.SessionsView, sessionsProps());
+  await waitFor(dom, () => container.textContent.includes(retentionCopy.partial), "notice");
+});
+
+test("a chosen workspace that is not found never shows every session", async t => {
+  for (const flows of [async () => flowList(["s1"]), async () => { throw new Error("flows"); }]) {
+    views.configureApi({ ...views.api, sessions: async () => [row("s1"), row("s2")], stats: async () => ({ lastEventTs: 1 }), flows });
+    const seen = [];
+    const { dom, container } = await mount(t, views.SessionsView, { ...sessionsProps({ workspace: "ws:gone" }), onRows: rows => seen.push(rows.length) });
+    await waitFor(dom, () => container.textContent.includes("선택한 작업 공간을 찾을 수 없습니다"), "missing workspace");
+    assert.deepEqual([...new Set(seen)], [0]);
+  }
+  let rows = [];
+  views.configureApi({ ...views.api, flows: async () => flowList(["s1"]) });
+  const { dom, show } = await mount(t, views.SessionsView, { ...sessionsProps(), onRows: next => { rows = next; } });
+  await waitFor(dom, () => rows.length === 2, "every session");
+  await show({ ...sessionsProps({ workspace: "ws:a" }), onRows: next => { rows = next; } });
+  await waitFor(dom, () => rows.length === 1, "chosen workspace");
+  assert.equal(rows[0].id, "s1");
+});
+
+test("the session picker says its list is not complete", async t => {
+  views.configureApi({ ...views.api, sessions: async () => views.markPartial([row("s1")]), stats: async () => ({}), flows: async () => flowList([]) });
+  const { dom, container } = await mount(t, views.SessionsView, { ...sessionsProps(), detail: true });
+  await waitFor(dom, () => container.textContent.includes(retentionCopy.partial), "picker notice");
+});
+
+test("the hidden automated count says when it comes from kept records only", async t => {
+  views.configureApi({ ...views.api, stats: async () => views.markPartial({ automatedSessions: 3 }) });
+  const { dom, container } = await mount(t, views.AutomatedToggle, sessionsProps());
+  await waitFor(dom, () => container.textContent.includes("자동 실행 세션 3개 숨김"), "toggle");
+  assert.equal(container.textContent.includes(retentionCopy.partial), true);
 });

@@ -190,3 +190,14 @@ test("an expired batch sent under a narrower consent is left out, a kept one sti
   assert.deepEqual(events(report.value), ["kept"]);
   assert.equal(report.value.coverage.expired, true);
 });
+
+test("a device clock that runs ahead cannot hide the lost start of a session", { timeout: 60000 }, async t => {
+  const f = await fixture(t), now = Date.now(), ahead = 20 * MINUTE;
+  const begin = await publish(f, [document([clock, prompt("old", "s", now - 31 * DAY + 10 * MINUTE, "first", 1)])]);
+  await ingest(f, begin, [session("s", now - 31 * DAY + 10 * MINUTE, "first", 2), prompt("kept", "s", now - DAY, "later", 2)]);
+  await runtime(f, { ...begin, cut: 2 }, { capturedAtMs: now + ahead });
+  await ageSnapshot(f, 31);
+  const report = await run(f, begin, sessionReport("s"));
+  assert.deepEqual(events(report.value), ["kept"]);
+  assert.equal(report.value.coverage.expired, true);
+});

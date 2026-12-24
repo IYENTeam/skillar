@@ -150,13 +150,13 @@ export async function runQuery(profile: DashboardSource, query: Record<string, u
   }
 }
 
-async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<{ readonly rows: readonly SessionRowLike[]; readonly partial: boolean }> {
+async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<{ readonly rows: readonly SessionRowLike[]; readonly partial: boolean; readonly expired: boolean }> {
   try {
     const { payload, partial } = await runQuery(profile, { kind: "sessions", filter: { from, to, skill: [uri] } }, signal);
-    return { rows: sessionsPayloadSchema.parse(payload), partial };
+    return { rows: sessionsPayloadSchema.parse(payload), partial, expired: false };
   } catch (error) {
     // One source past its retention must not hide the versions read on the others.
-    if (error instanceof VersionMetricsError && error.code === REPORT_EXPIRED) return { rows: [], partial: true };
+    if (error instanceof VersionMetricsError && error.code === REPORT_EXPIRED) return { rows: [], partial: true, expired: true };
     throw error;
   }
 }
@@ -179,13 +179,15 @@ export async function readVersionMetrics(
   profiles: readonly DashboardProfile[], skillId: string, digest: string,
   from: number, to: number, signal: AbortSignal,
   cap = VERSION_METRICS_SESSION_CAP,
-): Promise<VersionMetrics & { readonly partial: boolean }> {
+): Promise<VersionMetrics & { readonly partial: boolean; readonly expired: boolean }> {
   const uri = privateVersionUri(skillId, digest);
   const perSource = await Promise.all(profiles.map(async (profile) => {
     const source: DashboardSource = { deviceId: profile.deviceId, sourceDomain: profile.sourceDomain };
     return { source, ...await querySessions(source, uri, from, to, signal) };
   }));
   let partial = perSource.some(source => source.partial);
+  // Nothing could be read at all: the counts below are unknown, not zero.
+  const expired = perSource.length > 0 && perSource.every(source => source.expired);
   const candidates: SessionCandidate[] = [];
   const candidateSource = new Map<string, DashboardSource>();
   for (const { source, rows } of perSource) {
@@ -210,5 +212,5 @@ export async function readVersionMetrics(
       traces.set(row.key, { kind: "failed" });
     }
   }));
-  return { ...aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap), partial };
+  return { ...aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap), partial, expired };
 }

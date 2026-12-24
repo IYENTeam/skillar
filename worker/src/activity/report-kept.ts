@@ -2,15 +2,18 @@ import type { ContentRow } from "../../../shared/activity-content.ts";
 import type { ReportRequest } from "../../../shared/activity-query.ts";
 import { ReportError } from "./report-types.ts";
 
-/** Session times come from the device clock, upload times from the server clock. */
+/** Session times come from the device clock, upload times from the server clock. Allowed on top of the measured lead. */
 const CLOCK_SKEW_MS = 5 * 60_000;
 
 /** Decide whether the records lost to retention can matter to this query, and never let that pass unmarked. */
 export function keptInput(
   request: ReportRequest, rows: readonly ContentRow[], expiredThroughMs: number | null,
+  clock: { readonly capturedAtMs: number; readonly receivedAtMs: number },
 ): { readonly rows: readonly ContentRow[]; readonly expired: boolean } {
   if (expiredThroughMs === null) return { rows, expired: false };
-  const query = request.query, after = (ms: unknown) => typeof ms === "number" && ms > expiredThroughMs + CLOCK_SKEW_MS;
+  // A device clock that runs ahead makes a session look newer than the upload that carried its start.
+  const margin = CLOCK_SKEW_MS + Math.max(0, clock.capturedAtMs - clock.receivedAtMs);
+  const query = request.query, after = (ms: unknown) => typeof ms === "number" && ms > expiredThroughMs + margin;
   if (query.kind === "sessions") return { rows, expired: !after(query.filter.from) };
   if (query.kind !== "trace" && query.kind !== "session-report") return { rows, expired: true };
   const session = rows.find(row => row.table === "sessions" && row.values?.id === query.sessionId);

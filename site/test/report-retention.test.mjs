@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { retentionCopy } from "../../shared/dist/report-retention.js";
+import { loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 import { snapshotLines } from "../src/dashboard/status.ts";
 import { readVersionMetrics } from "../src/skills/version-metrics.ts";
 
+const { VersionMetricsPanel } = await loadViews('export { VersionMetricsPanel } from "./site/src/skills/version-metrics-panel.ts";');
 const inputRevision = { sequence: 1, journalThrough: 1, runtimeSequence: 1 };
 const status = { schemaVersion: 1, state: "failed", generatedAt: 1, sourceCapturedAt: 1, sourceReceivedAt: 1,
   inputRevision, analysisVersion: 1, stale: false, pending: false, error: "report_expired", result: null };
@@ -35,7 +37,22 @@ test("version metrics keep the live source and say an expired one is left out", 
   };
   const read = profiles => readVersionMetrics(profiles, skill, digest, 0, 10, new AbortController().signal);
   const live = await read([profile("live")]);
-  assert.deepEqual([live.loadTotal, live.partial], [1, false]);
+  assert.deepEqual([live.loadTotal, live.partial, live.expired], [1, false, false]);
   const both = await read([profile("live"), profile("old")]);
-  assert.deepEqual([both.loadTotal, both.partial], [1, true]);
+  assert.deepEqual([both.loadTotal, both.partial, both.expired], [1, true, false]);
+  assert.equal((await read([profile("old")])).expired, true);
+});
+
+test("the metrics panel never shows zero sessions when every source is expired", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (path, init) => path.endsWith("/profiles")
+    ? Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [profile("old")] })
+    : Response.json({ ...status, jobId: JSON.parse(init.body).requestId });
+  const { dom, container } = await mount(t, VersionMetricsPanel, {
+    detail: { skill: { skillId: crypto.randomUUID() }, versions: [] }, before: "a".repeat(64), after: "b".repeat(64),
+    signal: new AbortController().signal, onUnauthorized() {} });
+  await waitFor(dom, () => container.textContent.includes(retentionCopy.all), "expired message");
+  assert.equal(container.textContent.split(retentionCopy.all).length, 2);
+  for (const text of [retentionCopy.partial, "읽은 세션이 없습니다", "다시 시도"]) assert.equal(container.textContent.includes(text), false);
 });

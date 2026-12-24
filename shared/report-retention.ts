@@ -1,10 +1,10 @@
 /** Failure code of a report whose every record is past the retention period. A retry cannot bring it back. */
 export const REPORT_EXPIRED = "report_expired";
 
-/** The only place for retention wording; planning confirms the final text. */
+/** The only place for retention wording. */
 export const retentionCopy = {
-  partial: "보존 기간이 지난 기록은 빠졌어요",
-  all: "보존 기간이 지나 기록을 볼 수 없어요",
+  partial: "보존 기간이 지난 기록은 빠져 있습니다",
+  all: "보존 기간이 지나 기록을 볼 수 없습니다",
 } as const;
 
 /** Whether the report says some of its records were left out. */
