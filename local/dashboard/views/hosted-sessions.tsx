@@ -462,7 +462,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
         <ol className="hs-timeline">{visible.map((event, at) => {
           const text = eventText(rowDetails.get(event.entityKey), skillNames);
           const previous = visible[at - 1];
-          const newDay = previous === undefined ? severalDays : kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
+          const newDay = previous === undefined ? severalDays || kstDay(event.timestampMs) !== kstDay(lastEventMs!) : kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
           return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
           {newDay && <p className="hs-timeline-date"><time dateTime={new Date(event.timestampMs).toISOString()}>{day(event.timestampMs)}</time></p>}
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>

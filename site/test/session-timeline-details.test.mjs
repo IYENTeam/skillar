@@ -196,3 +196,12 @@ test("a one-day session with a heading date has no date line", async t => {
   await f.settle();
   assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
 });
+
+test("a session that went past midnight after the list was read still dates the rows of the new day", async t => {
+  // The heading keeps the day of the list, 12-23, and the filter hides every row of that day.
+  const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00")), event("b", "load", kst("2026-12-24T00:10:00"))], quiet,
+    [], kst("2026-12-23T23:50:00"));
+  await f.settle();
+  await pick(f.container, "read");
+  assert.deepEqual(lines(f.container), ["2026. 12. 24.", "00:10:00"]);
+});
