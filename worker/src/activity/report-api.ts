@@ -4,6 +4,7 @@ import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { ContentConsentError, contentScope, requireContentConsent } from "./content-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
+import { REPORT_PRESSURE } from "../../../shared/report-retention.ts";
 import { readReportPart, writeReportDocument } from "./report-objects.ts";
 import { reportInstanceId } from "./report-runner.ts";
 import {
@@ -42,11 +43,12 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
     const instance = await ensureWorkflow(env, job);
     const status = await instance.status();
     if (status.status === "errored" || status.status === "terminated") {
-      await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',
-        error_code='report_processing_unavailable',lease_until=0
+      // At the platform's call limit the runner could not store its reason. Only this known code is taken from the error.
+      const code = status.error?.message === REPORT_PRESSURE ? REPORT_PRESSURE : "report_processing_unavailable";
+      await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',error_code=?,lease_until=0
         WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
           AND state IN ('queued','running')`)
-        .bind(...reportIdentity(principal, referenceOf(job))).run());
+        .bind(code, ...reportIdentity(principal, referenceOf(job))).run());
       job = await loadReport(env, principal, referenceOf(job));
     }
   }

@@ -12,6 +12,16 @@ const clock = row("recording_clock", [1], 1, { singleton: 1, domain: "original-d
 const sessionReport = sessionId => ({ kind: "session-report", sessionId, automated: "include" });
 const events = value => [...value.payload.tree.turns.flatMap(turn => turn.events), ...value.payload.tree.unassignedEvents]
   .map(event => event.id).sort();
+/** The status a waiting page gets once the Workflow has ended. */
+async function settled(f, request) {
+  const reference = { deviceId: request.deviceId, sourceDomain: request.sourceDomain, generation: request.generation, jobId: request.requestId };
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { body } = await f.api("/v1/activity/reports/status", reference);
+    if (body.pending === false) return body;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return assert.fail("the report never ended");
+}
 
 test("a report over 1,000 batches stays inside the default platform limits", { timeout: 180000 }, async t => {
   const total = 1000, f = await fixture(t), begin = await publish(f, [document([clock])]);
@@ -110,8 +120,37 @@ test("the platform's call limit is not met again by useless retries", { timeout:
   const request = query(end, { kind: "trace", sessionId: "session-0" }), finished = f.finished(request.requestId);
   assert.equal((await f.api("/v1/activity/query", request)).status, 202);
   assert.equal((await finished).state, "errored");
-  const [job] = await f.rows("SELECT lease_fence FROM report_jobs");
-  assert.equal(job.lease_fence, 1);
+  assert.deepEqual(await f.rows("SELECT state,error_code,lease_fence FROM report_jobs"),
+    [{ state: "running", error_code: null, lease_fence: 1 }]);
+  // The spent invocation cannot store the reason; the next status request does, from the Workflow's own error.
+  const status = await settled(f, request);
+  assert.deepEqual([status.state, status.pending, status.error], ["failed", false, "report_pressure"]);
+  assert.deepEqual(await f.rows("SELECT state,error_code,lease_until FROM report_jobs"),
+    [{ state: "failed", error_code: "report_pressure", lease_until: 0 }]);
+});
+
+test("the calls that write the result count towards the limit", { timeout: 120000 }, async t => {
+  const f = await fixture(t), begin = await publish(f, [document([clock])]), now = Date.now();
+  // Two sessions over the same batches: one result fits into a single part, the other needs many.
+  const end = await seed(f, begin, 24, (index, revision) => smallBatch(index < 4 ? 0 : 50, revision, now, 100, "x".repeat(index < 4 ? 10 : 30_000))
+    .map(item => item.table === "events" ? { ...item, key: JSON.stringify([`${index}-${item.key}`]), values: { ...item.values, id: `${index}-${item.values.id}` } } : item));
+  await runtime(f, end, {});
+  const small = await measured(f, end, { kind: "trace", sessionId: "session-0" });
+  const large = await measured(f, end, { kind: "trace", sessionId: "session-1" });
+  assert.deepEqual([small.outcome.state, large.outcome.state], ["complete", "complete"]);
+  const parts = large.calls.puts - small.calls.puts;
+  assert.ok(parts >= 10, JSON.stringify(large.calls));
+  assert.equal((large.calls.calls - small.calls.calls) / parts, 12);
+  // Same source, now with so many recorded objects that only the small result still fits.
+  await f.db.prepare(`INSERT INTO content_uploads (account_id,generation,device_id,source_domain,batch_id,chunk_index,revision,
+      plaintext_hash,bytes,scope_hash,object_key,key_version,state,created_at)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8900)
+    SELECT account_id,generation,device_id,source_domain,batch_id,i,revision,plaintext_hash,bytes,scope_hash,
+      object_key||i,key_version,'stored',created_at FROM content_uploads,n WHERE batch_id='scale-1'`).run();
+  const fits = await measured(f, end, { kind: "trace", sessionId: "session-0" });
+  assert.equal(fits.outcome.state, "complete", JSON.stringify(fits.outcome));
+  const tooLarge = await measured(f, end, { kind: "trace", sessionId: "session-1" });
+  assert.deepEqual([tooLarge.outcome.state, tooLarge.outcome.error], ["failed", "report_pressure"]);
 });
 
 test("holding only a session's rows gives the same reports as holding every row", async () => {

@@ -48,7 +48,7 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
       analysisVersion: job.analysis_version,
       coverage: input.expired ? { ...snapshot.coverage, complete: false, expired: true } : snapshot.coverage,
       sourceCapturedAt: job.input_runtime_captured_at, sourceReceivedAt: runtime.receivedAtMs, pending: false, payload,
-    });
+    }, snapshot.callsLeft);
     await completeReport(env, principal, job, result);
     return { jobId: job.job_id, state: "complete" };
   } catch (error) {
@@ -67,7 +67,7 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
       jobId: job.job_id, attempt: job.lease_fence, limited, error: error instanceof Error ? error.name : "unknown",
       code: error instanceof Error && "code" in error ? error.code : undefined,
     }));
-    // After the platform's call limit no further call can succeed, neither here nor in a retry.
+    // After the platform's call limit no further call can succeed, neither here nor in a retry: statusOf stores the reason.
     if (limited) throw new ReportError("report_pressure");
     await releaseReport(env, principal, job);
     // Workflow retries must never persist exception messages containing query or source text.

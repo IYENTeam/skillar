@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { change, cloudHarness, cursor, frame, params, ready, replay, serveReport } from "./cloud-events-harness.test.mjs";
+import { fakeClock } from "./helpers/fake-clock.mjs";
 
 /** First subscriber: head read, socket, ready, live. */
 async function connectAdapter(h, head = 4) {
@@ -142,5 +143,25 @@ test("health accepts a live-capable transport report without asserting it", asyn
   (await h.fetches.other.take()).resolve(Response.json({ ok: true, version: "cloud", transport: "live" }));
   // Then
   assert.deepEqual(await pending, { ok: true, version: "cloud", transport: "live" });
+  h.api.dispose();
+});
+
+test("one slow report holds live refresh for three minutes, not for the five a page waits", async (t) => {
+  const h = cloudHarness();
+  const { sub, socket } = await connectAdapter(h);
+  const clock = fakeClock(t);
+  // Given a requery whose report never answers, and a change that arrives meanwhile
+  frame(socket, change(1, 5));
+  const slow = await h.fetches.query.take();
+  frame(socket, change(1, 6));
+  // When
+  await clock.advance(179_999);
+  assert.equal(slow.init.signal.aborted, false);
+  assert.equal(h.fetches.query.size, 0);
+  await clock.advance(180_000);
+  // Then the views refresh and the waiting change is read
+  assert.equal(slow.init.signal.aborted, true);
+  assert.equal(sub.refresh.size, 1);
+  assert.equal(h.fetches.query.size, 1);
   h.api.dispose();
 });

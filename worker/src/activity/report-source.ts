@@ -103,6 +103,8 @@ export async function loadFactRows(
   return {
     rows: facts.rows(),
     expiresAt,
+    /** What this invocation may still spend on writing the result. */
+    callsLeft: MAX_CALLS - calls,
     /** Latest upload time of anything left out; null when every record is still kept. */
     expiredThroughMs,
     coverage: {
@@ -165,7 +167,7 @@ export async function loadFactRows(
       // A live-only baseline holds no rows, so its expiry loses nothing.
       return { rows: [], expiredThroughMs: contentTables.some(table => (begin.counts[table] ?? 0) > 0) ? uploadedAt : null };
     }
-    if (calls + begin.pageCount * SNAPSHOT_PAGE_CALLS > MAX_CALLS) throw new ReportError("report_pressure");
+    if ((calls += begin.pageCount * SNAPSHOT_PAGE_CALLS) > MAX_CALLS) throw new ReportError("report_pressure");
     const rows: ContentRow[] = [];
     for (let page = 0; page < begin.pageCount; page++) {
       const exported = await exportMigration(env, principal, { ...reference, page });
