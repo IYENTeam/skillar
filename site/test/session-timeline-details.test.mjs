@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, all, byTag, choose, input, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 
-const { HostedSessionsView, configureHostedSources } = await loadViews(
-  'export { HostedSessionsView, configureHostedSources } from "./local/dashboard/views/hosted-sessions.tsx";');
+const { HostedSessionsView, configureHostedSources, ApiError } = await loadViews(
+  'export { HostedSessionsView, configureHostedSources } from "./local/dashboard/views/hosted-sessions.tsx"; export { ApiError } from "./local/dashboard/api.ts";');
 const SKILL = "12345678-1234-4123-8123-123456789abc", GONE = "87654321-1234-4123-8123-123456789abc";
+/** Longer than the wait before a failed batch is asked again. */
+const AFTER_RETRY = 1300;
 const event = (entityKey, kind = "search", timestampMs = 1000) => ({ entityKey, kind, timestampMs });
 const search = (entityKey, value) => ({ entityKey, state: "ok", detail: { kind: "search", value } });
 const read = (entityKey, skillUri, kind = "load", value = null) => ({ entityKey, state: "ok", detail: { kind, value }, ...(skillUri ? { skillUri } : {}) });
 
 /** The session detail over a fake index; `answer(keys, n)` decides the nth details reply. */
 async function open(t, events, answer) {
-  const asked = [], selected = [];
+  const asked = [], times = [], selected = [];
   t.mock.method(globalThis, "fetch", async () => Response.json({ skills: [{ skillId: SKILL, name: "릴리스 노트" }] }));
   const index = {
     list: async () => ({ sessions: [], nextCursor: null, rowsRead: 0 }), count: async () => ({ total: 0, rowsRead: 0 }),
@@ -22,6 +24,7 @@ async function open(t, events, answer) {
       assert.equal(sessionId, "session-1");
       const keys = wanted.map(item => item.entityKey);
       asked.push(keys);
+      times.push(wanted.map(item => item.timestampMs));
       return { schemaVersion: 1, events: await answer(keys, asked.length, signal) };
     },
   };
@@ -30,7 +33,7 @@ async function open(t, events, answer) {
   const { container, dom } = await mount(t, HostedSessionsView, { route: { view: "sessions", filter: {}, peek: "a/session-1" }, navigate() {} });
   const rows = () => byTag(container, "li").map(item => byTag(item, "span").find(span => span.className === "hs-event-text")?.textContent);
   await waitFor(dom, () => rows().length === events.length, "timeline rows");
-  return { asked, selected, container, dom, rows, settle: () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); }) };
+  return { asked, times, selected, container, dom, rows, settle: (ms = 20) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); }) };
 }
 
 test("rows show the search text and the skill name, and nothing where there is no real value", async t => {
@@ -48,22 +51,53 @@ test("rows show the search text and the skill name, and nothing where there is n
   assert.deepEqual(f.asked, [events.slice(0, 11).map(item => item.entityKey)]);
 });
 
-test("rows are on screen before their details, and a failed request leaves them as they were", async t => {
+test("rows are on screen before their details, and a refused request leaves them as they were", async t => {
   let fail;
   const f = await open(t, [event("a"), event("b", "load")], () => new Promise((_, reject) => { fail = reject; }));
   const before = byTag(f.container, "ol")[0].textContent;
   assert.match(before, /스킬 검색.*스킬 읽기/);
   await waitFor(f.dom, () => fail !== undefined, "details request");
-  fail(new Error("offline"));
-  await f.settle();
+  fail(new ApiError(403, "cloud_http_403", "refused"));
+  await f.settle(AFTER_RETRY);
   assert.equal(byTag(f.container, "ol")[0].textContent, before);
   assert.equal(all(f.container, node => node.getAttribute?.("role") === "alert").length, 0);
   assert.equal(f.asked.length, 1);
 });
 
+test("a batch that failed for a temporary reason is asked once more and then shown", async t => {
+  for (const error of [new ApiError(503, "cloud_http_503", "busy"), new ApiError(0, "cloud_timeout", "slow")]) {
+    const f = await open(t, [event("a"), event("b")], (keys, n) => {
+      if (n === 1) throw error;
+      return keys.map(key => search(key, `text ${key}`));
+    });
+    await f.settle(AFTER_RETRY);
+    assert.deepEqual(f.asked, [["a", "b"], ["a", "b"]]);
+    assert.deepEqual(f.rows(), ["text a", "text b"]);
+  }
+});
+
+test("a batch that keeps failing is asked twice and no more, also after the kind filter changes", async t => {
+  const f = await open(t, [event("a"), event("b", "load")], () => { throw new ApiError(503, "cloud_http_503", "busy"); });
+  await f.settle(AFTER_RETRY);
+  assert.deepEqual(f.asked, [["a", "b"], ["a", "b"]]);
+  const select = byTag(f.container, "select").find(node => node.getAttribute("aria-label") === "이벤트 종류");
+  await input(select, "search", "change");
+  await f.settle(AFTER_RETRY);
+  assert.equal(f.asked.length, 2);
+  assert.equal(all(f.container, node => node.getAttribute?.("role") === "alert").length, 0);
+});
+
+test("an event listed twice is asked for once, at its latest time", async t => {
+  const f = await open(t, [event("a", "search", 1000), event("b", "search", 2000), event("a", "search", 3000)],
+    keys => keys.map(key => search(key, `text ${key}`)));
+  await waitFor(f.dom, () => f.rows()[1] === "text b", "row text");
+  assert.deepEqual([f.asked, f.times], [[["a", "b"]], [[3000, 2000]]]);
+  assert.deepEqual(f.rows(), ["text a", "text b", "text a"]);
+});
+
 test("details come fifty at a time, only for the rows shown, and a failed page does not stop the next", async t => {
   const events = Array.from({ length: 120 }, (_, n) => event(`e${n}`, n % 2 === 0 ? "search" : "load", n));
-  const answer = (keys, n) => { if (n === 2) throw new Error("offline"); return keys.map(key => search(key, `text ${key}`)); };
+  const answer = (keys, n) => { if (n === 2) throw new ApiError(403, "cloud_http_403", "refused"); return keys.map(key => search(key, `text ${key}`)); };
   const f = await open(t, events, answer);
   await waitFor(f.dom, () => f.rows()[118] === "text e118", "last page");
   assert.deepEqual(f.asked.map(keys => keys.length), [50, 50, 20]);

@@ -86,13 +86,16 @@ installStyles("hosted-sessions", `
 .hs-timeline button[aria-pressed=true]{background:var(--lf-muted);box-shadow:inset 2px 0 var(--accent)}
 .hs-timeline time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .hs-timeline .hs-event-badge{flex:none}
-.hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);color:var(--ink)}
 @media(max-width:767px){.hs-detail-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:639px){
   .session-table.hs-table tr{display:grid;grid-template-columns:minmax(88px,42%) minmax(0,1fr);gap:4px 8px;padding:12px 4px}
   .session-table-frame.lf-table-surface .session-table.hs-table td{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-height:20px}
   .session-table.hs-table td::before{content:attr(data-label);color:var(--ink-2)}
   .session-table.hs-table td .rowlink{min-height:44px}
+  .hs-timeline button{flex-wrap:wrap;align-content:center}
+  /* The mono font has one weight and the site turns synthesis off, so bold needs it back here. */
+  .hs-event-text{flex-basis:100%;font-weight:700;font-synthesis:weight}
 }
 
 `);
@@ -136,6 +139,9 @@ function useSkillNames(): ReadonlyMap<string, string> {
 
 const detailKindOf = (event: EventRow) =>
   event.kind === "search" || event.kind === "read_file" || event.kind === "load" ? event.kind : null;
+const DETAILS_RETRY_MS = 1000;
+/** Asking again can help after a timeout, a lost connection or a server error, not after a refusal. */
+const isTemporary = (error: unknown) => !(error instanceof ApiError && error.status >= 400 && error.status < 500);
 /** What a timeline row may add: the search text or the skill name. Without a real value the row stays as it is. */
 function eventText(item: SessionEventDetailsItem | undefined, names: ReadonlyMap<string, string>): string | undefined {
   if (item?.state !== "ok") return undefined;
@@ -375,13 +381,17 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
     return () => controller.abort();
   }, [index, source, sessionId, eventKey, eventTime, detailKind]);
   const activeDetail = detail?.key === eventKey && detail?.time === eventTime && detail?.kind === detailKind ? detail : undefined;
-  // Row texts arrive after the rows, one page at a time. A row is asked for once; undefined means it was asked and has none.
+  // Row texts arrive after the rows, one page at a time. undefined means a row was asked for and has none.
   const [rowDetails, setRowDetails] = useState<ReadonlyMap<string, SessionEventDetailsItem | undefined>>(new Map());
-  const pending = visible.filter(event => detailKindOf(event) !== null && !rowDetails.has(event.entityKey)).slice(0, SESSION_EVENT_DETAILS_MAX);
+  const failedOnce = useRef(new Set<string>());
+  // An event whose time moved between two pages is listed twice; the later entry is the current one.
+  const pending = [...new Map(visible.map(event => [event.entityKey, event])).values()]
+    .filter(event => detailKindOf(event) !== null && !rowDetails.has(event.entityKey)).slice(0, SESSION_EVENT_DETAILS_MAX);
   const pendingKey = JSON.stringify(pending.map(event => event.entityKey));
   useEffect(() => {
     if (pending.length === 0) return;
     const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const publish = (items: readonly SessionEventDetailsItem[]) => {
       if (controller.signal.aborted) return;
       const found = new Map(items.map(item => [item.entityKey, item]));
@@ -390,11 +400,20 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, sele
       setRowDetails(current => new Map([...current, ...(settled.length > 0 ? settled : pending)
         .map(event => [event.entityKey, found.get(event.entityKey)] as const)]));
     };
-    index.eventDetails(source, sessionId, pending.flatMap(event => {
-      const kind = detailKindOf(event);
-      return kind === null ? [] : [{ entityKey: event.entityKey, timestampMs: event.timestampMs, kind }];
-    }), controller.signal).then(result => publish(result.events), () => publish([]));
-    return () => controller.abort();
+    const ask = () => {
+      index.eventDetails(source, sessionId, pending.flatMap(event => {
+        const kind = detailKindOf(event);
+        return kind === null ? [] : [{ entityKey: event.entityKey, timestampMs: event.timestampMs, kind }];
+      }), controller.signal).then(result => publish(result.events), error => {
+        if (controller.signal.aborted) return;
+        const again = isTemporary(error) && pending.every(event => !failedOnce.current.has(event.entityKey));
+        for (const event of pending) failedOnce.current.add(event.entityKey);
+        if (again) retry = setTimeout(ask, DETAILS_RETRY_MS);
+        else publish([]);
+      });
+    };
+    ask();
+    return () => { controller.abort(); clearTimeout(retry); };
   }, [index, source, sessionId, pendingKey]);
   const eventName = (event: EventRow) => event.kind === "search" ? "스킬 검색" : kindLabel(event.kind);
   const eventBadge = (event: EventRow) => {
