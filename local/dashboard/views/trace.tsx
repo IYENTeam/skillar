@@ -4,6 +4,7 @@ import { reportPressureCopy, retentionCopy } from "../../../shared/report-retent
 import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { UnresolvedLoadNotice } from "../components/skill-evidence";
+import { namedReport, namedStep, SkillNames, useSkillNames } from "../components/skill-names";
 import { buildHash, type ViewProps } from "../state";
 import { sessionBounds, traceCounts } from "./trace/model";
 import { createTimelineKeys } from "./trace/plan";
@@ -63,6 +64,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(true);
   const lastReport = useRef<SessionSkillReportDto | undefined>(undefined);
+  const skillNames = useSkillNames();
 
   useEffect(() => {
     setSteps(undefined);
@@ -133,24 +135,24 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
 
   const bounds = sessionBounds(steps, row);
   const counts = traceCounts(steps);
-  const source = timelineKeys(steps);
+  const source = timelineKeys(steps).map(item => ({ ...item, step: namedStep(item.step, skillNames) }));
   const partial = isPartial(steps) || isPartial(report);
-  if (presentation === "peek") return <section className="trace pe-console" aria-busy={busy}>
+  if (presentation === "peek") return <SkillNames.Provider value={skillNames}><section className="trace pe-console" aria-busy={busy}>
     <SessionSummary sessionId={sessionId} steps={steps} row={row} peek embedded backHref={backHref} partial={partial} />
     {partial && <PartialNotice />}
     {error && <Alert variant="destructive" announce action={retryable && <button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
     <CompactTree items={source} startedAt={bounds.startedAt} endedAt={bounds.endedAt} route={route} navigate={navigate} />
-  </section>;
+  </section></SkillNames.Provider>;
   return (
-    <section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
+    <SkillNames.Provider value={skillNames}><section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
       {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
         onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>실시간 갱신 실패: {error}</Alert>}
       <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial} />
       {partial && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
-      {report && <UnresolvedLoadNotice loads={report.unattributedLoads} />}
+      {report && <UnresolvedLoadNotice loads={report.unattributedLoads} names={skillNames} />}
       {!partial && counts.searches === 0 && (report?.unattributedLoads.count ?? 0) === 0 && <NeverConsulted counts={counts} />}
-      <EventConsole source={source} report={report} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
-    </section>
+      <EventConsole source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
+    </section></SkillNames.Provider>
   );
 }

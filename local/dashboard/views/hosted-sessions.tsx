@@ -14,6 +14,7 @@ import { TimePeriodSelect } from "../foundation/controls/date-range";
 import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
+import { useSkillNames } from "../components/skill-names";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
 import { formatActivity, kstActivityWindow, kstDay } from "../time";
 import { sessionsStyles } from "./sessions/styles";
@@ -118,23 +119,6 @@ function decodeCursor(value: string | undefined): MergedCursor | null {
     }
     return out as MergedCursor;
   } catch { return null; }
-}
-
-let catalogNames: ReadonlyMap<string, string> | undefined;
-/** 보관함 스킬 이름표(같은 출처 /api/skills). 못 읽으면 빈 표로 두고 이름 대신 "비공개 스킬 …"을 보인다. */
-function useSkillNames(): ReadonlyMap<string, string> {
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(catalogNames ?? new Map());
-  useEffect(() => {
-    if (catalogNames !== undefined) return;
-    const controller = new AbortController();
-    fetch("/api/skills", { credentials: "same-origin", signal: controller.signal }).then(r => r.ok ? r.json() : Promise.reject(new Error("skills"))).then((body: unknown) => {
-      const list = (body as { skills?: { skillId?: unknown; name?: unknown }[] }).skills ?? [];
-      catalogNames = new Map(list.flatMap(item => typeof item.skillId === "string" && typeof item.name === "string" ? [[item.skillId, item.name] as const] : []));
-      setNames(catalogNames);
-    }, () => undefined);
-    return () => controller.abort();
-  }, []);
-  return names;
 }
 
 const detailKindOf = (event: EventRow) =>

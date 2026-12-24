@@ -4,7 +4,8 @@ import type { SessionListRow } from "../../api";
 import { CopyButton } from "../../components/copy-button";
 import { Icon } from "../../components/icons";
 import { useNarrow } from "../../components/use-narrow";
-import { ATTRIBUTION_LABEL, RUNTIME_LABEL, skillName } from "../../state";
+import { useSkillLabel } from "../../components/skill-names";
+import { ATTRIBUTION_LABEL, RUNTIME_LABEL } from "../../state";
 import { firstPromptOf, formatCost, formatDuration, sessionBounds, traceCounts } from "./model";
 
 const date = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
@@ -27,6 +28,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, backHref
   readonly sessionId: string; readonly steps: TraceStep[]; readonly row?: SessionListRow;
   readonly peek: boolean; readonly embedded: boolean; readonly backHref: string; readonly partial: boolean;
 }) {
+  const label = useSkillLabel();
   // Without the session's own row the first kept event is not its start.
   const bounds = partial && !row ? {} : sessionBounds(steps, row), counts = traceCounts(steps), facts = summaryFacts(steps);
   const Title = embedded || peek ? "h2" : "h1";
@@ -50,7 +52,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, backHref
       const digest = facts.readDigests[uri];
       const short = digest === undefined ? undefined : digest.replace(/^sha256:/, "").slice(0, 7);
       return <span className="pe-pill" key={uri} title={digest === undefined ? uri : `${uri}\n버전 다이제스트 ${digest}`}>
-        <code>{skillName(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
+        <code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
       </span>;
     })}</div>}
     {peek && <dl className="trace-summary__kv">
