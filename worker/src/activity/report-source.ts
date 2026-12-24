@@ -7,7 +7,7 @@ import type { ContentRow } from "../../../shared/activity-content.ts";
 import { migrationBeginSchema, summarizeSnapshot } from "../../../shared/activity-sync.ts";
 import { exportMigration } from "./migrations.ts";
 import { ReportError } from "./report-types.ts";
-import type { ReportEnv } from "./report-types.ts";
+import type { CallBudget, ReportEnv } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { deviceGrants, sourceBatchExpiry } from "./content-retention.ts";
 import { readBatches } from "./report-batches.ts";
@@ -17,7 +17,7 @@ const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 /** Longer than one processing step: a record this close to expiry would take the finished report with it. */
 const READ_WINDOW_MS = 30 * 60_000;
 /** Leaves room under the 10,000 calls one Worker invocation may make by default. A batch object takes one call. */
-const MAX_CALLS = 9_000;
+export const MAX_CALLS = 9_000;
 const SNAPSHOT_PAGE_CALLS = 25;
 const uploadSchema = z.object({ uploaded_at: z.number().nullable(), purged: z.number() });
 export async function inputBatchExpiry(
@@ -53,7 +53,7 @@ export async function inputBatchExpiry(
  */
 export async function loadFactRows(
   env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, queries: readonly ActivityQuery[],
-  revision: SourceRevision, asOf: number, progress: () => Promise<void>,
+  revision: SourceRevision, asOf: number, budget: CallBudget, progress: () => Promise<void>,
 ) {
   const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' AND cut<=?
@@ -75,7 +75,8 @@ export async function loadFactRows(
       AND state='projected' AND projected_through<=? AND sequence<=?`)
     .bind(...identity, begin.cut, revision.sequence).first();
   let sequence = z.object({ sequence: z.number().int() }).parse(anchor).sequence, cut = begin.cut;
-  let calls = 0;
+  // Stop with a reason before the platform stops the invocation without one.
+  const spend = (calls: number) => { if ((budget.left -= calls) < 0) throw new ReportError("report_pressure"); };
   const lost = await lastExpiredBatch();
   let expiredThroughMs: number | null = null;
   const facts = factSets(queries);
@@ -106,8 +107,6 @@ export async function loadFactRows(
     /** Throws when the rows of this query alone were too many. */
     rows: facts.rows,
     expiresAt,
-    /** What this invocation may still spend on writing the result. */
-    callsLeft: MAX_CALLS - calls,
     /** Latest upload time of anything left out; null when every record is still kept. */
     expiredThroughMs,
     coverage: {
@@ -140,8 +139,7 @@ export async function loadFactRows(
           return { sequence: batch.sequence, journalThrough: batch.journal_through, uploadedAt: batch.uploaded_at ?? asOf };
         }
         if (!contentKinds.every(kind => grant.contentKinds.includes(kind))) throw new ReportError("source_gap");
-        // Stop with a reason before the platform stops the invocation without one.
-        if ((calls += batch.objects) > MAX_CALLS) throw new ReportError("report_pressure");
+        spend(batch.objects);
         expiresAt = Math.min(expiresAt, expires);
         before = batch.sequence;
       }
@@ -165,15 +163,16 @@ export async function loadFactRows(
       expired ||= upload.purged === 1 || expires <= horizon;
       uploadedAt = Math.max(uploadedAt, upload.uploaded_at ?? asOf);
       earliest = Math.min(earliest, expires);
+      await progress();
     }
     if (expired) {
       // A live-only baseline holds no rows, so its expiry loses nothing.
       return { rows: [], expiredThroughMs: contentTables.some(table => (begin.counts[table] ?? 0) > 0) ? uploadedAt : null };
     }
-    if ((calls += begin.pageCount * SNAPSHOT_PAGE_CALLS) > MAX_CALLS) throw new ReportError("report_pressure");
+    spend(begin.pageCount * SNAPSHOT_PAGE_CALLS);
     const rows: ContentRow[] = [];
     for (let page = 0; page < begin.pageCount; page++) {
-      const exported = await exportMigration(env, principal, { ...reference, page });
+      const exported = await exportMigration(env, principal, { ...reference, page }, progress);
       if (exported.document === null || exported.migration.snapshotHash !== begin.snapshotHash) {
         throw new ReportError("source_gap");
       }

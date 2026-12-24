@@ -5,8 +5,8 @@ import { contentDigest } from "./content-db.ts";
 import { executeReport } from "./report-execute.ts";
 import { keptInput } from "./report-kept.ts";
 import { readReportRequest } from "./report-objects.ts";
-import { PART_CALLS, writeReportResult } from "./report-result.ts";
-import { inputBatchExpiry, loadFactRows } from "./report-source.ts";
+import { writeReportResult } from "./report-result.ts";
+import { inputBatchExpiry, loadFactRows, MAX_CALLS } from "./report-source.ts";
 import {
   boundReportExpiry, claimReports, completeReport, failReport, leaseKeeper, loadReport, releaseReport,
   revisionOf, verifyRequest,
@@ -39,7 +39,7 @@ export async function runReport(env: ReportEnv, params: ReportParams) {
 async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: readonly ReportJob[]) {
   let open = [...claimed];
   const close = (job: ReportJob) => { open = open.filter(item => item !== job); };
-  const keep = leaseKeeper(env, principal);
+  const budget = { left: MAX_CALLS }, keep = leaseKeeper(env, principal, budget), progress = () => keep(open);
   /** A reason that concerns one report must not end the others. */
   const each = async (jobs: readonly ReportJob[], action: (job: ReportJob) => Promise<void>) => {
     for (const job of jobs) {
@@ -72,8 +72,7 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
     if (runtime.sourceSequence !== first.input_sequence || runtime.sourceCut !== first.input_cut ||
         runtime.capturedAtMs !== first.input_runtime_captured_at) throw new ReportError("source_gap");
     const snapshot = await loadFactRows(env, principal, request, [...requests.values()].map(item => item.query),
-      revisionOf(first), Math.min(...open.map(job => job.created_at)), () => keep(open));
-    let callsLeft = snapshot.callsLeft;
+      revisionOf(first), Math.min(...open.map(job => job.created_at)), budget, progress);
     await each(open, async claim => {
       const own = requests.get(claim);
       if (own === undefined) throw new ReportError("report_integrity");
@@ -81,14 +80,21 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
       const input = keptInput(own, snapshot.rows(own.query), snapshot.expiredThroughMs, runtime);
       const job = await boundReportExpiry(env, principal, claim, Math.min(snapshot.expiresAt, runtimeExpiry));
       const payload = executeReport(own, input.rows, runtime.context, job.created_at);
-      const result = await writeReportResult(env, principal, job, {
+      const document = {
         generatedAt: job.created_at,
         inputRevision: { ...revisionOf(job), runtimeSequence: job.input_runtime_sequence },
         analysisVersion: job.analysis_version,
         coverage: input.expired ? { ...snapshot.coverage, complete: false, expired: true } : snapshot.coverage,
         sourceCapturedAt: job.input_runtime_captured_at, sourceReceivedAt: runtime.receivedAtMs, pending: false, payload,
-      }, callsLeft);
-      callsLeft -= result.parts * PART_CALLS;
+      };
+      let result;
+      try { result = await writeReportResult(env, principal, job, document, budget, progress); } catch (error) {
+        if (claimed.length === 1 || !(error instanceof ReportError) || error.code !== "report_pressure") throw error;
+        // The other reports of this run used a part of the calls. After this attempt it runs alone, with all of them.
+        await releaseReport(env, principal, claim);
+        close(claim);
+        return;
+      }
       await completeReport(env, principal, job, result);
       close(claim);
     });

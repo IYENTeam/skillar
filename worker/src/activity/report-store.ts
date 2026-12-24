@@ -6,7 +6,7 @@ import { contentKinds } from "../../../shared/activity-schema.ts";
 import { contentScope, requireContentConsent, requireContentReadConsent } from "./content-consent.ts";
 import { activeFence, contentDigest } from "./content-db.ts";
 import { ReportError, reportIdentity, reportJobSchema } from "./report-types.ts";
-import type { ReportEnv, ReportJob } from "./report-types.ts";
+import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
 import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
@@ -161,12 +161,16 @@ export async function claimReports(env: ReportEnv, principal: IngestPrincipal, j
     .bind(now + LEASE_MS, ...input.slice(0, 4), ...input, now, now, job.job_id, job.lease_fence, job.job_id).all());
   return rows.results.map(row => reportJobSchema.parse(row));
 }
-/** Keep the claimed reports while the run makes progress; a run that lost one must not go on. */
-export function leaseKeeper(env: ReportEnv, principal: IngestPrincipal) {
+/**
+ * Keep the claimed reports while the run makes progress; a run that lost one must not go on. A lost lease is always
+ * 503: it says nothing about the report, so the report gets another attempt instead of this as its reason to fail.
+ */
+export function leaseKeeper(env: ReportEnv, principal: IngestPrincipal, budget: CallBudget) {
   let renewed = Date.now();
   return async (jobs: readonly ReportJob[], force = false) => {
     const now = Date.now();
     if (jobs.length === 0 || (!force && now - renewed < LEASE_MS / 4)) return;
+    budget.left -= jobs.length;
     const results = await reportWrite(() => env.ACTIVITY.batch(jobs.map(job => env.ACTIVITY.prepare(`UPDATE report_jobs
       SET lease_until=? WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
         AND state='running' AND lease_fence=? AND lease_until>?`)
@@ -207,7 +211,7 @@ export async function boundReportExpiry(
           AND j.state='running' AND j.lease_fence=? AND j.lease_until>?)`)
       .bind(expires, ...id, job.lease_fence, Date.now()),
   ]));
-  if (results[0]?.meta.changes !== 1) throw new ReportError("report_fenced");
+  if (results[0]?.meta.changes !== 1) throw new ReportError("report_fenced", 503);
   return { ...job, expires_at: expires };
 }
 export async function completeReport(
@@ -221,7 +225,7 @@ export async function completeReport(
       AND state='running' AND lease_fence=? AND lease_until>? RETURNING *`)
     .bind(result.parts, result.bytes, result.hash, ...reportIdentity(principal, referenceOf(job)),
       job.lease_fence, Date.now()).first());
-  if (row === null) throw new ReportError("report_fenced");
+  if (row === null) throw new ReportError("report_fenced", 503);
   return reportJobSchema.parse(row);
 }
 export async function verifyRequest(bytes: Uint8Array, job: ReportJob): Promise<ReportRequest> {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fixture as reportFixture, publish, query, result, runtime } from "./helpers/activity-reports.mjs";
-import { seed, seedSuffix } from "./helpers/report-scale.mjs";
+import { seed, seedSuffix, smallBatch } from "./helpers/report-scale.mjs";
 
 const BATCHES = 60;
 /** Counts and slows down the reads of uploaded records; reads of report objects are left alone. */
@@ -12,6 +12,10 @@ class SlowReportFlow extends TestReportFlow {
     const env=this.env;
     const bucket=new Proxy(env.ACTIVITY_RAW,{get(target,key){
       const value=Reflect.get(target,key,target);
+      if(key==="put")return async(name,...rest)=>{
+        if(name.includes("/result/"))await scheduler.wait(Number(env.TEST_WRITE_MS));
+        return value.call(target,name,...rest);
+      };
       if(key==="get")return async(name,...rest)=>{
         if(name.includes("/reports/"))return value.call(target,name,...rest);
         // The first of every ten objects is slow.
@@ -21,7 +25,13 @@ class SlowReportFlow extends TestReportFlow {
       };
       return typeof value==="function"?value.bind(target):value;
     }});
-    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:env[key]});
+    // Only the retention check of an uploaded object reads two grants in one batch.
+    const accounts=new Proxy(env.ACCOUNTS,{get(target,key){
+      const value=Reflect.get(target,key,target);
+      if(key==="batch")return async list=>{await scheduler.wait(Number(env.TEST_GRANT_MS));return target.batch(list);};
+      return typeof value==="function"?value.bind(target):value;
+    }});
+    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:key==="ACCOUNTS"?accounts:env[key]});
     return super.run(event,step);
   }
 }
@@ -34,11 +44,12 @@ const page = [
   { kind: "trace", sessionId: "session-0" }, { kind: "session-report", sessionId: "session-0", automated: "include" },
   { kind: "sessions", filter: {} }, { kind: "stats", filter: {} }, { kind: "flows", limit: 20, automated: "exclude" },
 ];
-async function source(t, { readMs = 5, batches = BATCHES, slow = false } = {}) {
-  const f = await reportFixture(t, { suffix: seedSuffix + slowReads, flow: "SlowReportFlow",
-    env: { TEST_READ_MS: { type: "text", value: String(readMs) }, TEST_SLOW: { type: "text", value: String(slow) } } });
-  const begin = await publish(f, [{ schemaVersion: 2, rows: [clock] }]);
-  const end = await seed(f, begin, batches);
+async function source(t, { readMs = 5, writeMs = 0, grantMs = 0, batches = BATCHES, slow = false, documents = [], make, observeParts } = {}) {
+  const text = value => ({ type: "text", value: String(value) });
+  const f = await reportFixture(t, { suffix: seedSuffix + slowReads, flow: "SlowReportFlow", observeParts,
+    env: { TEST_READ_MS: text(readMs), TEST_WRITE_MS: text(writeMs), TEST_GRANT_MS: text(grantMs), TEST_SLOW: text(slow) } });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [clock] }, ...documents]);
+  const end = await seed(f, begin, batches, make);
   await runtime(f, end, {});
   const reads = async () => (await f.send("takeReads", {})).body.count;
   const ask = async request => {
@@ -249,4 +260,103 @@ test("a pass longer than its lease keeps its reports", { timeout: 90000 }, async
   assert.ok(state === "complete" || renewed > claimed, JSON.stringify({ state, claimed, renewed }));
   assert.equal((await s.settle(request, accepted)).state, "complete");
   assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [1]);
+});
+
+/** Runs the clock a hundred times faster than the calls until `done`; returns the simulated minutes. */
+async function hurry(s, done) {
+  const started = Date.now();
+  for (let minutes = 1; ; minutes++) {
+    if (await done()) return minutes;
+    assert.ok(minutes < 60, "never done");
+    assert.equal((await s.f.send("setClock", { now: started + minutes * 60_000 })).status, 200);
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
+}
+const allEnded = s => async () => (await jobs(s.f)).every(job => ["complete", "failed"].includes(job.state));
+const pages = count => Array.from({ length: count }, (_, index) => ({ schemaVersion: 2, rows: [{
+  table: "sessions", key: JSON.stringify([`old-${index}`]), revision: 1, operation: "upsert", sourceOrder: index + 2,
+  values: { id: `old-${index}`, runtime: "codex", runtime_session_id: `old-${index}`, conversation_id: null, client_name: null,
+    cwd: null, started_at: Date.now() - 86_400_000, ended_at: null, first_prompt: "x".repeat(200), end_orders_json: "{}" } }] }));
+const wide = length => (index, revision, now, total) => smallBatch(index, revision, now, total, "x".repeat(length));
+
+for (const [name, delays] of [["checking the retention of its pages", { grantMs: 120 }], ["reading its pages", { readMs: 120 }]]) {
+  test(`a snapshot that takes longer than the lease is read in one attempt: ${name}`, { timeout: 90000 }, async t => {
+    const s = await source(t, { ...delays, batches: 4, documents: pages(40) });
+    const requests = page.slice(2).map(selection => query(s.end, selection));
+    await Promise.all(requests.map(s.ask));
+    const minutes = await hurry(s, allEnded(s));
+    assert.ok(minutes > 6, `${minutes} minutes`);
+    assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), requests.map(() => ["complete", 1]));
+  });
+}
+
+test("one page with many chunks keeps the lease between its chunks", { timeout: 90000 }, async t => {
+  const [document] = pages(1);
+  document.rows[0].values.first_prompt = "x".repeat(40 * 128 * 1024);
+  const s = await source(t, { readMs: 150, batches: 4, documents: [document] });
+  await s.ask(query(s.end, page[3]));
+  assert.ok(await hurry(s, allEnded(s)) > 6);
+  assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), [["complete", 1]]);
+});
+
+test("a long write keeps the lease of its report and of the others that wait", { timeout: 90000 }, async t => {
+  // Two reports of about 35 parts: whichever is written first, the other one waits.
+  const s = await source(t, { writeMs: 200, batches: 100, make: wide(30_000) });
+  const requests = ["session-0", "session-1"].map(sessionId => query(s.end, { kind: "trace", sessionId }));
+  requests.push(query(s.end, page[3]));
+  await Promise.all(requests.map(s.ask));
+  assert.ok(await hurry(s, allEnded(s)) > 12);
+  assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), requests.map(() => ["complete", 1]));
+});
+
+for (const [name, when, effect] of [
+  // Both make the update of the first attempt find no lease of its own.
+  ["before the write", "BEFORE UPDATE OF expires_at ON report_jobs WHEN OLD.lease_fence=1", "SELECT RAISE(IGNORE);"],
+  ["during the write", `AFTER INSERT ON report_objects WHEN NEW.role='result'
+    AND (SELECT lease_fence FROM report_jobs WHERE job_id=NEW.job_id)=1`, "UPDATE report_jobs SET lease_until=1 WHERE job_id=NEW.job_id;"],
+]) {
+  test(`a lease lost ${name} leads to another attempt, not to a failed report`, { timeout: 60000 }, async t => {
+    const s = await source(t);
+    await s.f.db.prepare(`CREATE TRIGGER test_lapse ${when} BEGIN ${effect} END`).run();
+    const status = await s.open(page[0]);
+    assert.deepEqual([status.state, status.error], ["complete", null]);
+    assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [2]);
+  });
+}
+
+/** Leaves the given number of calls for results: adds recorded objects that are counted but never read. */
+async function leaveCalls(s, batches, left) {
+  const extra = 9000 - 25 - batches - left;
+  await s.f.db.prepare(`INSERT INTO content_uploads (account_id,generation,device_id,source_domain,batch_id,chunk_index,revision,
+      plaintext_hash,bytes,scope_hash,object_key,key_version,state,created_at)
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${extra})
+    SELECT account_id,generation,device_id,source_domain,batch_id,i,revision,plaintext_hash,bytes,scope_hash,
+      object_key||i,key_version,'stored',created_at FROM content_uploads,n WHERE batch_id='scale-1'`).run();
+}
+const id = first => `${first}0000000-0000-4000-8000-000000000000`;
+
+test("a report that does not fit beside the others of its run is made alone", { timeout: 60000 }, async t => {
+  const s = await source(t, { batches: 100, make: wide(5000) }), sessions = ["session-0", "session-1"];
+  await s.open({ kind: "trace", sessionId: "session-0" });
+  const [{ result_chunks: parts }] = await s.f.rows("SELECT result_chunks FROM report_jobs");
+  assert.ok(parts > 3);
+  // Room for one report and a half.
+  await leaveCalls(s, 100, Math.floor(parts * 12 * 1.5));
+  const opened = await Promise.all(sessions.map(sessionId => s.open({ kind: "trace", sessionId }, { tz: "Asia/Seoul" })));
+  assert.deepEqual(opened.map(status => [status.state, status.error]), sessions.map(() => ["complete", null]));
+  assert.deepEqual((await jobs(s.f)).slice(1).map(job => job.lease_fence).sort(), [1, 2]);
+});
+
+test("a report too large even alone fails with the reason, and what it spent counts for the others", { timeout: 60000 }, async t => {
+  // Session 0 is large, session 1 small. Reports of one run are written in the order of their IDs.
+  const s = await source(t, { batches: 100, make: (index, ...rest) => wide(index < 50 ? 30_000 : 3000)(index, ...rest) });
+  await leaveCalls(s, 100, 120);
+  const requests = [["1", "session-0"], ["2", "session-1"]].map(([first, sessionId]) =>
+    query(s.end, { kind: "trace", sessionId }, { requestId: id(first) }));
+  const accepted = await Promise.all(requests.map(s.ask));
+  const [large, small] = await Promise.all(requests.map((request, index) => s.settle(request, accepted[index])));
+  assert.deepEqual([large.state, large.error], ["failed", "report_pressure"]);
+  assert.deepEqual([small.state, small.error], ["complete", null]);
+  // The large one used up the shared run, so both had an attempt of their own.
+  assert.deepEqual((await jobs(s.f)).map(job => job.lease_fence), [2, 2]);
 });
