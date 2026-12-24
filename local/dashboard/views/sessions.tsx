@@ -160,6 +160,22 @@ function NoSessionsEmpty() {
   );
 }
 
+/** The report's session when the list does not have it. Without a start record only its id is known. */
+type PickerRow = SessionListRow | Pick<SessionListRow, "id">;
+
+/** The list leaves out sessions the report can still open: automated ones, ones outside the address's filter, ones with no start record. */
+async function openedSession(sessionId: string): Promise<PickerRow | undefined> {
+  const [rows, trace] = await Promise.allSettled([api.sessions({ automated: "include" }), api.trace(sessionId)]);
+  const row = rows.status === "fulfilled" ? rows.value.find(item => item.id === sessionId) : undefined;
+  return row ?? (trace.status === "fulfilled" && trace.value.length > 0 ? { id: sessionId } : undefined);
+}
+
+function withOpened(rows: SessionListRow[], opened: PickerRow | undefined): PickerRow[] {
+  if (!opened || rows.some(row => row.id === opened.id)) return rows;
+  if (!("startedAt" in opened)) return [opened, ...rows];
+  return [...rows, opened].sort((a, b) => b.startedAt - a.startedAt);
+}
+
 const WORKSPACE_MISSING = "선택한 작업 공간을 찾을 수 없습니다";
 const LIVE_REFRESH_DEBOUNCE_MS = 300;
 
@@ -192,6 +208,18 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   }, [matched, route.workspace, workspace]);
   const ordered = useMemo(() => sortSessions(rows ?? [], route.sort), [rows, route.sort]);
   useEffect(() => { if (rows !== undefined && !detail) onRows?.(ordered); }, [ordered, detail, onRows]);
+
+  const unlisted = detail && route.sessionId !== undefined && rows !== undefined && !rows.some(row => row.id === route.sessionId)
+    ? route.sessionId : undefined;
+  const [found, setFound] = useState<{ readonly sessionId: string; readonly row: PickerRow | undefined }>();
+  useEffect(() => {
+    if (unlisted === undefined) return;
+    let cancelled = false;
+    void openedSession(unlisted).then(row => { if (!cancelled) setFound({ sessionId: unlisted, row }); });
+    return () => { cancelled = true; };
+  }, [unlisted, matched]);
+  const looking = unlisted !== undefined && found?.sessionId !== unlisted;
+  const listed = rows && withOpened(rows, unlisted !== undefined && found?.sessionId === unlisted ? found.row : undefined);
 
   useEffect(() => {
     if (live.seq === 0) return;
@@ -240,41 +268,41 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
     <p>엔터 키로 목록을 다시 불러올 수 있습니다.</p>
     <button type="button" className="btn" tabIndex={-1} onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
   </section>;
-  if (detail) return <section aria-busy={busy}>
+  if (detail) return <section aria-busy={busy || looking}>
     {failure}
     {isPartial(facetRows) && <p className="pe-muted">{retentionCopy.partial}</p>}
-    {busy && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
-    {rows && <div className="session-picker" role="listbox" aria-label="세션 목록" tabIndex={0}
-      aria-activedescendant={rows.some(row => row.id === active) ? `session-option-${encodeURIComponent(active ?? "")}` : undefined}
+    {(busy || looking) && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
+    {listed && <div className="session-picker" role="listbox" aria-label="세션 목록" tabIndex={0}
+      aria-activedescendant={listed.some(row => row.id === active) ? `session-option-${encodeURIComponent(active ?? "")}` : undefined}
       onKeyDown={event => {
-        const index = rows.findIndex(row => row.id === active);
+        const index = listed.findIndex(row => row.id === active);
         let next: number;
         switch (event.key) {
-          case "ArrowDown": next = Math.min(rows.length - 1, index + 1); break;
+          case "ArrowDown": next = Math.min(listed.length - 1, index + 1); break;
           case "ArrowUp": next = Math.max(0, index - 1); break;
           case "Home": next = 0; break;
-          case "End": next = rows.length - 1; break;
+          case "End": next = listed.length - 1; break;
           case "Enter": {
-            const row = rows[index];
+            const row = listed[index];
             if (row) navigate({ view: "trace", sessionId: row.id, source: route.source, filter: route.filter });
             event.preventDefault(); return;
           }
           default: return;
         }
         event.preventDefault();
-        const row = rows[next];
+        const row = listed[next];
         if (row) {
           setActive(row.id);
           document.getElementById(`session-option-${encodeURIComponent(row.id)}`)?.scrollIntoView({ block: "nearest" });
         }
       }}>
-      {rows.map(row => <a key={row.id} id={`session-option-${encodeURIComponent(row.id)}`} role="option" tabIndex={-1}
+      {listed.map(row => <a key={row.id} id={`session-option-${encodeURIComponent(row.id)}`} role="option" tabIndex={-1}
         aria-selected={row.id === route.sessionId} className="session-picker__row" data-active={row.id === active}
         href={buildHash({ view: "trace", sessionId: row.id, source: route.source, filter: route.filter })}>
         <span>{row.id === route.sessionId ? "✓ " : ""}<code>{row.id}</code></span>
-        <When row={row} /><span className="rowlink">{row.firstPrompt ?? "(요청문 기록 없음)"}</span>
+        {"startedAt" in row && <><When row={row} /><span className="rowlink">{row.firstPrompt ?? "(요청문 기록 없음)"}</span></>}
       </a>)}
-      {rows.length === 0 && <p>{workspaceMissing ? `${WORKSPACE_MISSING}. 세션 목록에서 작업 공간 필터를 해제하세요.` : "조건에 맞는 세션이 없습니다. 세션 목록에서 필터를 조정하세요."}</p>}
+      {listed.length === 0 && !looking && <p>{workspaceMissing ? `${WORKSPACE_MISSING}. 세션 목록에서 작업 공간 필터를 해제하세요.` : "조건에 맞는 세션이 없습니다. 세션 목록에서 필터를 조정하세요."}</p>}
     </div>}
   </section>;
 
