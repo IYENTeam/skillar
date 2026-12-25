@@ -141,6 +141,39 @@ test("Pi registers built-in MCP without changing installed packages or other ser
   assert.equal((await run()).files[0].action, "unchanged");
 });
 
+test("Pi installs its discovery extension without overwriting a customized file", async t => {
+  const agentDir = await fixture(t);
+  const extension = join(agentDir, "extensions/skillar");
+  const preview = await installPi({ agentDir, dryRun: true });
+  assert.deepEqual(preview.files.map(file => [file.path, file.action]), [
+    [join(agentDir, "mcp.json"), "create"],
+    [join(extension, "index.js"), "create"],
+    [join(extension, "discovery.md"), "create"],
+  ]);
+  assert.deepEqual(await readdir(agentDir), []);
+
+  await installPi({ agentDir });
+  assert.ok((await installPi({ agentDir })).files.every(file => file.action === "unchanged"));
+
+  const handlers = {};
+  const loaded = await import(pathToFileURL(join(extension, "index.js")).href);
+  loaded.default({ on: (name, handler) => { handlers[name] = handler; } });
+  const { systemPrompt } = handlers.before_agent_start({ systemPrompt: "base" });
+  assert.ok(systemPrompt.startsWith("base\n\n<skillar-discovery>"));
+  assert.equal(handlers.before_agent_start({ systemPrompt }), undefined);
+  // The guidance only repeats what the hosted server already tells clients.
+  const server = await readFile(new URL("../../worker/src/private-mcp/handler.ts", import.meta.url), "utf8");
+  const guidance = (await readFile(join(extension, "discovery.md"), "utf8")).split("\n\n")[1].trim();
+  const serverText = [...server.matchAll(/"([^"\n]*)"/g)].map(match => match[1]).join("");
+  for (const sentence of guidance.split(/(?<=\.) /)) assert.ok(serverText.includes(sentence), sentence);
+
+  await rm(join(agentDir, "mcp.json"));
+  await writeFile(join(extension, "discovery.md"), "my own notes");
+  await assert.rejects(installPi({ agentDir }), /different file exists/);
+  assert.equal(await readFile(join(extension, "discovery.md"), "utf8"), "my own notes");
+  assert.deepEqual(await readdir(agentDir), ["extensions"]);
+});
+
 test("profile selection and OAuth caches follow runtime-owned directories", () => {
   assert.equal(resolveAgentDir("oh-my-openagent", {}, {}, "/example"), "/example/.omo/agent");
   assert.equal(resolveAgentDir("gajae-code", {}, {}, "/example"), "/example/.gjc/agent");
