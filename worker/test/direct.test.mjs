@@ -110,6 +110,8 @@ test("native HTTP and GJC's real stdio proxy preserve discovery, load errors, an
       return JSON.parse(result.content[0].text);
     };
     const found = await call("search_skills", { query: "R2 workflow", mode: "discovery" });
+    const contextual = await call("search_skills", { current_task: "R2 workflow", next_action: "Read it", mode: "discovery" });
+    assert.equal(contextual.totalMatches, found.totalMatches);
     assert.equal(found.skills[0].uri, uri);
     assert.equal(found.skills[0].invocation, "automatic");
     await activate(bucket, b.identity, 2);

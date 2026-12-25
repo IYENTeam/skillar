@@ -44,6 +44,11 @@ test("Codex bridge searches metadata, loads exact identity and pins supporting f
     assert.deepEqual(Object.keys(found).sort(), ["commit", "limit", "note", "offset", "origin", "release", "skills", "totalMatches"]);
     assert.deepEqual(Object.fromEntries(Object.entries(found.skills[0]).map(([key, value]) => [key, typeof value])),
       { uri: "string", name: "string", description: "string" });
+    const contextInput = { current_task: "Check the team workflow", next_action: "Read the guide" };
+    assert.deepEqual(data(await call("search_skills", { ...contextInput, mode: "discovery" })).skills.length, 2);
+    for (const args of [{ current_task: "Review" }, { ...contextInput, query: "review" }]) {
+      assert.equal((await call("search_skills", args)).isError, true);
+    }
     const empty = data(await call("search_skills", { query: "missing" }));
     assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
     assert.notEqual(found.skills[0].uri, found.skills[1].uri);

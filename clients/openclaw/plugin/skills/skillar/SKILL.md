@@ -7,11 +7,13 @@ Use the configured Skillar MCP tools, normally `skillar__search_skills`,
 `skillar__load_skill`, and `skillar__read_skill_file`. Follow the advertised names
 if the runtime changes their prefix. This is a small loader, not the catalog.
 
-Before substantive work on a new actionable task, search with `mode: discovery`
-and 2–5 terms describing the subject and intended outcome. Greetings, status
+Before substantive work on a new actionable task, search with `mode: discovery`,
+`current_task` and `next_action`. In `current_task`, write what you are doing and
+why, with relevant code and environment; in `next_action`, the concrete action
+you will take next. Omit secrets and conversation history. Greetings, status
 replies, and continuations of an unchanged task need no new search. Respect a
 user ban on external access or skill lookup. If results are empty or unrelated,
-retry once with a shorter subject, retaining the returned `commit`. Do not guess
+retry once with both fields reworded more concisely, retaining the returned `commit`. Do not guess
 skill names or enumerate the catalog to force a match.
 
 Search does not activate a skill. Check concrete relevance and `invocation`
