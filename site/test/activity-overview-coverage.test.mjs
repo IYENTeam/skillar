@@ -416,3 +416,42 @@ for (const catalog of [true, false]) {
     assert.doesNotMatch(container.textContent, /session-\d/);
   });
 }
+
+test("popular skills add up a history-only device and a live device and keep the omission notice", async t => {
+  const sourceDomain = "source-a";
+  const ids = ["device-a", "device-b"];
+  const skill = n => `skill://private/00000000-0000-4000-8000-00000000000${n}/aaaa/skill.md`;
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } })),
+      profiles: ids.map(deviceId => ({ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null })),
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    if (path === "/api/dashboard/skill-usage") {
+      const history = JSON.parse(options.body).profile.deviceId === "device-a";
+      const rows = (history ? [[1, 2], [2, 3]] : [[1, 4]])
+        .map(([n, reads]) => ({ skillUri: skill(n), agent: "codex", reads, exposures: 0 }));
+      return Response.json({ schemaVersion: 1, coverage: "current", ...(history ? { omitted: true } : {}), rows });
+    }
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 403 });
+  });
+  const { container, dom } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  await waitFor(dom, () => byTag(container, "li").length === 2, "merged ranking");
+  assert.deepEqual(byTag(container, "li").map(node => byTag(node, "span").at(-1).textContent), ["6", "3"]);
+  assert.match(container.textContent, /확인할 수 없는 기록은 집계에서 빠져 있습니다\./);
+});

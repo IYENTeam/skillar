@@ -40,6 +40,8 @@ const eventValuesSchema = z.looseObject({
 });
 
 export const SKILL_USAGE_WINDOW_DAYS = 30;
+/** D1 바인딩 하나에 JSON으로 싣는 사용 이벤트 수. */
+export const USE_CHUNK = 500;
 /** KST(UTC+9) 일자 문자열. */
 export const kstDay = (ms: number): string =>
   new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -53,7 +55,9 @@ export type SkillUsageCount = {
 type PendingUse = { sessionId: string; ts: number; runtime: string;
   skillUri: string; kind: "read" | "exposure"; loadId?: string;
   /** 읽음 이벤트의 skill_uri에 든 버전(digest). 비공개 스킬 URI만 가진다. */
-  uriDigest?: string };
+  uriDigest?: string;
+  /** 이벤트 행의 키와 journal revision. 과거 집계와 수집 경로의 중복을 거를 때만 쓴다. */
+  eventKey: string; revision: number };
 /** 비공개 스킬 URI(skillar://private/<id>/<digest>/<path>)에 든 버전 digest. 다른 URI는 undefined. */
 function uriDigest(uri: string): string | undefined {
   try { return parsePrivateSkillUri(uri).digest; } catch { return undefined; }
@@ -98,9 +102,10 @@ export function skillUsageDeltas(rows: readonly ContentRow[]): SkillUsageDeltas 
     if (!parsed.success) { skipped++; continue; }
     const value = parsed.data;
     const data = parseJson<Record<string, unknown>>(value.data_json, {});
+    const source = { eventKey: row.key, revision: row.revision };
     if (value.kind === "load") {
       const uri = value.skill_uri ?? (typeof data.uri === "string" ? data.uri : undefined);
-      if (uri !== undefined) uses.push({ sessionId: value.session_id, ts: value.ts,
+      if (uri !== undefined) uses.push({ ...source, sessionId: value.session_id, ts: value.ts,
         runtime: value.runtime, skillUri: uri, kind: "read",
         ...(typeof value.load_id === "string" ? { loadId: value.load_id } : {}),
         ...(uriDigest(uri) !== undefined ? { uriDigest: uriDigest(uri) } : {}) });
@@ -113,7 +118,7 @@ export function skillUsageDeltas(rows: readonly ContentRow[]): SkillUsageDeltas 
           "uri" in candidate && typeof candidate.uri === "string" ? candidate.uri : undefined;
         if (uri !== undefined && !seen.has(uri)) {
           seen.add(uri);
-          uses.push({ sessionId: value.session_id, ts: value.ts, runtime: value.runtime,
+          uses.push({ ...source, sessionId: value.session_id, ts: value.ts, runtime: value.runtime,
             skillUri: uri, kind: "exposure" });
         }
       }
@@ -127,11 +132,15 @@ export function skillUsageDeltas(rows: readonly ContentRow[]): SkillUsageDeltas 
  *  그마저 없는 경로(세션 행이 다른 배치에 있거나 client_name 미기록)는 알 수 없다 — 서버에
  *  조회 가능한 client_name 기록이 없으므로(session_facts는 runtime·시각만 보관) 빈 값을
  *  저장하고 표시는 '알 수 없음'. 제품명 추정 매핑은 하지 않는다. */
+export function skillUsageAgent(use: PendingUse, sessionClients: ReadonlyMap<string, string>): string {
+  const agent = use.runtime === "unknown" ? "" : use.runtime;
+  return agent !== "" ? agent : sessionClients.get(use.sessionId) ?? "";
+}
+
 export function skillUsageCounts(deltas: SkillUsageDeltas): Map<string, SkillUsageCount> {
   const counts = new Map<string, SkillUsageCount>();
   for (const use of deltas.uses) {
-    let agent = use.runtime === "unknown" ? "" : use.runtime;
-    if (agent === "") agent = deltas.sessionClients.get(use.sessionId) ?? "";
+    const agent = skillUsageAgent(use, deltas.sessionClients);
     const day = kstDay(use.ts);
     const key = `${day}\n${use.skillUri}\n${agent}`;
     const acc = counts.get(key) ?? { day, skillUri: use.skillUri, agent, reads: 0, exposures: 0 };
@@ -296,7 +305,7 @@ export function sessionIndexStatements(
   return statements;
 }
 
-function replayGuard(stream: StreamIdentity, replay: "historical" | "retained") {
+export function replayGuard(stream: StreamIdentity, replay: "historical" | "retained") {
   const fence = `EXISTS (SELECT 1 FROM tenant_fences
     WHERE account_id=? AND generation=? AND state='active')`;
   const args = [stream.accountId, stream.generation];
@@ -353,7 +362,7 @@ export function skillUsageStatements(
   rows: readonly ContentRow[],
 ): D1PreparedStatement[] {
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
-  const counts = skillUsageCounts(skillUsageDeltas(rows));
+  const deltas = skillUsageDeltas(rows);
   const statements: D1PreparedStatement[] = [];
   // skill_daily_usage와 같은 멱등 조건(배치 영수증, 저널 범위 재전송, 백필 커버)을 그대로 쓴다.
   const idempotent = `AND NOT EXISTS (SELECT 1 FROM skill_usage_batches b
@@ -383,24 +392,27 @@ export function skillUsageStatements(
     (account_id,generation,device_id,source_domain,batch_id,applied_at)
     SELECT ?,?,?,?,?,? WHERE ${commitGuard}`)
     .bind(...identity, stream.batchId, Date.now(), stream.commitId));
-  for (const acc of counts.values()) {
+  // 과거 스냅샷 집계가 이미 센 이벤트(그 cut 이하, 승인 범위 안)는 늦게 수집돼도 다시 세지 않는다.
+  const uses = deltas.uses.map(use => [kstDay(use.ts), use.skillUri, skillUsageAgent(use, deltas.sessionClients),
+    use.kind === "read" ? 1 : 0, use.kind === "read" ? 0 : 1, use.revision, use.ts]);
+  for (let offset = 0; offset < uses.length; offset += USE_CHUNK) {
     statements.push(db.prepare(`INSERT INTO skill_daily_usage
       (account_id,generation,device_id,source_domain,day,skill_id,agent,reads,exposures)
-      SELECT ?,?,?,?,?,?,?,?,? WHERE ${commitGuard}
-        AND NOT EXISTS (SELECT 1 FROM skill_usage_batches b
-          WHERE b.account_id=? AND b.batch_id=?)
-        AND NOT EXISTS (SELECT 1 FROM ingest_receipts r
+      SELECT ?,?,?,?,json_extract(u.value,'$[0]'),json_extract(u.value,'$[1]'),json_extract(u.value,'$[2]'),
+        SUM(json_extract(u.value,'$[3]')),SUM(json_extract(u.value,'$[4]'))
+      FROM json_each(?) u WHERE ${commitGuard} ${idempotent}
+        AND NOT EXISTS (SELECT 1 FROM migration_runs r
+          JOIN migration_pages p USING(account_id,generation,device_id,source_domain,snapshot_id)
+          JOIN skill_usage_batches h ON h.account_id=p.account_id AND h.batch_id=p.batch_id
           WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
-            AND r.batch_id!=? AND r.journal_from<? AND r.journal_through>?)
-        AND NOT EXISTS (SELECT 1 FROM skill_usage_backfills bf
-          WHERE bf.account_id=? AND bf.generation=? AND bf.device_id=? AND bf.source_domain=?
-            AND bf.snapshot_cut>=?)
+            AND ${snapshotCovers("r", "json_extract(u.value,'$[5]')", "json_extract(u.value,'$[6]')")})
+      GROUP BY 5,6,7
       ON CONFLICT(account_id,generation,device_id,source_domain,day,skill_id,agent)
       DO UPDATE SET reads=reads+excluded.reads, exposures=exposures+excluded.exposures`)
-      .bind(...identity, acc.day, acc.skillUri, acc.agent, acc.reads, acc.exposures,
+      .bind(...identity, JSON.stringify(uses.slice(offset, offset + USE_CHUNK)),
         stream.commitId, stream.accountId, stream.batchId,
         ...identity, stream.batchId, stream.journalThrough, stream.journalFrom,
-        ...identity, stream.journalThrough));
+        ...identity, stream.journalThrough, ...identity));
   }
   statements.push(db.prepare(`INSERT OR IGNORE INTO skill_usage_batches
     (account_id,generation,device_id,source_domain,batch_id,applied_at)
@@ -439,6 +451,32 @@ export function skillUsageTombstoneStatements(
   ];
 }
 
+/** 페이지의 원본 조각이 모두 남아 있는지(만료·삭제된 페이지는 다시 셀 수 없다). */
+export const pageReadable = (p: string) => `NOT EXISTS (SELECT 1 FROM json_each(${p}.page_json,'$.chunks') part
+  WHERE NOT EXISTS (SELECT 1 FROM content_uploads u
+    WHERE (u.account_id,u.generation,u.device_id,u.source_domain,u.batch_id)=
+          (${p}.account_id,${p}.generation,${p}.device_id,${p}.source_domain,${p}.batch_id)
+      AND u.chunk_index=json_extract(part.value,'$.index') AND u.state IN ('stored','committed')))`;
+
+/** 이벤트가 있는 과거 스냅샷 페이지 가운데 일별 집계에 아직 반영되지 않은 것. 페이지 영수증은
+ *  skill_usage_batches에 페이지 배치 ID로 남긴다. 관리용 백필이 이미 대신한 cut은 뺀다. */
+export const uncountedPage = (r: string, p: string) => `${r}.state='complete'
+  AND json_type(${r}.begin_json,'$.backfill')='object' AND json_extract(${r}.begin_json,'$.counts.events')>0
+  AND NOT EXISTS (SELECT 1 FROM skill_usage_batches h
+    WHERE h.account_id=${p}.account_id AND h.batch_id=${p}.batch_id)
+  AND NOT EXISTS (SELECT 1 FROM skill_usage_backfills bf
+    WHERE (bf.account_id,bf.generation,bf.device_id,bf.source_domain)=
+          (${r}.account_id,${r}.generation,${r}.device_id,${r}.source_domain) AND bf.snapshot_cut>=${r}.cut)`;
+
+/** 과거 스냅샷 r이 이 revision·시각의 이벤트를 담았는지. */
+export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}.state='complete'
+  AND json_type(${r}.begin_json,'$.backfill')='object' AND ${r}.cut>=${revision}
+  AND ${ts}>=json_extract(${r}.begin_json,'$.range.fromMs') AND ${ts}<json_extract(${r}.begin_json,'$.range.toMs')`;
+
+/** 과거 집계가 출처의 삭제를 반영해 다시 쓴 표식(session_index_batches의 batch_id). */
+export const historyMarker = (identity: readonly (string | number)[]) =>
+  `skill-usage-history:${identity.slice(1).join(":")}`;
+
 export const skillUsageReadSchema = reportScopeSchema.extend({
   days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
 }).readonly();
@@ -468,27 +506,37 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
-  // An empty baseline cannot hide unprojected history. Require an
-  // incremental receipt for every content manifest before trusting its totals.
+  // An empty baseline or a fully counted historical snapshot cannot hide unprojected history.
+  // Require an incremental receipt for every content manifest before trusting its totals.
   const coverage = await env.ACTIVITY.prepare(`
-    WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?,?,?,?))
+    WITH source(account_id,generation,device_id,source_domain) AS (VALUES (?,?,?,?)),
+    uncounted AS (SELECT ${pageReadable("p")} AS readable FROM migration_runs r
+      JOIN source USING(account_id,generation,device_id,source_domain)
+      JOIN migration_pages p USING(account_id,generation,device_id,source_domain,snapshot_id)
+      WHERE ${uncountedPage("r", "p")})
     SELECT
       EXISTS (SELECT 1 FROM skill_usage_backfills JOIN source USING(account_id,generation,device_id,source_domain)) AS backfilled,
+      EXISTS (SELECT 1 FROM uncounted WHERE readable) AS pending,
+      EXISTS (SELECT 1 FROM uncounted WHERE NOT readable) AS lost,
+      EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE entity_type IN ('session','event')) AS deleted,
       EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE state='complete' AND purpose='initial' AND json_type(begin_json,'$.backfill')='null'
-          AND json_type(begin_json,'$.counts')='object'
-          AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0))
-      AND NOT EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE state='complete' AND purpose='backfill')
-      AND NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE entity_type IN ('session','event'))
+        WHERE state='complete' AND (json_type(begin_json,'$.backfill')='object'
+          OR purpose='initial' AND json_type(begin_json,'$.counts')='object'
+            AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0)))
+      AND (NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+          WHERE entity_type IN ('session','event'))
+        OR EXISTS (SELECT 1 FROM session_index_batches i JOIN source
+          ON i.account_id=source.account_id WHERE i.batch_id=?))
       AND NOT EXISTS (
         SELECT 1 FROM content_manifests m JOIN source USING(account_id,generation,device_id,source_domain)
         WHERE NOT EXISTS (SELECT 1 FROM skill_usage_batches b
           WHERE b.account_id=m.account_id AND b.generation=m.generation AND b.device_id=m.device_id
             AND b.source_domain=m.source_domain AND b.batch_id=m.batch_id)
-      ) AS incremental`).bind(...identity).first<{ backfilled: number; incremental: number }>();
-  const current = coverage?.backfilled === 1 || coverage?.incremental === 1;
+      ) AS incremental`).bind(...identity, historyMarker(identity))
+    .first<{ backfilled: number; pending: number; lost: number; deleted: number; incremental: number }>();
+  const current = coverage?.backfilled === 1 ||
+    coverage?.incremental === 1 && coverage.pending === 0 && coverage.lost === 0;
   const hasContent = current ||
     (await env.ACTIVITY.prepare(`SELECT 1 AS x FROM migration_runs
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' LIMIT 1`)
@@ -496,7 +544,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
     (await env.ACTIVITY.prepare(`SELECT 1 AS x FROM ingest_receipts
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? LIMIT 1`)
       .bind(...identity).first()) !== null;
-  if (!current && hasContent && await backfillOriginalsPurged(env.ACTIVITY, identity, request)) {
+  if (!current && hasContent && (coverage?.lost === 1 && coverage.pending === 0 ||
+      await backfillOriginalsPurged(env.ACTIVITY, identity, request))) {
     // 집계 영수증이 없는 업로드만 빠졌을 수 있다. 업로드 시각 뒤의 이벤트는 그 원본에 없다.
     // 이벤트는 기기 시계, 업로드는 서버 시계라 기기가 빠른 경우를 하루까지 허용한다.
     const lost = await env.ACTIVITY.prepare(`SELECT MAX(u.created_at) AS at FROM content_uploads u
@@ -512,7 +561,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
   return {
     schemaVersion: 1 as const,
     coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
-    ...(current && await retentionRemoved(env, identity, startDay) ? { omitted: true } : {}),
+    ...(current && (coverage?.deleted === 1 || await retentionRemoved(env, identity, startDay))
+      ? { omitted: true } : {}),
     rows,
   };
 }

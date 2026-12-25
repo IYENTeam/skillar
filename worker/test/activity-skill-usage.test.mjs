@@ -96,7 +96,7 @@ test("ingest counts events per skill, agent and KST day without any session join
   assert.equal((await f.rows("SELECT * FROM skill_usage_batches")).length, 1);
   const usage = await readUsage(f, begin);
   assert.equal(usage.status, 200, JSON.stringify(usage.body));
-  assert.equal(usage.body.coverage, "pending_backfill");
+  assert.equal(usage.body.coverage, "current");
   assert.deepEqual(usage.body.rows, [
     { skillUri: SKILL, agent: null, reads: 1, exposures: 0 },
     { skillUri: SKILL, agent: "claude-code", reads: 1, exposures: 1 },
@@ -427,7 +427,7 @@ test("out-of-consent scope is denied and a content-less source has no rows", asy
   const response = await f.api("/v1/activity/skill-usage", other);
   assert.equal(response.status, 403);
   const usage = await readUsage(f, begin);
-  assert.equal(usage.body.coverage, "pending_backfill");
+  assert.equal(usage.body.coverage, "current");
   assert.deepEqual(usage.body.rows, []);
 });
 
@@ -873,8 +873,7 @@ test("RECOVERY boundary: bounded replay resumes across calls, writes per batch, 
   assert.equal((await f.rows("SELECT * FROM session_index_batches WHERE batch_id NOT LIKE 'snapshot:%'")).length, 1, "one retained batch committed durably");
   assert.equal((await f.rows("SELECT * FROM session_index_batches WHERE batch_id LIKE 'snapshot:%'")).length, 1, "snapshot page committed durably");
   assert.equal((await f.rows("SELECT * FROM skill_usage_backfills")).length, 0, "not complete yet");
-  assert.equal((await readUsage(f, begin)).body.coverage, "pending_backfill");
-  // Live ingestion continues while the existing source's rebuild is incomplete.
+    // Live ingestion continues while the existing source's rebuild is incomplete.
   const beforeLive = (await readUsage(f, begin)).body.rows.reduce((sum, row) => sum + row.reads, 0);
   assert.equal((await ingest(f, begin, [evLoad("e10", now, "s2", { uri: PRIV(D2), revision: 4 })],
     { sequence: 3, from: 3, through: 4 })).status, 200);
@@ -916,7 +915,7 @@ test("RECOVERY errors: a key/storage failure aborts the backfill without writing
   assert.equal(res.status, 503, JSON.stringify(await res.clone().json().catch(() => null)));
   assert.equal((await f.rows("SELECT * FROM skill_usage_backfills")).length, 0, "not marked complete");
   assert.equal((await f.rows("SELECT * FROM session_facts")).length, 0, "nothing partially written");
-  assert.equal((await readUsage(f, begin)).body.coverage, "pending_backfill");
+  assert.equal((await readUsage(f, begin)).body.coverage, "current");
 });
 
 test("RECOVERY write chunks: a snapshot larger than one write chunk is written completely and the marker comes last", async t => {

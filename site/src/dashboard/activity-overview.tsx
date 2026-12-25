@@ -170,7 +170,8 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         if (request.aborted) return;
         update(next, profiles.revokedHistoricalActivity === true, checkedAt);
         if (profiles.ingestEnabled) {
-          const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
+          const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending ||
+            next.kind === "ready" && next.top.kind === "pending";
           scheduleRefresh(pending ? 30_000 : 60_000);
         }
       } catch (error) {
