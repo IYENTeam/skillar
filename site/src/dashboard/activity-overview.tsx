@@ -175,7 +175,8 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       } catch (error) {
         if (request.aborted) return;
         if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
-        if ((error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
+        // A TypeError is a request that never reached the server, such as one sent while the device was waking up.
+        if (error instanceof TypeError || (error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
             error.status >= 500 && error.status < 600) {
           // Keep a pending result visible, but never present stale counts as confirmed zero after a failed read.
           if (!((lastResult?.kind === "ready" || lastResult?.kind === "mixed") && lastResult.pending)) update({ kind: "failed" });

@@ -255,6 +255,61 @@ test("overview shows an exclusion without fetching any revoked source contents",
   assert.match(requests[0], /^\/api\/dashboard\/profiles\?fromMs=\d+&toMs=\d+$/);
 });
 
+test("an open overview turns from pending to excluded to a confirmed zero as the devices change, without a reload", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sourceDomain = "source-a";
+  // pending: one device with history. processing: its disconnect was accepted. replaced: gone, and another device has nothing.
+  let step = "pending";
+  const device = (deviceId, revokedAt = null, disconnect) => ({ deviceId, createdAt: 1, revokedAt, consentVersion: 2, consent: {
+    mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+    scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+  }, ...(disconnect && { disconnect }) });
+  const source = (deviceId, availability) => ({ deviceId, sourceDomain, availability, sourceSequence: 1,
+    journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null });
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [],
+      ...(step === "pending" ? { pendingHistoricalActivity: true } : {}) }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  let offline = false;
+  t.mock.method(globalThis, "fetch", async path => {
+    if (offline) throw new TypeError("Failed to fetch");
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({ schemaVersion: 1, ingestEnabled: true,
+      ...(step === "pending" ? {} : { revokedHistoricalActivity: true }),
+      devices: step === "pending" ? [device("device-a")] : step === "processing" ? [device("device-a", null, "processing")]
+        : [device("device-a", 2, "completed"), device("device-b")],
+      profiles: step === "replaced" ? [source("device-a", "revoked"), source("device-b", "ready")] : [source("device-a", "ready")] });
+    if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+      hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+    if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "current", rows: [] });
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 404 });
+  });
+  const { container } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  const poll = ms => act(async () => { t.mock.timers.tick(ms); });
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+  assert.doesNotMatch(container.textContent, /집계 제외|조회 기준/);
+
+  step = "processing";
+  await poll(30_000);
+  assert.match(container.textContent, /집계 제외/);
+  assert.doesNotMatch(container.textContent, /집계 중/);
+
+  // The overview stays open through a dropped connection: no zero is confirmed meanwhile, and it recovers alone.
+  offline = true;
+  await poll(60_000);
+  assert.deepEqual(values(), Array(4).fill("—"));
+  offline = false;
+  step = "replaced";
+  await poll(30_000);
+  assert.deepEqual(values(), Array(4).fill("0"));
+  assert.match(container.textContent, /집계 제외/);
+  assert.match(container.textContent, /KST 조회 기준이에요/);
+  assert.doesNotMatch(container.textContent, /집계 중|불러오지 못했습니다/);
+});
+
 for (const omitted of [false, true]) {
   test(`popular skills without rows ${omitted ? "do not claim there were no reads" : "say there were no reads"} (omitted=${omitted})`, async t => {
     const deviceId = "device-a", sourceDomain = "source-a";
