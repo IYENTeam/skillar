@@ -225,7 +225,12 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     // The URI already pins the version; extra arguments that team-server guidance sends (such as commit) are ignored.
     inputSchema: z.object({ uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH) }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ uri }, ctx) => {
+  }, async (input, ctx) => {
+    // Match resources/read, which hands the readers a percent-encoded URI.
+    if (!URL.canParse(input.uri)) {
+      return { isError: true, content: [{ type: "text" as const, text: "Invalid skill URI" }] };
+    }
+    const uri = new URL(input.uri).href;
     const file = uri.startsWith(publicSkillPrefix) ? await readPublic(uri, ctx.mcpReq.signal)
       : await readPrivate(uri, ctx.mcpReq._meta, ctx.mcpReq.signal);
     return { content: ["text" in file ? { type: "text" as const, text: file.text }

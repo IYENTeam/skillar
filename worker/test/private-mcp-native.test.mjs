@@ -85,6 +85,25 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
   assert.equal((await f.db.prepare("SELECT count(*) AS n FROM device_streams").first()).n, 0);
 });
 
+test("load_skill reads supporting files whose names need percent-encoding, like resources/read", async t => {
+  const names = ["references/guide one.md", "references/설계.md"];
+  const f = await fixture(t), value = await packet(markdown, names.map(path => (
+    { path, mediaType: "text/markdown", bytes: new TextEncoder().encode(path) })));
+  assert.equal((await f.publish(value)).status, 200);
+  const issued = await f.pat();
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
+  for (const name of names) {
+    const raw = wire(value).replace(/SKILL\.md$/, name);
+    for (const uri of [raw, new URL(raw).href]) {
+      const loaded = completed(await f.mcp(issued.token, "tools/call", { name: "load_skill", arguments: { uri } }));
+      assert.deepEqual(loaded.content, [{ type: "text", text: name }]);
+      assert.equal(completed(await f.mcp(issued.token, "resources/read", { uri })).contents[0].text, name);
+    }
+  }
+  const invalid = completed(await f.mcp(issued.token, "tools/call", { name: "load_skill", arguments: { uri: "SKILL.md" } }));
+  assert.deepEqual(invalid, { ...invalid, isError: true, content: [{ type: "text", text: "Invalid skill URI" }] });
+});
+
 test("MCP search and reads refresh publication versions and deletion without a daemon or redeploy", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse });
   const first = await packet(), second = await packet(markdown + "New version.\r\n");
