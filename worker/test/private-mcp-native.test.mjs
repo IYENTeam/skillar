@@ -47,6 +47,8 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
   assert.match(listedTool.description, /cannot read MCP resources/);
   assert.deepEqual(listedTool.inputSchema.required, ["uri"]);
   assert.deepEqual((await load(wire(value))).content, [{ type: "text", text: markdown }]);
+  assert.deepEqual(completed(await f.mcp(issued.token, "tools/call", { name: "load_skill",
+    arguments: { uri: wire(value), commit: "" } })).content, [{ type: "text", text: markdown }]);
   const supporting = name => wire(value).replace(/SKILL\.md$/, name);
   // Same text/binary split as resources/read: a file without an extension stays binary.
   assert.equal((await load(supporting("json"))).content[0].resource.blob, Buffer.from('{"fixture":true}').toString("base64"));

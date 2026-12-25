@@ -25,7 +25,7 @@ test("load_skill returns what resources/read returns for clients without a resou
   await client.request("server/discover");
   for (const uri of [uriOf("pr-review"), uriOf("pr-review", "guide.md")]) {
     const { contents } = await client.readResource({ uri });
-    const loaded = await client.callTool({ name: "load_skill", arguments: { uri } });
+    const loaded = await client.callTool({ name: "load_skill", arguments: { uri, commit: "" } });
     assert.deepEqual(loaded.content, [{ type: "text", text: contents[0].text }]);
   }
   for (const uri of [uriOf("missing"), "skill://local/agents/../secret", "file:///etc/hosts"]) {

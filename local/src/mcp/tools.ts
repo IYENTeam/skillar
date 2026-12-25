@@ -53,7 +53,8 @@ export const SEARCH_TOOL = {
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
 
-export const loadArgsSchema = z.object({ uri: z.string().min(1).max(8192) }).strict();
+// The URI already pins the version; extra arguments that team-server guidance sends (such as commit) are ignored.
+export const loadArgsSchema = z.object({ uri: z.string().min(1).max(8192) });
 
 export const LOAD_TOOL = {
   name: "load_skill",
