@@ -16,6 +16,8 @@ node "$HOME/.openclaw/extensions/skillar-openclaw/scripts/bridge.mjs" --login
 The `hooks.internal.enabled` setting is required for automatic discovery, for this
 bundle and for the loader-only variant below. Restart the Gateway after changing it.
 
+For hosted `skillar.sh`, pass `--endpoint https://skillar.sh/mcp` and follow [the hosted setup](plugin/README.md#use-hosted-skillarsh) for the search model and skill assignment.
+
 Use the same profile for installation, login and the Gateway. No existing user
 configuration changes merely by checking out this client.
 

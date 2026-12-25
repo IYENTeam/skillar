@@ -22,7 +22,7 @@ does not search unless you ask it to. It enables OpenClaw's internal hooks as a
 whole, so review your other hooks first with `openclaw hooks list`. Restart the
 Gateway afterwards.
 
-The login command in the installed bundle downloads the pinned `mcp-remote@0.14.3` package if necessary, opens browser OAuth for a GitHub account allowed by the configured deployment, and lists the remote MCP tools. Complete sign-in before starting the agent. Credentials stay in
+The login command in the installed bundle downloads the pinned `mcp-remote@0.14.3` package if necessary, opens browser OAuth for an account allowed by the configured deployment (Google for hosted `skillar.sh`, GitHub for a team server), and lists the remote MCP tools. Complete sign-in before starting the agent. Credentials stay in
 `<OpenClaw state directory>/skillar/auth`, outside the replaceable plugin folder.
 No credentials are copied from Codex or embedded in the plugin.
 
@@ -48,6 +48,15 @@ On the verified OpenClaw `2026.7.1-2` build, restart the relevant Gateway after
 installation and begin a new session, when it will not interrupt active work.
 Newer builds may apply plugin changes without a restart; follow their native
 installation result. Installation is not proof of sign-in or remote tool access.
+
+## Use hosted skillar.sh
+
+Set `--endpoint` to `https://skillar.sh/mcp` and sign in with your Google account. Then, with the same account:
+
+1. Save a search model (OpenAI-compatible endpoint, model and API key) in the [search provider settings](https://skillar.sh/dashboard/#search-provider). Without it, search fails with `search_provider_not_configured`.
+2. Assign your private skills to this connection in [스킬 배정 관리](https://skillar.sh/connections/?assign=1). Signing in does not assign anything: an unassigned private skill is not returned by search, and a new version is not assigned automatically. Public catalog skills need no assignment.
+
+The hosted server has no `read_skill_file` tool and returns no `commit` or `load_id`. Skill bodies and supporting files are MCP resources. A client that cannot read resources calls `load_skill` with the `skill://` URI from search.
 
 ## Use and inspect
 

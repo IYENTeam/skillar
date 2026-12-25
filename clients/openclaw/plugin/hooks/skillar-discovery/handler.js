@@ -9,7 +9,9 @@ concrete action you will take next). Omit secrets and conversation history.
 Search is not activation. Check relevance and invocation; an explicit skill
 requires the user to request that skill. Load only a relevant result's exact URI
 with the search commit and read its complete instructions. Read the skillar loader
-skill for supporting-file reads, errors and handoff. If results are empty or
+skill for supporting-file reads, errors and handoff. A server without
+read_skill_file (hosted or local) returns no commit: read the URI with
+resources/read, or load_skill with only the uri if you cannot read resources. If results are empty or
 unrelated, retry once with more concise fields, retaining the commit, then proceed.
 For a requested pack or a combined workflow, discover with search_packs and use
 load_pack on selected URIs at the returned commit. This resolves definitions,
