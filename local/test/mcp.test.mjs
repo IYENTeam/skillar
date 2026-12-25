@@ -20,6 +20,24 @@ test("modern discovery advertises only the Skills extension, resources and searc
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
 }));
 
+test("search lists only the context fields, keeps query callers, and prefers both fields over query", () => withDaemon(async (daemon) => {
+  const client = modernClient(daemon.port);
+  await client.request("server/discover");
+  const [listed] = (await client.listTools()).tools;
+  assert.ok(!("query" in listed.inputSchema.properties));
+  assert.ok(!listed.inputSchema.required?.some((key) => ["current_task", "next_action"].includes(key)));
+  assert.match(listed.description, /current_task and next_action together/);
+  assert.equal((await call(client, "search_skills", { query: "pr-review pull request" })).body.candidates[0].uri, uriOf("pr-review"));
+  const context = { current_task: "Plan the next release", next_action: "Draft a plan" };
+  const only = (await call(client, "search_skills", context)).body;
+  const mixed = (await call(client, "search_skills", { ...context, query: "missing" })).body;
+  assert.ok(only.candidates.length > 0);
+  assert.deepEqual(mixed.candidates.map((c) => c.uri), only.candidates.map((c) => c.uri));
+  for (const args of [{ current_task: "task", query: "pr-review" }, { next_action: "action", query: "pr-review" }]) {
+    assert.equal((await call(client, "search_skills", args)).isError, true);
+  }
+}));
+
 test("modern search and resource reads record load/read_file observations and survive restart", () => withDaemon(async (daemon, dir) => {
   const client = modernClient(daemon.port);
   await client.request("server/discover");

@@ -14,6 +14,7 @@
 
 ### `search_skills` 입력
 - `current_task`·`next_action`을 받고 추천 이유를 돌려줍니다. 이 입력으로 검색하면 로컬 기록에 검색 문장을 남기지 않습니다. (#214, #304)
+- 도구 목록(`tools/list`)에는 `query`를 더는 표시하지 않습니다. `current_task`·`next_action`과 함께 오면 두 필드만 씁니다.
 - `query`도 계속 받지만 0.6.0부터 받지 않습니다. [전환 안내](docs/search-context-migration.md)를 참고하세요.
 
 ### 클라우드 업로드 (연결한 기기만 해당)

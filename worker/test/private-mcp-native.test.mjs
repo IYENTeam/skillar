@@ -591,6 +591,14 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const legacy = await search({ query: "quartz" });
   const deploy = await forAction("Deploy quartz"), audit = await forAction("Check invoices");
+  const listed = completed(await f.mcp(token, "tools/list")).tools.find(tool => tool.name === "search_skills");
+  assert.ok(!("query" in listed.inputSchema.properties));
+  assert.ok(!listed.inputSchema.required?.some(key => ["current_task", "next_action"].includes(key)));
+  assert.match(listed.description, /both fields together/);
+  const mixed = completed(await f.mcp(token, "tools/call", { name: "search_skills",
+    arguments: { current_task: "Close the weekly checklist", next_action: "Deploy quartz", query: "PRIVATE_UNLISTED" } }));
+  assert.deepEqual(mixed.structuredContent.candidates, deploy.structuredContent.candidates);
+  assert.ok(!JSON.stringify(calls).includes("PRIVATE_UNLISTED"), "the provider never receives the unlisted query");
   // The old text parser and the structured MCP result see the same candidate contract.
   assert.deepEqual(JSON.parse(legacy.content[0].text), legacy.structuredContent);
   assert.deepEqual(legacy.structuredContent.candidates, deploy.structuredContent.candidates);
@@ -598,7 +606,8 @@ test("task context and a legacy query share hosted MCP selection; abstention dif
   assert.equal(new Set(calls.map(call => call.prompt)).size, 1);
   assert.deepEqual(calls.map(({ query }) => query), ["quartz",
     "Current task: Close the weekly checklist\nNext action: Deploy quartz",
-    "Current task: Close the weekly checklist\nNext action: Check invoices"]);
+    "Current task: Close the weekly checklist\nNext action: Check invoices",
+    "Current task: Close the weekly checklist\nNext action: Deploy quartz"]);
   for (const [result, name] of [[deploy, "deploy"], [audit, "billing"]]) {
     const hit = result.structuredContent.candidates[0];
     assert.equal(hit.name, name);

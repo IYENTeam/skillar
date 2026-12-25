@@ -47,10 +47,16 @@ test("Codex bridge searches metadata, loads exact identity and pins supporting f
       { uri: "string", name: "string", description: "string" });
     const contextInput = { current_task: "Check the team workflow", next_action: "Read the guide" };
     assert.deepEqual(data(await call("search_skills", { ...contextInput, mode: "discovery" })).skills.length, 2);
-    for (const args of [{ current_task: "Review" }, { ...contextInput, query: "review" }]) {
+    const listed = (await client.listTools()).tools.find(tool => tool.name === "search_skills");
+    assert.ok(!("query" in listed.inputSchema.properties));
+    assert.ok(!listed.inputSchema.required?.some(key => ["current_task", "next_action"].includes(key)));
+    assert.match(listed.description, /both fields together/);
+    // "missing" alone returns nothing, so results prove the context fields were searched instead.
+    assert.equal(data(await call("search_skills", { ...contextInput, query: "missing", mode: "discovery" })).skills.length, 2);
+    for (const args of [{ current_task: "Review" }, { current_task: "Review", query: "review" }]) {
       assert.equal((await call("search_skills", args)).isError, true);
     }
-    assert.deepEqual(events.map(({ event, query }) => [event, query]), [["search", "review"], ["search", ""], ["error", ""], ["error", ""]], "event log must not contain current_task or next_action");
+    assert.deepEqual(events.map(({ event, query }) => [event, query]), [["search", "review"], ["search", ""], ["search", ""], ["error", ""], ["error", ""]], "event log must not contain current_task or next_action");
     assert.ok(!JSON.stringify(events).includes(contextInput.current_task) && !JSON.stringify(events).includes(contextInput.next_action));
     const empty = data(await call("search_skills", { query: "missing" }));
     assert.deepEqual(empty, { ...found, skills: [], totalMatches: 0 });
