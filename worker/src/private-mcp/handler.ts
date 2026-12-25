@@ -35,6 +35,21 @@ const textExtensions = new Set([
   "sql", "ini", "cfg", "env",
 ]);
 type Version = McpCatalog["skills"][number]["versions"][number];
+// Same rule as local normalizeSkillUri: encode each path segment so a raw file name reads like the encoded one.
+// Dot segments stay as written for the readers to reject; `new URL` would resolve them away first.
+function normalizeSkillUri(uri: string): string {
+  const match = /^(skill:\/\/(?:public|private)\/)(.*)$/s.exec(uri);
+  if (!match || uri.includes("\\")) return uri;
+  try {
+    return match[1] + match[2]!.split("/").map(segment => {
+      let decoded = segment;
+      try { decoded = decodeURIComponent(segment); } catch { /* a literal % in a raw file name */ }
+      return encodeURIComponent(decoded);
+    }).join("/");
+  } catch {
+    return uri;
+  }
+}
 function page<T extends { readonly uri: string }>(method: string, revision: string,
   entries: readonly T[], cursor?: string) {
   const sorted = [...entries].sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0);
@@ -71,7 +86,8 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     hashContent(new TextEncoder().encode(JSON.stringify([context.principal.accountId, context.principal.generation, context.principal.connectionId,
       catalog.revision, skillVersions(catalog).map(({ uri }) => uri)])));
   // resources/read and load_skill share these readers: same authorization, version checks and observations.
-  async function readPublic(uri: string, signal: AbortSignal) {
+  async function readPublic(requested: string, signal: AbortSignal) {
+    const uri = normalizeSkillUri(requested);
     const bucket = env.PUBLIC_SKILLS_BUCKET;
     if (bucket === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Public catalog unavailable");
     try {
@@ -86,7 +102,8 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
       throw new ProtocolError(ProtocolErrorCode.InternalError, "Public catalog unavailable");
     }
   }
-  async function readPrivate(uri: string, requestMeta: Record<string, unknown> | undefined, signal: AbortSignal) {
+  async function readPrivate(requested: string, requestMeta: Record<string, unknown> | undefined, signal: AbortSignal) {
+    const uri = normalizeSkillUri(requested);
     const canonical = storageUri(uri), { path, digest, skillId } = parsePrivateSkillUri(canonical);
     const meta = z.object({
       "app.skillar/traceId": z.string().max(128).optional(),
@@ -226,11 +243,11 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     inputSchema: z.object({ uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH) }),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input, ctx) => {
-    // Match resources/read, which hands the readers a percent-encoded URI.
     if (!URL.canParse(input.uri)) {
       return { isError: true, content: [{ type: "text" as const, text: "Invalid skill URI" }] };
     }
-    const uri = new URL(input.uri).href;
+    // The readers encode skill:// paths themselves; new URL here would resolve dot segments before they are checked.
+    const uri = input.uri.startsWith("skill://") ? input.uri.trim() : new URL(input.uri).href;
     const file = uri.startsWith(publicSkillPrefix) ? await readPublic(uri, ctx.mcpReq.signal)
       : await readPrivate(uri, ctx.mcpReq._meta, ctx.mcpReq.signal);
     return { content: ["text" in file ? { type: "text" as const, text: file.text }

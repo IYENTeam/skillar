@@ -104,6 +104,55 @@ test("load_skill reads supporting files whose names need percent-encoding, like 
   assert.deepEqual(invalid, { ...invalid, isError: true, content: [{ type: "text", text: "Invalid skill URI" }] });
 });
 
+test("load_skill and resources/read keep rejecting traversal and encoded separators", async t => {
+  const f = await fixture(t), value = await packet(markdown, [
+    { path: "references/guide one.md", mediaType: "text/markdown", bytes: new TextEncoder().encode("guide") }]);
+  assert.equal((await f.publish(value)).status, 200);
+  const issued = await f.pat(), unassigned = await f.pat();
+  await f.assign(issued.connection.connectionId, value.manifestDigest);
+  const base = wire(value).replace(/SKILL\.md$/, "");
+  const refused = async (token, uri) => {
+    const reply = await f.mcp(token, "tools/call", { name: "load_skill", arguments: { uri } });
+    assert.ok(reply.body.error !== undefined || reply.body.result.isError === true, uri);
+    assert.ok((await f.mcp(token, "resources/read", { uri })).body.error, uri);
+  };
+  for (const path of ["../SKILL.md", "%2e%2e/SKILL.md", "references%2Fguide%20one.md", "references\\guide one.md",
+    "references%5Cguide%20one.md"]) await refused(issued.token, `${base}${path}`);
+  await refused(unassigned.token, `${base}references/guide one.md`);
+});
+
+test("public supporting files with reserved characters read raw and encoded", async t => {
+  const f = await fixture(t, { publicCatalog: true });
+  const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
+  const commit = "d".repeat(40), release = "public-names";
+  const digest = value => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+  // "%" is absent: releaseKey refuses to publish it, and private paths allow only letters, digits, space and ._-
+  const names = ["SKILL.md", "a&b.md", "a+b.md", "a#b.md", "a?b.md", "guide one.md", "설계.md"];
+  const files = names.map(name => ({ path: `names/${name}`, uri: `skill://skillar/public/names/${encodeURIComponent(name)}`,
+    digest: digest(name), size: Buffer.byteLength(name) }));
+  const inventory = JSON.stringify({ schema_version: 1, commit, release, aliases: {}, files, skills: [{
+    uri: files[0].uri, frontmatter: { name: "names", description: "Names" }, resources: files }] });
+  for (const name of names) await bucket.put(`releases/${commit}/names/${name}`, name);
+  await bucket.put(`releases/${commit}/inventory.json`, inventory);
+  await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
+    sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
+  const issued = await f.pat(), base = `skill://public/${commit}/skillar/public/names/`;
+  for (const name of names) {
+    const encoded = `${base}${encodeURIComponent(name)}`;
+    for (const uri of [`${base}${name}`, encoded]) {
+      const loaded = completed(await f.mcp(issued.token, "tools/call", { name: "load_skill", arguments: { uri } }));
+      assert.deepEqual(loaded.content, [{ type: "text", text: name }], uri);
+      const [content] = completed(await f.mcp(issued.token, "resources/read", { uri })).contents;
+      assert.deepEqual({ uri: content.uri, text: content.text }, { uri: encoded, text: name }, uri);
+    }
+  }
+  for (const path of ["../names/SKILL.md", "%2e%2e/names/SKILL.md", "..%2Fnames%2FSKILL.md"]) {
+    const reply = await f.mcp(issued.token, "tools/call", { name: "load_skill", arguments: { uri: `${base}${path}` } });
+    assert.ok(reply.body.error !== undefined || reply.body.result.isError === true, path);
+    assert.ok((await f.mcp(issued.token, "resources/read", { uri: `skill://public/${commit}/${path}` })).body.error, path);
+  }
+});
+
 test("MCP search and reads refresh publication versions and deletion without a daemon or redeploy", async t => {
   const f = await fixture(t, { outboundService: fixtureSearchResponse });
   const first = await packet(), second = await packet(markdown + "New version.\r\n");
