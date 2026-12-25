@@ -156,7 +156,8 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
   }, async ({ query: rawQuery, current_task, next_action, mode, commit, limit, offset }) => {
     const contextual = current_task !== undefined || next_action !== undefined;
     const query = contextual ? `Current task: ${current_task}\nNext action: ${next_action}` : rawQuery;
-    return observe("search", { query, mode, limit, offset }, async () => {
+    // Work context is sent to the provider but never written to the local event log.
+    return observe("search", { query: contextual ? "" : query, mode, limit, offset }, async () => {
     if (contextual && (rawQuery !== undefined || current_task === undefined || next_action === undefined)) throw new Error("Send either query or both current_task and next_action");
     if ((mode === "automatic" || mode === "discovery") && !query?.trim()) throw new Error("Automatic discovery requires a subject; do not enumerate the whole catalog");
     let meta: Metadata | undefined = commit ? { commit } : undefined;

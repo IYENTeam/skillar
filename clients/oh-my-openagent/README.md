@@ -33,7 +33,7 @@ The default destination is `~/.omo/agent`. Both installer and login accept `--ag
 | `extensions/skillar/index.js`, `discovery.md` | Append discovery guidance to the current turn prompt through `before_agent_start` |
 | `skills/skillar/SKILL.md` | Small loader explaining selection, pinned reads, errors, and task handoff |
 
-The extension makes discovery guidance available before work begins and preserves the prompt assembled by OmO and other extensions. Search does not activate every result: relevance and `invocation: explicit` are checked independently. An empty search gets one shorter retry, retaining its commit. Remote content stays on Skillar.
+The extension makes discovery guidance available before work begins and preserves the prompt assembled by OmO and other extensions. Search does not activate every result: relevance and `invocation: explicit` are checked independently. An empty search gets one retry with both fields reworded more concisely, retaining its commit. Remote content stays on Skillar.
 
 Workers receive only relevant pinned references and adopted constraints in their assignment. Skillar skill names are remote identities, so they must not be passed as if they were installed local `task(load_skills)` entries.
 
