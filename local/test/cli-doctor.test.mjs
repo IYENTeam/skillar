@@ -110,6 +110,29 @@ test("doctor --json with the daemon up exits 0; no backups reports last_backup: 
   assert.match(text.stdout, /last_backup: none/);
 });
 
+test("doctor warns only when no search provider is configured and never prints the key", async (t) => {
+  const sb = cliSandbox({ runtimes: [] });
+  t.after(sb.cleanup);
+  prepareHome(sb, await freePort());
+  const env = { ...sb.env };
+  for (const key of ["SKILLAR_SEARCH_BASE_URL", "SKILLAR_SEARCH_MODEL", "SKILLAR_SEARCH_API_KEY"]) delete env[key];
+  const fixture = { SKILLAR_SEARCH_BASE_URL: "https://provider.example/v1", SKILLAR_SEARCH_MODEL: "test-model", SKILLAR_SEARCH_API_KEY: "doctor-fixture-key" };
+  const run = async (extra = {}) => {
+    const r = await runCli(["doctor", "--json"], { ...env, ...extra });
+    assert.doesNotMatch(r.output, /doctor-fixture-key/);
+    return check(JSON.parse(r.stdout), "search_provider");
+  };
+
+  const missing = await run();
+  assert.equal(missing.status, "warn");
+  assert.equal(missing.code, "search_provider_not_configured");
+  assert.match(missing.detail, /returns no results.*skillar search-provider set --base-url/);
+  assert.equal((await run({ SKILLAR_SEARCH_MODEL: "test-model" })).status, "warn");
+  assert.equal((await run(fixture)).status, "ok");
+  writeFileSync(join(env.SKILLAR_HOME, "search-provider.json"), JSON.stringify(fixture), { mode: 0o600 });
+  assert.equal((await run()).status, "ok");
+});
+
 test("doctor lists sibling skill families in text and --json", async (t) => {
   const sb = cliSandbox({ runtimes: [] });
   const daemon = await fakeSkillar();

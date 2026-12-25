@@ -16,7 +16,7 @@
 
 skillar is a local skill router for coding agents. One daemon on `127.0.0.1` indexes your existing `SKILL.md` folders, serves them over MCP, and records searches and reads in a local dashboard. Skill files stay in place.
 
-[Install](#install) · [Connect your agents](#connect-your-agents) · [Private skills](#private-skills) · [Settings](#settings) · [MCP reference](#skills-over-mcp)
+[Install](#install) · [Search provider](#set-up-a-search-provider) · [Connect your agents](#connect-your-agents) · [Private skills](#private-skills) · [Settings](#settings) · [MCP reference](#skills-over-mcp)
 
 ## Install
 
@@ -34,6 +34,31 @@ skillar open              # view the local dashboard
 ```
 
 Use `bunx --bun skillar --help` to try it without a global install. The package installs `skillar` and the compatibility command `gisool`. For source installation, see [Develop](#develop).
+
+## Set up a search provider
+
+`search_skills` asks a model you choose to pick the skills that fit the task. **Without a provider it returns no
+results.** Any OpenAI-compatible Chat Completions endpoint works. The base URL must use `https`, or `http` on
+`localhost`/`127.0.0.1`; skillar appends `/chat/completions`.
+
+Save the settings once, passing the API key on stdin so it stays out of the command line and shell history:
+
+```sh
+read -rs KEY    # paste the key, then press Enter
+printf '%s\n' "$KEY" | skillar search-provider set --base-url https://api.openai.com/v1 --model <model>
+unset KEY
+skillar doctor  # the search_provider check should be ok
+```
+
+The settings are stored in `search-provider.json` (mode 0600) in the skillar home and apply from the next search.
+Use the same `SKILLAR_HOME` as the daemon. `skillar search-provider clear` removes them.
+
+Alternatively set all of `SKILLAR_SEARCH_BASE_URL`, `SKILLAR_SEARCH_MODEL` and `SKILLAR_SEARCH_API_KEY` in the
+**daemon's** environment; a complete set takes precedence over the saved file. The background service does not read
+variables exported only in your shell.
+
+On every search, the task description and the names and descriptions of the candidate skills are sent to this
+endpoint. Your provider's pricing and data terms apply.
 
 ## What you get
 
@@ -118,7 +143,7 @@ skillar service remove
 Check the installation:
 
 ```sh
-skillar doctor                        # service, daemon, token mode, FTS5, roots, index freshness, hooks, backups
+skillar doctor                        # service, daemon, token mode, FTS5, search provider, roots, index freshness, hooks, backups
 skillar doctor --json
 ```
 
@@ -208,7 +233,8 @@ Restart the daemon after editing the config.
 
 ## Privacy
 
-The local daemon stores its index and telemetry locally and does not upload captured telemetry. Connected agents and their model providers handle data separately. It listens on `127.0.0.1` only; MCP, ingest, and API requests require the local bearer token (the dashboard also uses a local authenticated cookie). Prompts, search queries, and skill usage are stored in the selected local SQLite store.
+The local daemon stores its index and telemetry locally and does not upload captured telemetry.
+Search sends the data described in [Set up a search provider](#set-up-a-search-provider) to your endpoint. Connected agents and their model providers handle data separately. It listens on `127.0.0.1` only; MCP, ingest, and API requests require the local bearer token (the dashboard also uses a local authenticated cookie). Prompts, search queries, and skill usage are stored in the selected local SQLite store.
 
 Capture defaults to `full`. Use the [settings](#settings) to select `redacted` or `metadata` and set retention. Redaction masks recognized secret patterns; it does not guarantee every secret is removed. Capture levels do not anonymize session IDs or paths.
 

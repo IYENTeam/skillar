@@ -8,6 +8,8 @@ import { Database, SQLiteError } from "bun:sqlite";
 import { createCatalog } from "../catalog/index.js";
 import { loadConfig, resolveSkillarHome, resolveHome } from "../config.js";
 import { PACKS } from "../packs/registry.js";
+import { hasSearchProvider, localProviderHint, providerSettings } from "../search/agent.js";
+import { localSearchProvider } from "../search/provider.js";
 import { selfCheck } from "../store/db.js";
 import type { SkillarConfig } from "../types.js";
 import { listBackupSets } from "./init.js";
@@ -185,6 +187,19 @@ function ftsCheck(): DoctorCheck {
   }
 }
 
+function searchProviderCheck(env: NodeJS.ProcessEnv): DoctorCheck {
+  const name = "search_provider";
+  try {
+    if (hasSearchProvider(providerSettings(env))) {
+      return { name, status: "ok", detail: "configured by SKILLAR_SEARCH_* in this shell; the daemon needs the same variables" };
+    }
+    if (localSearchProvider(env)) return { name, status: "ok", detail: "saved settings found" };
+  } catch (error) {
+    return { name, status: "warn", code: "search_provider_unreadable", detail: `search returns no results: ${(error as Error).message}` };
+  }
+  return { name, status: "warn", code: "search_provider_not_configured", detail: `search returns no results until a provider is set. ${localProviderHint}` };
+}
+
 type IndexedSkill = { uri: string; manifest_digest: string };
 
 async function readIndexedSkills(path: string): Promise<IndexedSkill[] | undefined> {
@@ -274,7 +289,7 @@ export async function collectDoctor(env: NodeJS.ProcessEnv): Promise<DoctorRepor
     ? { name: "remote_skillar", status: "warn", code: "remote_skillar_registered", detail: `remote skillar is also registered in: ${remote.join(", ")} (skillar init --disable-remote turns it off)` }
     : { name: "remote_skillar", status: "ok", detail: "no remote skillar registration found" });
   const catalogResult = await catalogChecks(config, skillarHome);
-  checks.push(tokenCheck(skillarHome), ftsCheck(), ...catalogResult.checks, ...packChecks, hookTimeoutCheck(home, env), lastBackupCheck(skillarHome, Date.now()));
+  checks.push(tokenCheck(skillarHome), ftsCheck(), searchProviderCheck(env), ...catalogResult.checks, ...packChecks, hookTimeoutCheck(home, env), lastBackupCheck(skillarHome, Date.now()));
   return { ok: checks.every((c) => c.status !== "fail"), version: packageVersion(), checks, families: catalogResult.families };
 }
 
