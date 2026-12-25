@@ -519,7 +519,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
 
 /** 조회 창이 보존 기간보다 길 때, 보존 정리가 지운 일자(창의 첫 일자부터 보존 경계 전날까지)에 기록이
  *  있었을 수 있는지. 일별 행은 지워져도 event_facts의 시각은 남으므로 그것으로 확인한다. 세션 인덱스
- *  영수증이 없는 콘텐츠는 이벤트 시각을 알 수 없어 있었을 수 있다고 본다. 원본은 읽지 않는다. */
+ *  영수증이 없는 콘텐츠는 이벤트 시각을 알 수 없어 있었을 수 있다고 본다. 스냅샷은 예약 집계가 페이지마다
+ *  영수증을 쓰므로 페이지별로 보고, 백필이 이미 대신한 cut의 스냅샷은 뺀다. 원본은 읽지 않는다. */
 async function retentionRemoved(
   env: ContentEnv, identity: readonly (string | number)[], startDay: string,
 ): Promise<boolean> {
@@ -556,8 +557,10 @@ async function retentionRemoved(
         WHERE r.state='complete' AND u.created_at>=?7
           AND EXISTS (SELECT 1 FROM json_each(r.begin_json,'$.counts') WHERE value<>0)
           AND NOT EXISTS (SELECT 1 FROM session_index_batches i
+            WHERE i.account_id=p.account_id AND i.batch_id='snapshot:'||p.snapshot_id||':'||p.page_index)
+          AND NOT EXISTS (SELECT 1 FROM skill_usage_backfills b
             JOIN source USING(account_id,generation,device_id,source_domain)
-            WHERE i.batch_id LIKE 'snapshot:%')) AS removed`)
+            WHERE b.snapshot_cut>=r.cut)) AS removed`)
     .bind(...identity, from, dayStart(kstDay(cutoff)), uploadedFrom).first<{ removed: number }>();
   return found?.removed === 1;
 }

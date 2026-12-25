@@ -575,6 +575,24 @@ test("reads that have no session index cannot be ruled out in a window longer th
   assert.equal((await usageFor(f, begin, 90)).omitted, true);
 });
 
+test("a scheduled receipt for one snapshot page does not vouch for the pages still waiting", async t => {
+  const f = await fixture(t, { lifecycle: true });
+  const T = START + 200 * DAY;
+  await f.send("clock", { nowMs: T });
+  const page = id => ({ schemaVersion: 2, rows: [ev(id, "load", T - 60 * DAY, "codex", { uri: SKILL, revision: 0 })] });
+  const begin = await publish(f, [page("e1"), page("e2")]);
+  // The source was backfilled from its retained batches before this snapshot arrived.
+  await f.db.prepare("INSERT INTO skill_usage_backfills VALUES ('account-a',1,'device-a','source',0,?)").bind(T).run();
+  const receipt = index => f.db.prepare("INSERT INTO session_index_batches VALUES ('account-a',1,'device-a','source',?,?)")
+    .bind(`snapshot:${begin.snapshotId}:${index}`, T).run();
+  assert.equal((await usageFor(f, begin, 90)).coverage, "current");
+  assert.equal((await usageFor(f, begin, 90)).omitted, true);
+  await receipt(0);
+  assert.equal((await usageFor(f, begin, 90)).omitted, true);
+  await receipt(1);
+  assert.equal((await usageFor(f, begin, 90)).omitted, undefined);
+});
+
 test("expired source: omission is flagged only when the query window reaches its last upload", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [{ schemaVersion: 2, rows: [ev("e1", "load", 100, "claude-code", { uri: SKILL, revision: 0 })] }]);
