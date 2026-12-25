@@ -291,6 +291,7 @@ test("an open overview turns from pending to excluded to a confirmed zero as the
   const poll = ms => act(async () => { t.mock.timers.tick(ms); });
   assert.deepEqual(values(), Array(4).fill("집계 중"));
   assert.doesNotMatch(container.textContent, /집계 제외|조회 기준/);
+  assert.doesNotMatch(container.textContent, /선택 기간에/, "no panel states an absence that is not confirmed yet");
 
   step = "processing";
   await poll(30_000);
@@ -306,6 +307,7 @@ test("an open overview turns from pending to excluded to a confirmed zero as the
   await poll(30_000);
   assert.deepEqual(values(), Array(4).fill("0"));
   assert.match(container.textContent, /집계 제외/);
+  assert.match(container.textContent, /선택 기간에 세션이 없습니다/);
   assert.match(container.textContent, /KST 조회 기준이에요/);
   assert.doesNotMatch(container.textContent, /집계 중|불러오지 못했습니다/);
 });

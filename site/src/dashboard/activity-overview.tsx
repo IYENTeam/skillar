@@ -34,6 +34,7 @@ const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
 type Period = "7" | "30" | "90";
 const PENDING_COUNT = "집계 중";
+const PENDING_EMPTY_NOTICE = "이전 활동을 집계하는 중이라 아직 표시할 기록이 없습니다.";
 
 /** Pending historical activity means a zero is not yet confirmed; nonzero values are shown as partial totals. */
 function formatCount(value: number, hasCoverage: boolean, pending: boolean) {
@@ -242,7 +243,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
-          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
+          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
             : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
               <img src={skillIcons[index]} alt="" />
               {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
@@ -255,7 +256,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           <a href={`/sessions/#/sessions${period === "7" ? "" : `?period=${period}`}`}>전체 보기 ↗</a>
         </div>
         {result.recent === null ? <p className="note">최근 세션을 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
-          : result.recent.length === 0 ? <p className="note">선택 기간에 세션이 없습니다.</p>
+          : result.recent.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : "선택 기간에 세션이 없습니다."}</p>
           : <ul>{result.recent.map(session => {
             const skillId = session.skills[0]?.skillId;
             return <li key={JSON.stringify([session.source, session.sessionId])}>
