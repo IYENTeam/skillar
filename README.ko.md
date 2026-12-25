@@ -73,7 +73,7 @@ macOS 또는 Linux · **Bun 1.4.5 이상**
 
 `init`이 설치된 런타임을 감지합니다. 일부만 연결하려면 `skillar init --runtime codex,claude-code`를 사용하세요. 팩은 MCP와 런타임별 텔레메트리 또는 캡처 훅을 설정하며, 수집 범위는 런타임마다 다릅니다.
 
-MCP 리비전 **2026-07-28**과 레거시 `initialize` 핸드셰이크를 모두 지원합니다. 스킬 본문을 읽으려면 호스트 리소스 리더가 필요합니다. 헤더, stdio, 레거시 전송 방식의 제약은 [프로토콜 안내](local/README.md#skills-over-mcp)에 있습니다.
+MCP 리비전 **2026-07-28**과 레거시 `initialize` 핸드셰이크를 모두 지원합니다. 스킬 본문은 호스트 리소스 리더로 읽고, 리더가 없는 클라이언트는 `load_skill` 도구로 읽습니다. 헤더, stdio, 레거시 전송 방식의 제약은 [프로토콜 안내](local/README.md#skills-over-mcp)에 있습니다.
 
 ## 개인정보와 저장소
 

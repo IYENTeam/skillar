@@ -17,13 +17,26 @@ test("modern discovery advertises only the Skills extension, resources and searc
   assert.deepEqual(result.capabilities, { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } });
   assert.equal(result._meta["io.modelcontextprotocol/serverInfo"].name, "skillar");
   assert.equal(typeof result.instructions, "string");
-  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
+  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["load_skill", "search_skills"]);
+}));
+
+test("load_skill returns what resources/read returns for clients without a resource reader", () => withDaemon(async (daemon) => {
+  const client = modernClient(daemon.port);
+  await client.request("server/discover");
+  for (const uri of [uriOf("pr-review"), uriOf("pr-review", "guide.md")]) {
+    const { contents } = await client.readResource({ uri });
+    const loaded = await client.callTool({ name: "load_skill", arguments: { uri, commit: "" } });
+    assert.deepEqual(loaded.content, [{ type: "text", text: contents[0].text }]);
+  }
+  for (const uri of [uriOf("missing"), "skill://local/agents/../secret", "file:///etc/hosts"]) {
+    assert.equal((await client.callTool({ name: "load_skill", arguments: { uri } })).isError, true);
+  }
 }));
 
 test("search lists only the context fields, keeps query callers, and prefers both fields over query", () => withDaemon(async (daemon) => {
   const client = modernClient(daemon.port);
   await client.request("server/discover");
-  const [listed] = (await client.listTools()).tools;
+  const listed = (await client.listTools()).tools.find((t) => t.name === "search_skills");
   assert.ok(!("query" in listed.inputSchema.properties));
   assert.ok(!listed.inputSchema.required?.some((key) => ["current_task", "next_action"].includes(key)));
   assert.match(listed.description, /current_task and next_action together/);
@@ -41,7 +54,7 @@ test("search lists only the context fields, keeps query callers, and prefers bot
 test("modern search and resource reads record load/read_file observations and survive restart", () => withDaemon(async (daemon, dir) => {
   const client = modernClient(daemon.port);
   await client.request("server/discover");
-  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
+  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["load_skill", "search_skills"]);
   const search = await call(client, "search_skills", { query: "pr-review pull request code changes" }, { threadId: "t1" });
   assert.equal(search.isError, false);
   assert.match(search.body.trace_id, /^[0-9a-f-]{36}$/);

@@ -54,7 +54,7 @@ test("local MCP serves one pinned pack recommendation, loads it once and reads i
   try {
     await withDaemon(async daemon => {
       const client = modernClient(daemon.port);
-      assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ["load_pack", "search_packs", "search_skills"]);
+      assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ["load_pack", "load_skill", "search_packs", "search_skills"]);
       const search = await client.callTool({ name: "search_skills", arguments: { current_task: "Review the Worker routing change", next_action: "Run the Native pack" } });
       const { recommendation } = search.structuredContent;
       assert.deepEqual(recommendation, { kind: "pack", packs: [{ uri, digest }], reason: "Covers all review phases." });
@@ -70,12 +70,17 @@ test("local MCP serves one pinned pack recommendation, loads it once and reads i
         { path: "/v1/packs/load", body: { packs: [{ uri, digest }] } },
         ...members.map(member => ({ path: "/v1/skills/resources/read", body: { uri: member.uri } })),
       ]);
+      const viaTool = await client.callTool({ name: "load_skill", arguments: { uri: loaded.members[1].uri } });
+      assert.deepEqual(viaTool.content, [{ type: "text", text }]);
       failure = "load";
       const denied = await load();
       assert.equal(denied.isError, true);
       assert.match(denied.content[0].text, /connection.*pinned/);
       failure = "read";
       await assert.rejects(client.readResource({ uri: loaded.members[1].uri }), /connection.*pinned/);
+      const revoked = await client.callTool({ name: "load_skill", arguments: { uri: loaded.members[1].uri } });
+      assert.equal(revoked.isError, true);
+      assert.match(revoked.content[0].text, /connection.*pinned/);
     }, { packAccess: home => {
       atomicCloudJson(home, "connection.json", connection);
       return privatePackAccess(home, fetcher);

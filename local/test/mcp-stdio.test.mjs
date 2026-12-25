@@ -76,7 +76,7 @@ test("stdio modern flow forwards per-request identity metadata caching and proto
     assert.ok(discovery, "stdio must forward required per-request metadata");
     assert.deepEqual(discovery.supportedVersions, ["2026-07-28"]);
     assert.ok(discovery.capabilities.extensions["io.modelcontextprotocol/skills"]);
-    assert.deepEqual((await rpc("tools/list")).result.tools.map((t) => t.name), ["search_skills"]);
+    assert.deepEqual((await rpc("tools/list")).result.tools.map((t) => t.name), ["load_skill", "search_skills"]);
     const search = (await rpc("tools/call", { name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the code changes" } })).result;
     const { candidates } = JSON.parse(search.content[0].text);
     assert.equal(candidates[0].uri, uriOf("pr-review"));
@@ -103,7 +103,7 @@ test("stdio modern flow forwards per-request identity metadata caching and proto
     assert.equal("resultType" in init.result, false);
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     const legacyTools = (await legacy("tools/list")).result;
-    assert.deepEqual(legacyTools.tools.map((t) => t.name), ["search_skills"]);
+    assert.deepEqual(legacyTools.tools.map((t) => t.name), ["load_skill", "search_skills"]);
     assert.equal("resultType" in legacyTools || "ttlMs" in legacyTools, false);
     assert.equal((await legacy("resources/read", { uri: uriOf("pr-review", "guide.md") })).result.contents[0].text, "Review guide v1");
     assert.equal((await legacy("resources/read", { uri: uriOf("missing") })).error.code, -32602);
