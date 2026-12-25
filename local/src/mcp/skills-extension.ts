@@ -1,6 +1,7 @@
 import { beginRequest } from "../ingest/request-recorder.js";
 import { randomUUID } from "node:crypto";
 import { CatalogError } from "../catalog/index.js";
+import { FULL_URI_HINT } from "../catalog/uri.js";
 import { errorEvent, loadEvent, readFileEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest } from "../ingest/pipeline.js";
 import type { Catalog, SkillEntry } from "../types.js";
@@ -73,7 +74,7 @@ export async function readResource(deps: ToolDeps, uri: string, ctx: McpCallCont
     }
     const code = error instanceof CatalogError && error.code !== "digest_mismatch" ? -32602 : -32603;
     const reason = error instanceof CatalogError ? error.code : "internal_error";
-    const message = code === -32602 ? `Resource not found or invalid: ${uri}` : `Resource unavailable; refresh skills/get before retrying: ${uri}`;
+    const message = code === -32602 ? `Resource not found or invalid: ${uri}. ${FULL_URI_HINT}` : `Resource unavailable; refresh skills/get before retrying: ${uri}`;
     const event = errorEvent(ctx, { code: reason, message, tool: "resources/read", ...ids, ...(isSkill ? { skillUri: uri } : {}) }, now());
     event.data.uri = uri;
     event.data.resourceKind = isSkill ? "skill" : "supporting_file";
