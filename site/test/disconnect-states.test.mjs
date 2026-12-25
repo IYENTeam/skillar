@@ -217,7 +217,9 @@ test(cell("not accepted"), async t => {
 
 test(cell("processing"), async t => {
   const view = await management(t);
-  await view.submit();
+  await view.click("기기 연결 해제…");
+  assert.match(view.card(), /이미 받은 과거 기록도 아직 집계되지 않았다면 처리하지 않습니다/);
+  await view.click("연결 해제 확인");
   await view.poll();
   assert.match(view.card(), /연결 해제 처리 중/);
   assert.doesNotMatch(view.card(), /제출해 주세요|활성/);
