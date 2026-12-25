@@ -394,3 +394,40 @@ for (const kind of ["access", "refresh"]) test(`native RFC7009 ${kind} revocatio
     assert.equal((await f.rows("SELECT revoked_at FROM mcp_connections"))[0].revoked_at, null);
   }
 });
+
+test("native concurrent refreshes with one token keep the connection usable", async t => {
+  const f = await fixture(t), issued = await issue(f);
+  const responses = await Promise.all([1, 2].map(() => refresh(f, issued.clientId, issued.refresh_token)));
+  const successors = responses.filter(response => response.status === 200).map(response => response.body.refresh_token);
+  assert.ok(successors.length >= 1, JSON.stringify(responses.map(response => response.status)));
+  assert.equal((await f.rows("SELECT revoked_at FROM mcp_connections"))[0].revoked_at, null);
+  const next = [];
+  for (const token of successors) next.push((await refresh(f, issued.clientId, token)).status);
+  assert.ok(next.includes(200), JSON.stringify(next));
+});
+
+test("native revocation that overlaps a refresh ends every token of the connection", async t => {
+  const f = await fixture(t), issued = await issue(f);
+  const [refreshed, revoked] = await Promise.all([
+    refresh(f, issued.clientId, issued.refresh_token),
+    f.token({ client_id: issued.clientId, token: issued.refresh_token, token_type_hint: "refresh_token" }),
+  ]);
+  assert.equal(revoked.status, 200);
+  const answers = [issued, ...(refreshed.status === 200 ? [refreshed.body] : [])];
+  for (const tokens of answers) {
+    await rejected(f, issued.clientId, tokens.refresh_token);
+    assert.equal(await f.validate(tokens.access_token), null);
+  }
+});
+
+test("native rotation and revocation of one connection leave another connection alone", async t => {
+  const f = await fixture(t), a = await issue(f), b = await issue(f);
+  const second = await rotated(f, a.clientId, a.refresh_token);
+  const third = await rotated(f, a.clientId, second.refresh_token);
+  assert.equal(await revokedAt(f, b.refresh_token), null);
+  assert.equal((await f.token({ client_id: a.clientId, token: third.refresh_token,
+    token_type_hint: "refresh_token" })).status, 200);
+  await rejected(f, a.clientId, third.refresh_token);
+  assert.equal(await revokedAt(f, b.refresh_token), null);
+  await rotated(f, b.clientId, b.refresh_token);
+});

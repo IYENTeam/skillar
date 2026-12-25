@@ -93,12 +93,27 @@ async function source(t, { readMs = 5, writeMs = 0, grantMs = 0, batches = BATCH
   const read = (request, status) => result(f, { ...request, requestId: status.jobId });
   return { f, begin, end, reads, ask, settle, open, read, reference };
 }
+/**
+ * Opens reports that are expected to share a run. No run starts before every request is registered: here a run starts
+ * at once, and one that does not see the row of a later request reads the source alone. `lateMs` delays the last one.
+ */
+async function openTogether(s, requests, { lateMs = 0 } = {}) {
+  let release;
+  const registered = new Promise(resolve => { release = resolve; });
+  for (const request of requests) s.f.onStart(request.requestId, () => registered);
+  const accepted = await Promise.all(requests.map(async (request, index) => {
+    if (index === requests.length - 1) await new Promise(resolve => setTimeout(resolve, lateMs));
+    return s.ask(request);
+  }));
+  release();
+  return Promise.all(requests.map((request, index) => s.settle(request, accepted[index])));
+}
 const jobs = f => f.rows("SELECT job_id,state,lease_fence,error_code FROM report_jobs ORDER BY created_at");
 
 test("the queries of one page make one job each and share one pass over the source", { timeout: 60000 }, async t => {
   const s = await source(t);
   await s.reads();
-  const opened = await Promise.all(page.map(selection => s.open(selection)));
+  const opened = await openTogether(s, page.map(selection => query(s.end, selection)));
   assert.deepEqual(opened.map(status => status.state), page.map(() => "complete"));
   assert.equal(new Set(opened.map(status => status.jobId)).size, page.length);
   // One object per batch and the runtime context, not five times as many.
@@ -249,7 +264,8 @@ test("a failed report is made again", { timeout: 60000 }, async t => {
 test("a reason that concerns one report leaves the others of the same pass alone", { timeout: 60000 }, async t => {
   const s = await source(t);
   await s.reads();
-  const [missing, stats] = await Promise.all([s.open({ kind: "session-report", sessionId: "nobody" }), s.open(page[3])]);
+  const requests = [{ kind: "session-report", sessionId: "nobody" }, page[3]].map(selection => query(s.end, selection));
+  const [missing, stats] = await openTogether(s, requests, { lateMs: 500 });
   assert.deepEqual([missing.state, missing.error, stats.state], ["failed", "session_not_found", "complete"]);
   assert.ok(await s.reads() <= BATCHES + 5);
 });
@@ -361,7 +377,8 @@ test("a report that does not fit beside the others of its run is made alone", { 
   assert.ok(parts > 3);
   // Room for one report and a half.
   await leaveCalls(s, 100, Math.floor((Math.ceil(parts / 12) * 10 + parts * 2) * 1.5));
-  const opened = await Promise.all(sessions.map(sessionId => s.open({ kind: "trace", sessionId }, { tz: "Asia/Seoul" })));
+  const opened = await openTogether(s, sessions.map(sessionId =>
+    query(s.end, { kind: "trace", sessionId }, { tz: "Asia/Seoul" })));
   assert.deepEqual(opened.map(status => [status.state, status.error]), sessions.map(() => ["complete", null]));
   assert.deepEqual((await jobs(s.f)).slice(1).map(job => job.lease_fence).sort(), [1, 2]);
 });
@@ -373,8 +390,7 @@ test("a report too large even alone fails with the reason, and what it spent cou
   await leaveCalls(s, 100, 80);
   const requests = [["1", "session-0"], ["2", "session-1"]].map(([first, sessionId]) =>
     query(s.end, { kind: "trace", sessionId }, { requestId: id(first) }));
-  const accepted = await Promise.all(requests.map(s.ask));
-  const [large, small] = await Promise.all(requests.map((request, index) => s.settle(request, accepted[index])));
+  const [large, small] = await openTogether(s, requests);
   assert.deepEqual([large.state, large.error], ["failed", "report_pressure"]);
   assert.deepEqual([small.state, small.error], ["complete", null]);
   // The large one used up the shared run, so both had an attempt of their own.

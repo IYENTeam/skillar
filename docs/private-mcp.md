@@ -22,7 +22,10 @@ configuration. Revoking a connection immediately prevents further access;
 already recorded history is governed by its retention and deletion controls.
 
 Every connection is read-only in this increment: `skills:read`. OAuth clients
-can also request `offline_access` for rotating refresh tokens. The separate
+can also request `offline_access` for rotating refresh tokens. The one previous
+refresh token stays valid until the new token is used, so a client that lost a
+response can retry; it ends with the connection when that expires or is revoked.
+The separate
 activity-recording checkbox starts unchecked. Checking it permits
 `activity:record`: server-readable search queries and resource-read observations
 in the activity dashboard, retained for thirty days by default. It does not
