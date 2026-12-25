@@ -18,9 +18,13 @@ change your package settings.
 
 Use `bun clients/pi/install.mjs --agent-dir PATH --discovery-v1` in a new
 isolated profile to opt in. Only `search_skills` requests from that bridge
-advertise version 1. An unflagged profile retains the legacy contract. For
-compound tasks, use the returned stage plan rather than reapplying the legacy
-recommendation. Load an indicated pinned pack first and keep its member rules.
+advertise version 1. An unflagged profile retains the legacy contract. A
+version 1 answer has no candidate list: `recommendation` is the one set to use
+(`skill`, `pack`, or `set` when two or more skills are needed) and
+`discovery.read_plan` gives the reading order. Each entry in `discovery.axes`
+lists the planned skills for that need; an empty `required` list means nothing
+accessible matched it. Load an indicated pinned pack first and keep its member
+rules.
 For a member with `before_task_action`, read the pinned body once before the
 first applicable task action or pack phase, then reuse it. Keep pack application
 in phase order. For conditional members this deadline applies only if the

@@ -219,7 +219,7 @@ test("native MCP preserves earlier task deadlines without promoting conditional 
     const [{ selection, when }] = member.requirements;
     return { ...ref(member), selection, when, ...(deadline ? { before_task_action: deadline } : {}) };
   };
-  assert.deepEqual(discovery.axes, [{ id: "project", candidates: [verify, browser, handoff].map(ref) }]);
+  assert.deepEqual(discovery.axes, [{ id: "project", required: [verify, browser, handoff].map(ref) }]);
   assert.deepEqual(discovery.read_plan, [
     { step_id: "pack-scope", before_action: "Apply pack scope phase", pack, phase: "scope",
       required: [ref(scope)], pack_rules: [rule(scope)] },

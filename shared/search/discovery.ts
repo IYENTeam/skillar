@@ -8,11 +8,28 @@ type PackRule = DiscoveryRef & Omit<PackRequirement, "phase"> & { before_task_ac
 type ReadStep = { step_id: string; before_action: string; required: DiscoveryRef[];
   pack?: DiscoveryRef; phase?: PackRequirement["phase"]; pack_rules?: PackRule[] };
 
-export type Discovery = {
+/** Server-side plan with every accessible candidate per need. Never sent to the requesting agent. */
+export type DiscoveryDraft = {
   version: 1;
   axes: { id: string; candidates: DiscoveryRef[] }[];
   read_plan: ReadStep[];
 };
+
+/** What the requesting agent receives: `axes` only refer into the read plan; an empty list marks an unmatched need. */
+export type Discovery = {
+  version: 1;
+  axes: { id: string; required: DiscoveryRef[] }[];
+  read_plan: ReadStep[];
+};
+
+export type PlanDetail = { invocation: "automatic" | "explicit"; reason?: string };
+
+export type PlanRecommendation =
+  | ({ kind: "skill"; invocation: PlanDetail["invocation"]; reason: string } & DiscoveryRef)
+  | { kind: "pack"; packs: DiscoveryRef[]; reason: string }
+  | { kind: "set"; packs?: DiscoveryRef[]; skills: DiscoveryRef[]; reason: string };
+
+const refKey = ({ uri, digest }: DiscoveryRef) => JSON.stringify([uri, digest]);
 
 type Selection = {
   axes: { id: string; candidates: number[] }[];
@@ -57,8 +74,7 @@ export function parseDiscoverySelection(value: unknown): Selection {
   };
 }
 
-export function assembleDiscovery(selection: Selection, resolve: (id: number) => DiscoveryRef | null): Discovery {
-  const key = ({ uri, digest }: DiscoveryRef) => JSON.stringify([uri, digest]);
+export function assembleDiscovery(selection: Selection, resolve: (id: number) => DiscoveryRef | null): DiscoveryDraft {
   const allowed = new Map<number, DiscoveryRef>();
   const axes = selection.axes.map(({ id, candidates }) => {
     const unique = new Map<string, DiscoveryRef>();
@@ -66,7 +82,7 @@ export function assembleDiscovery(selection: Selection, resolve: (id: number) =>
       const ref = resolve(candidateId);
       if (!ref) continue;
       allowed.set(candidateId, ref);
-      unique.set(key(ref), ref);
+      unique.set(refKey(ref), ref);
     }
     return { id, candidates: [...unique.values()] };
   });
@@ -74,8 +90,8 @@ export function assembleDiscovery(selection: Selection, resolve: (id: number) =>
   const read_plan = selection.read_plan.flatMap(({ before_action, required }, index) => {
     const refs = required.flatMap(id => {
       const ref = allowed.get(id);
-      if (!ref || seen.has(key(ref))) return [];
-      seen.add(key(ref));
+      if (!ref || seen.has(refKey(ref))) return [];
+      seen.add(refKey(ref));
       return [ref];
     });
     return refs.length ? [{ step_id: `step-${index + 1}`, before_action, required: refs }] : [];
@@ -83,8 +99,8 @@ export function assembleDiscovery(selection: Selection, resolve: (id: number) =>
   return { version: 1, axes, read_plan };
 }
 
-export function withPackReadPlan(discovery: Discovery, pack: DiscoveryRef,
-  members: PrivatePackLoadResult["members"], mapMember: (ref: DiscoveryRef) => DiscoveryRef = ref => ref): Discovery {
+export function withPackReadPlan(discovery: DiscoveryDraft, pack: DiscoveryRef,
+  members: PrivatePackLoadResult["members"], mapMember: (ref: DiscoveryRef) => DiscoveryRef = ref => ref): DiscoveryDraft {
   const phases = new Map<PackRequirement["phase"], ReadStep>();
   const key = ({ uri, digest }: DiscoveryRef) => `${uri} ${digest}`;
   const taskDeadlines = new Map<string, string>();
@@ -114,13 +130,57 @@ export function withPackReadPlan(discovery: Discovery, pack: DiscoveryRef,
   })] };
 }
 
-export function mapDiscoveryRefs(discovery: Discovery, map: (ref: DiscoveryRef) => DiscoveryRef | null): Discovery {
+/**
+ * Turns the draft into the one set the agent receives: every need with a candidate has at least one skill
+ * in the read plan, nothing outside the plan is named, and the recommendation describes that same set.
+ */
+export function composeDiscovery(draft: DiscoveryDraft, detail: (ref: DiscoveryRef) => PlanDetail | undefined,
+  pack?: { ref: DiscoveryRef; reason: string; members: PrivatePackLoadResult["members"];
+    mapMember?: (ref: DiscoveryRef) => DiscoveryRef }): { discovery: Discovery; recommendation?: PlanRecommendation } {
+  const mapMember = pack?.mapMember ?? (ref => ref);
+  const planned = pack ? withPackReadPlan(draft, pack.ref, pack.members, mapMember) : draft;
+  // A conditional pack member is in the plan through its rule, without being an unconditional read.
+  const inPlan = new Set(planned.read_plan.flatMap(step => [...step.required, ...step.pack_rules ?? []]).map(refKey));
+  const uncovered: DiscoveryRef[] = [];
+  for (const { candidates } of planned.axes) {
+    const first = candidates[0];
+    if (!first || candidates.some(ref => inPlan.has(refKey(ref)))) continue;
+    inPlan.add(refKey(first));
+    uncovered.push(first);
+  }
+  // The model gave no deadline for these, so they are due before any work.
+  const read_plan = uncovered.length
+    ? [{ step_id: "step-required", before_action: "Start the task", required: uncovered }, ...planned.read_plan]
+    : planned.read_plan;
+  const discovery: Discovery = { version: 1, read_plan,
+    axes: planned.axes.map(({ id, candidates }) => ({ id, required: candidates.filter(ref => inPlan.has(refKey(ref))) })) };
+  const members = new Set(pack?.members.map(({ uri, digest }) => refKey(mapMember({ uri, digest }))));
+  const skills = [...new Map(read_plan.flatMap(step => step.required).map(ref => [refKey(ref), ref])).values()]
+    .filter(ref => !members.has(refKey(ref)));
+  const needs = discovery.axes.filter(axis => axis.required.length).map(axis => axis.id);
+  const reason = `Covers the needed parts of this task: ${needs.join(", ")}`.slice(0, 240);
+  if (pack) {
+    return { discovery, recommendation: skills.length
+      ? { kind: "set", packs: [pack.ref], skills, reason }
+      : { kind: "pack", packs: [pack.ref], reason: pack.reason } };
+  }
+  const [only] = skills;
+  if (!only) return { discovery };
+  if (skills.length > 1) return { discovery, recommendation: { kind: "set", skills, reason } };
+  const found = detail(only);
+  return { discovery, recommendation: { kind: "skill", ...only,
+    invocation: found?.invocation ?? "automatic", reason: found?.reason || reason } };
+}
+
+export function mapDiscoveryRefs<T extends DiscoveryDraft | Discovery>(discovery: T,
+  map: (ref: DiscoveryRef) => DiscoveryRef | null): T {
   function refs(items: DiscoveryRef[]) {
     return items.flatMap(item => map(item) ?? []);
   }
   return {
     ...discovery,
-    axes: discovery.axes.map(axis => ({ ...axis, candidates: refs(axis.candidates) })),
+    axes: discovery.axes.map(axis => "candidates" in axis
+      ? { ...axis, candidates: refs(axis.candidates) } : { ...axis, required: refs(axis.required) }),
     read_plan: discovery.read_plan.flatMap(step => {
       const required = refs(step.required);
       const pack_rules = step.pack_rules?.flatMap(item => {
@@ -130,4 +190,11 @@ export function mapDiscoveryRefs(discovery: Discovery, map: (ref: DiscoveryRef) 
       return required.length || pack_rules?.length ? [{ ...step, required, ...(pack_rules ? { pack_rules } : {}) }] : [];
     }),
   };
+}
+
+export function mapRecommendationRefs(recommendation: PlanRecommendation,
+  map: (ref: DiscoveryRef) => DiscoveryRef): PlanRecommendation {
+  // Pack URIs are already the wire form; only skill references are mapped.
+  if (recommendation.kind === "skill") return { ...recommendation, ...map(recommendation) };
+  return recommendation.kind === "set" ? { ...recommendation, skills: recommendation.skills.map(map) } : recommendation;
 }

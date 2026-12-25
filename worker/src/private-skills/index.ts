@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError, type ProviderDiagnostic } from "../../../shared/search/agent.ts";
-import { mapDiscoveryRefs, withPackReadPlan } from "../../../shared/search/discovery.ts";
+import { composeDiscovery, mapDiscoveryRefs } from "../../../shared/search/discovery.ts";
 import { packSearchEntries } from "../../../shared/search/pack-recommendation.ts";
 import { loadPrivatePacks, searchPrivatePacks } from "../activity/private-packs-read.ts";
 import { PrivatePackStore } from "../activity/private-packs-store.ts";
@@ -149,7 +149,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const correlation = timing ? { requestId: timing.requestId, discoveryV1: discoveryEnabled } : {};
       let failure: Omit<Extract<ProviderDiagnostic, { outcome: "failure" }>, "outcome"> | undefined;
       try {
-        const { total, restrictedMatch, discovery, ...result } = await selectPrivateSkills({ settings,
+        const { total, restrictedMatch, discovery, planDetail, ...result } = await selectPrivateSkills({ settings,
           input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch, discovery: discoveryEnabled,
           ...(observed ? {
@@ -204,10 +204,13 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         timing?.mark("referencesCheckedAtMs");
         const checkedDiscovery = discovery && mapDiscoveryRefs(discovery, ref =>
           !ref.uri.startsWith(publicSkillPrefix) || currentPublic.get(ref.uri) === ref.digest ? ref : null);
+        const composed = checkedDiscovery && composeDiscovery(checkedDiscovery, ref => planDetail?.(ref),
+          loadedPack && packRef && chosenPack?.reason ? { ref: packRef, reason: chosenPack.reason, members: loadedPack.members } : undefined);
         // Do not put task context into the consented search observation.
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
           candidates: result.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/")),
-          ...(checkedDiscovery === undefined ? {} : { discovery: loadedPack && packRef ? withPackReadPlan(checkedDiscovery, packRef, loadedPack.members) : checkedDiscovery }),
+          ...(composed === undefined ? {} : { discovery: composed.discovery,
+            ...(composed.recommendation ? { discoveryRecommendation: composed.recommendation } : {}) }),
           ...(packRecommendation === undefined ? {} : { packRecommendation }),
           ...(restrictedMatch ? { abstained: { reason: "permission_denied",
             hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),

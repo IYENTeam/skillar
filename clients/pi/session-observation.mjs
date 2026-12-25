@@ -25,8 +25,8 @@ export function searchObservation(content, expected) {
         const projection = expected.map(({ uri, digest, axisId }) => {
           const axis = result.discovery.axes.find(axis => axis?.id === axisId);
           return { uri, digest, axis: !axisId ? 'unknown' : axis ? 'present' : 'absent',
-            candidate: !axisId || (axis && !Array.isArray(axis.candidates)) ? 'unknown' :
-              axis?.candidates.some(ref => ref?.uri === uri && ref.digest === digest) ? 'present' : 'absent' };
+            candidate: !axisId || (axis && !Array.isArray(axis.required)) ? 'unknown' :
+              axis?.required.some(ref => ref?.uri === uri && ref.digest === digest) ? 'present' : 'absent' };
         });
         coverage.set(JSON.stringify(projection), projection);
       }

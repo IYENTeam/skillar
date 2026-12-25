@@ -1,4 +1,4 @@
-import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs } from "../../../shared/search/discovery.ts";
+import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs, mapRecommendationRefs } from "../../../shared/search/discovery.ts";
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
   McpServer, ProtocolError, ProtocolErrorCode, ResourceTemplate,
@@ -130,10 +130,10 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     if (response instanceof SearchToolError) {
       return { isError: true, content: [{ type: "text", text: response.message }] };
     }
-    const { packRecommendation, discovery, ...result } = response;
-    const extension = extended && discovery ? { discovery: mapDiscoveryRefs(discovery, ref => ({
-      ...ref, uri: ref.uri.startsWith(publicSkillPrefix) ? ref.uri : mcpUri(ref.uri),
-    })) } : {};
+    const { packRecommendation, discovery, discoveryRecommendation, ...result } = response;
+    const wireRef = <T extends { uri: string }>(ref: T) =>
+      ({ ...ref, uri: ref.uri.startsWith(publicSkillPrefix) ? ref.uri : mcpUri(ref.uri) });
+    const plan = extended && discovery ? mapDiscoveryRefs(discovery, wireRef) : undefined;
     const candidates = result.candidates.map(candidate => ({
       ...candidate, uri: candidate.uri.startsWith(publicSkillPrefix) ? candidate.uri : mcpUri(candidate.uri),
       matched: [...candidate.matched],
@@ -146,20 +146,25 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const recommendation = packRecommendation ?? (best?.reason?.trim() ? {
       kind: "skill", uri: best.uri, digest: best.digest, invocation: best.invocation, reason: best.reason,
     } : undefined);
-    const body = preview && input.current_task !== undefined && recommendation !== undefined
-      ? { trace_id: result.traceId, recommendation, ...extension } : {
+    // A plan answer names only the set to use, so it carries no candidate list.
+    const body = plan ? {
+      trace_id: result.traceId,
+      ...(discoveryRecommendation ? { recommendation: mapRecommendationRefs(discoveryRecommendation, wireRef) }
+        : result.abstained === undefined ? {} : { abstained: result.abstained }),
+      discovery: plan,
+    } : preview && input.current_task !== undefined && recommendation !== undefined
+      ? { trace_id: result.traceId, recommendation } : {
         trace_id: result.traceId,
-        ...extension,
         candidates: candidates.map(({ uri, name, description, score, rank, invocation, digest, reason }) =>
           ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
         ...(result.abstained === undefined ? {} : { abstained: result.abstained }),
         total: result.total,
         note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",
       };
-    if (extension.discovery !== undefined && inlineRequiredEnabled(env.PUBLIC_ORIGIN, context.principal.issuer,
+    if (plan !== undefined && inlineRequiredEnabled(env.PUBLIC_ORIGIN, context.principal.issuer,
       env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId)) {
       const signal = ctx.mcpReq.signal;
-      return inlineRequiredReply(body, extension.discovery.read_plan, async ({ uri, digest }) => {
+      return inlineRequiredReply(body, plan.read_plan, async ({ uri, digest }) => {
         if (uri.startsWith(publicSkillPrefix)) {
           if (!env.PUBLIC_SKILLS_BUCKET) return;
           const file = await readPublicSkillFile(env.PUBLIC_SKILLS_BUCKET, uri);

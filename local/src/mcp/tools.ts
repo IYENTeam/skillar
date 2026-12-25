@@ -6,7 +6,7 @@ import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
 import { localSearchProvider } from "../search/provider.js";
 import { toPackMemberUri, type PrivatePackAccess } from "./private-packs.js";
-import { DISCOVERY_VERSION_KEY, mapDiscoveryRefs, packSearchEntries, withPackReadPlan } from "./pack-wire.js";
+import { DISCOVERY_VERSION_KEY, composeDiscovery, mapDiscoveryRefs, packSearchEntries } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
 
 export const SERVER_INSTRUCTIONS =
@@ -72,7 +72,7 @@ export function createSearchTool(deps: ToolDeps) {
       const connection = packAccess?.connection();
       const queryPacks = () => packAccess!.search({ query: next_action!, mode: "discovery", offset: 0, limit: 8 }, ctx.signal);
       let offeredPacks: ReturnType<typeof packSearchEntries> = [];
-      const { discovery, ...all } = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, discovery: extended, requireQuery: true,
+      const { discovery, planDetail, ...all } = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, discovery: extended, requireQuery: true,
         candidates: async () => {
           if (connection) offeredPacks = packSearchEntries(await queryPacks());
           return [...deps.catalog.list(), ...offeredPacks];
@@ -90,25 +90,31 @@ export function createSearchTool(deps: ToolDeps) {
       }
       const live = discovery && new Map(deps.catalog.list().map(entry => [entry.uri as string, entry.digest]));
       const checkedDiscovery = discovery && mapDiscoveryRefs(discovery, ref => live?.get(ref.uri) === ref.digest ? ref : null);
-      const extension = checkedDiscovery === undefined ? {} : {
-        discovery: loadedPack && packRef ? withPackReadPlan(checkedDiscovery, packRef, loadedPack.members,
-          ref => ({ ...ref, uri: toPackMemberUri(ref.uri) })) : checkedDiscovery,
-      };
+      const composed = checkedDiscovery && composeDiscovery(checkedDiscovery, ref => planDetail?.(ref),
+        loadedPack && packRef ? { ref: packRef, reason: best!.reason!, members: loadedPack.members,
+          mapMember: ref => ({ ...ref, uri: toPackMemberUri(ref.uri) }) } : undefined);
       const page = all.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/"));
       const event = searchEvent(ctx, { ...all, ...(contextual ? { query: "" } : {}), candidates: page }, { total: all.total }, now);
       event.data.requestId = attempt.requestId;
       ingest(event, deps.ingest, directGrant);
       attempt.finish("succeeded", { total: all.total, firstCandidateUri: page[0]?.uri, ...(all.abstained ? { abstained: all.abstained } : {}) });
+      // A plan answer names only the set to use, so it carries no candidate list.
+      if (composed) {
+        const body = { trace_id: all.traceId,
+          ...(composed.recommendation ? { recommendation: composed.recommendation }
+            : all.abstained ? { abstained: all.abstained } : {}),
+          discovery: composed.discovery };
+        return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
+      }
       if ((deps.packs || process.env.SKILLAR_MCP_SINGLE_RECOMMENDATION_PREVIEW === "1") && contextual && best?.reason?.trim()) {
         const { uri, digest, invocation, reason } = best;
         const recommendation = uri.startsWith("pack://private/") ? { kind: "pack", packs: [{ uri, digest }], reason }
           : { kind: "skill", uri, digest, invocation, reason };
-        const body = { trace_id: all.traceId, recommendation, ...extension };
+        const body = { trace_id: all.traceId, recommendation };
         return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
       }
       const body = {
         trace_id: all.traceId,
-        ...extension,
         candidates: page.map(({ uri, name, description, score, rank, invocation, digest, reason }) => ({ uri, name, description, score, rank, invocation, digest, ...(reason === undefined ? {} : { reason }) })),
         ...(all.abstained ? { abstained: all.abstained } : {}),
         total: all.total,

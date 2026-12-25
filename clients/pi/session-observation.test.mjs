@@ -290,7 +290,7 @@ for (const [name, message, order, status, evidence] of [
       actionSteps: () => ['uml-select'], // A legacy matcher cannot set the hard boundary.
       expected: [{ ...ref, axisId: 'uml', stepId: 'uml-select' }] });
     const text = JSON.stringify({ trace_id: 'trace', discovery: { version: 1,
-      axes: [{ id: 'uml', candidates: [ref] }], read_plan: [
+      axes: [{ id: 'uml', required: [ref] }], read_plan: [
         { step_id: 'step-3', before_action: 'PRIVATE ACTION', required: [ref] },
       ] }, ...(!order.includes('not-in-search') && { required_bodies: [{ ...ref, text: body }] }) });
     s.search(text);

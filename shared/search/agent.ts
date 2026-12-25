@@ -1,4 +1,4 @@
-import { assembleDiscovery, discoveryPrompt, parseDiscoverySelection } from "./discovery.ts";
+import { assembleDiscovery, discoveryPrompt, parseDiscoverySelection, type PlanDetail } from "./discovery.ts";
 
 export type ProviderSettings = {
   SKILLAR_SEARCH_BASE_URL?: string | undefined;
@@ -274,22 +274,27 @@ export async function selectPrivateSkills<T extends {
     visible.push({ candidate, match });
   }
   const restrictedMatch = visible.length === 0 && result.matches.length > 0;
+  const safeReason = (description: string) => `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`;
   const plan = result.plan;
+  const details = new Map<string, PlanDetail>();
+  const draft = plan && assembleDiscovery(plan.selection, id => {
+    const wrapper = plan.eligible[id];
+    const selected = wrapper && resolve(wrapper.candidate);
+    if (!selected || selected.uri.startsWith("pack://private/")) return null;
+    const reason = hasHiddenMetadata ? safeReason(selected.description) : result.reasons?.get(wrapper);
+    details.set(JSON.stringify([selected.uri, selected.digest]),
+      { invocation: selected.invocation, ...(reason === undefined ? {} : { reason }) });
+    return { uri: selected.uri, digest: selected.digest };
+  });
   return {
-    ...(plan ? { discovery: assembleDiscovery(plan.selection, id => {
-      const offered = plan.eligible[id]?.candidate;
-      if (!offered) return null;
-      const selected = resolve(offered);
-      return selected && !selected.uri.startsWith("pack://private/") ? { uri: selected.uri, digest: selected.digest } : null;
-    }) } : {}),
+    ...(draft ? { discovery: draft, planDetail: ({ uri, digest }: { uri: string; digest: string }) =>
+      details.get(JSON.stringify([uri, digest])) } : {}),
     restrictedMatch,
     traceId: crypto.randomUUID(), query, mode, total: visible.length,
     elapsedMs: Date.now() - start,
     candidates: visible.slice(offset, offset + limit).map(({ candidate, match }, i) => {
       const { uri, name, description, invocation, digest } = candidate;
-      const reason = hasHiddenMetadata
-        ? `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`
-        : result.reasons?.get(match);
+      const reason = hasHiddenMetadata ? safeReason(description) : result.reasons?.get(match);
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),

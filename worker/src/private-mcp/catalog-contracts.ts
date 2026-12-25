@@ -21,21 +21,29 @@ export const mcpSearchSchema = z.strictObject({
 const discoveryRef = z.strictObject({ uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH), digest: z.string().min(1) });
 const discoverySchema = z.strictObject({
   version: z.literal(1),
-  axes: z.array(z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), candidates: z.array(discoveryRef).max(8) })).max(12),
+  axes: z.array(z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), required: z.array(discoveryRef).max(8) })).max(12),
   read_plan: z.array(z.strictObject({ step_id: z.string(), before_action: z.string().min(1).max(160), required: z.array(discoveryRef).max(64),
     pack: privatePackSelectionSchema.optional(), phase: z.enum(privatePackPhases).optional(),
     pack_rules: z.array(discoveryRef.extend({
       selection: z.enum(["required", "when_applicable", "when_requested"]), when: z.string().min(1).max(2048),
       before_task_action: z.string().min(1).max(160).optional(),
     })).min(1).max(64).optional(),
-  })).max(29),
+  })).max(30),
 });
+const recommendationReason = z.string().trim().min(1).max(240);
+const discoveryRecommendationSchema = z.discriminatedUnion("kind", [
+  discoveryRef.extend({ kind: z.literal("skill"), invocation: z.enum(["automatic", "explicit"]), reason: recommendationReason }),
+  z.strictObject({ kind: z.literal("pack"), packs: z.array(discoveryRef).min(1).max(8), reason: recommendationReason }),
+  z.strictObject({ kind: z.literal("set"), packs: z.array(discoveryRef).min(1).max(8).optional(),
+    skills: z.array(discoveryRef).min(1).max(96), reason: recommendationReason }),
+]);
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
   candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({
     reason: z.string().min(1).max(240).optional(),
   }).readonly()).max(50).readonly(),
   total: z.number().int().nonnegative().safe(),
   discovery: discoverySchema.optional(),
+  discoveryRecommendation: discoveryRecommendationSchema.optional(),
   packRecommendation: privatePackLoadSchema.unwrap().extend({
     kind: z.literal("pack"), reason: z.string().trim().min(1).max(240),
   }).optional(),

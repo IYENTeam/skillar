@@ -570,17 +570,23 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
   const args = { ...fallback, limit: 1 };
   const extended = await search(assigned.token, args, 1);
-  assert.equal(extended.candidates.length, 1);
+  assert.deepEqual(Object.keys(extended).sort(), ["discovery", "recommendation", "trace_id"]);
+  assert.deepEqual(extended.recommendation, { kind: "set",
+    skills: [{ uri: wire(first), digest: approved.candidates[0].digest }, { uri: publicUri, digest: file.digest }],
+    reason: "Covers the needed parts of this task: project, deliverable" });
   assert.deepEqual(extended.discovery, {
     version: 1,
-    axes: [{ id: "project", candidates: [{ uri: wire(first), digest: approved.candidates[0].digest }] },
-      { id: "deliverable", candidates: [{ uri: publicUri, digest: file.digest }] }],
+    axes: [{ id: "project", required: [{ uri: wire(first), digest: approved.candidates[0].digest }] },
+      { id: "deliverable", required: [{ uri: publicUri, digest: file.digest }] }],
     read_plan: [{ step_id: "step-1", before_action: "Analyze rollout", required: [{ uri: wire(first), digest: approved.candidates[0].digest }] },
       { step_id: "step-2", before_action: "Write report", required: [{ uri: publicUri, digest: file.digest }] }],
   });
   assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["private-a", "published-original"]);
   const noAssignment = await search(unassigned.token, args, 1);
-  assert.deepEqual(noAssignment.discovery.axes[0], { id: "project", candidates: [] });
+  assert.deepEqual(noAssignment.discovery.axes[0], { id: "project", required: [] });
+  assert.deepEqual(noAssignment.recommendation, { kind: "skill", uri: publicUri, digest: file.digest,
+    invocation: "automatic", reason: "Pinned match" });
+  assert.equal(noAssignment.candidates, undefined);
   assert.deepEqual(noAssignment.discovery.read_plan, extended.discovery.read_plan.slice(1));
   assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["published-original"]);
   const unsupportedVersion = await search(unassigned.token, args, 2);
