@@ -34,8 +34,8 @@ Only `search_skills` is changing; keep using the advertised inputs for `search_p
 - Update your installation using its guide: [Cloudflare Agents](../clients/cloudflare-agents/README.md),
   [Codex](../clients/codex/README.md), [pi](../clients/pi/README.md), [OpenClaw](../clients/openclaw/README.md),
   [oh-my-openagent](../clients/oh-my-openagent/README.md), [Gajae Code](../clients/gajae-code/README.md),
-  or the [local daemon](../local/README.md). For local Codex stdio, use the local daemon's
-  `skillar mcp-stdio` connection and an installation that advertises the two new fields.
+  or the [local daemon](../local/README.md). For local Codex stdio, follow
+  [Local daemon over stdio](../clients/codex/README.md#local-daemon-over-stdio).
 - **Team Worker and the Codex stdio bridge (`server/`):** Redeploy the Worker and rebuild
   the bridge before installing the updated loader, so that both fields are advertised.
 
@@ -47,6 +47,10 @@ Only `search_skills` is changing; keep using the advertised inputs for `search_p
 2. For the input transition, confirm the result includes a non-empty recommendation
    `reason`. An empty list or `abstained.reason` does not verify this. The separate
    single-skill or ordered-set recommendation contract is not part of this preview.
+   The team Worker and the Codex stdio bridge (`server/`) do not return `reason`.
+   For those two paths, confirm instead that the call contains both context fields
+   and no `query`, that it did not fail, and that `skills` is non-empty for a task
+   matching a published skill.
 3. When recording verification, keep the client version, connection path,
    context field names and recommendation reasons. Leave out credentials and private content.
 

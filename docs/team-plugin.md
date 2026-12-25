@@ -21,6 +21,10 @@ Create a private R2 bucket and Workers KV namespace for OAuth, and register a Gi
 
 Set `SKILLAR_SERVER_VERSION` to the verified source commit (or use `GITHUB_SHA` in CI). The generator binds the custom domain from `SKILLAR_PUBLIC_URL`. Run `node scripts/team-config.mjs` to create the ignored `worker/wrangler.team.generated.json`. Review its nonsecret values and deploy it from `worker/` only after tests and release checks pass. The source repository does not deploy automatically.
 
+Team search results list matching `skills` without a recommendation `reason`. To
+check a client after the [search input migration](search-context-migration.md#verify-from-a-fresh-client-session),
+look at the request fields and a non-empty `skills` list.
+
 ## Configure clients
 
 The checked-in Codex plugin at `plugins/skillar` contains the inert placeholder `https://skillar.example.invalid/mcp`. Before publishing your marketplace, set `plugins/skillar/.mcp.json` to your actual `https://your-host.example/mcp`, and set the marketplace metadata to your operator identity as desired. Check it with `node scripts/check-team-plugin.mjs` after updating the expected endpoint in that check or by supplying `SKILLAR_MCP_URL` to the check. The checked-in placeholder cannot reach a service.
