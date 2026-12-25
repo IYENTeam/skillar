@@ -4,10 +4,16 @@ import {
 } from "../../../shared/activity-sync.ts";
 import type { MigrationBegin, MigrationPage } from "../../../shared/activity-sync.ts";
 import { parseContentDocument } from "../../../shared/activity-content.ts";
+import type { ContentRow } from "../../../shared/activity-content.ts";
 import { contentScope, contentScopeHash, readContentScope } from "./content-consent.ts";
-import { contentDigest, storedChunkSchema, uploadedChunks } from "./content-db.ts";
+import type { GrantedContentConsent } from "./content-consent.ts";
+import { activeFence, contentDigest, storedChunkSchema, uploadedChunks } from "./content-db.ts";
+import type { StoredChunk } from "./content-db.ts";
 import type { ContentEnv } from "./content-env.ts";
-import { readChunkBytes } from "./content-objects.ts";
+import { ContentStorageError, readContentKey } from "./content-keys.ts";
+import { openChunk, readChunkBytes } from "./content-objects.ts";
+import { deviceGrants } from "./content-retention.ts";
+import type { ManagedKey } from "./crypto.ts";
 import { authorizeMigration, MigrationError } from "./migration-store.ts";
 import type { IngestPrincipal } from "./types.ts";
 
@@ -27,6 +33,78 @@ export async function readMigrationPage(
   ).bind(principal.accountId, principal.generation, principal.deviceId, begin.sourceDomain,
     page.batchId).all()).results) :
     await uploadedChunks(env.ACTIVITY, principal, { ...begin, batchId: page.batchId });
+  return verifyPage(begin, page, consent, stored, async object => {
+    const value = await readChunkBytes(env, principal, object);
+    // One page may have all 128 chunks of a snapshot, read one after another.
+    await progress?.();
+    return value;
+  }, readOnly);
+}
+
+const runChunkSchema = storedChunkSchema.and(z.object({ batch_id: z.string(), created_at: z.number() }));
+/** One Worker may keep six outbound connections open. */
+const PAGE_READERS = 6;
+
+/**
+ * Verify every staged page of one run for completion. The fence, consent and retention
+ * checks cover all pages at once, before and after the R2 reads, so the D1 calls of one
+ * request stay the same however many pages there are.
+ */
+export async function readMigrationRun(
+  env: ContentEnv, principal: IngestPrincipal, begin: MigrationBegin, pages: readonly MigrationPage[],
+) {
+  const consent = await authorizeMigration(env, principal, begin);
+  const retained = async () => {
+    await activeFence(env.ACTIVITY, principal);
+    const grants = await deviceGrants(env, principal);
+    const rows = z.array(runChunkSchema).parse((await env.ACTIVITY.prepare(
+      `SELECT batch_id,created_at,chunk_index,revision,plaintext_hash,bytes,scope_hash,object_key,
+         key_version,state
+       FROM content_uploads WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4
+         AND batch_id IN (SELECT batch_id FROM migration_pages WHERE account_id=?1 AND generation=?2
+           AND device_id=?3 AND source_domain=?4 AND snapshot_id=?5)
+       ORDER BY batch_id,chunk_index`,
+    ).bind(principal.accountId, principal.generation, principal.deviceId, begin.sourceDomain,
+      begin.snapshotId).all()).results);
+    const batches = new Map<string, z.infer<typeof runChunkSchema>[]>();
+    for (const row of rows) batches.set(row.batch_id, [...batches.get(row.batch_id) ?? [], row]);
+    for (const chunks of batches.values()) {
+      const created = Math.min(...chunks.map(chunk => chunk.created_at));
+      if (grants.expiry(begin.consentVersion, created) <= Date.now()) {
+        throw new ContentStorageError("content_expired", 409);
+      }
+    }
+    return batches;
+  };
+  const batches = await retained();
+  const keys = new Map<number, Promise<ManagedKey>>();
+  const readKey = (version: number) => {
+    let key = keys.get(version);
+    if (key === undefined) {
+      keys.set(version, key = readContentKey(env.ACTIVITY, principal, env.CONTENT_KEYRING, version));
+    }
+    return key;
+  };
+  const rows: ContentRow[] = [];
+  for (let offset = 0; offset < pages.length; offset += PAGE_READERS) {
+    const documents = await Promise.all(pages.slice(offset, offset + PAGE_READERS).map(page =>
+      verifyPage(begin, page, consent, batches.get(page.batchId) ?? [],
+        object => openChunk(env, principal, object, readKey))));
+    for (const document of documents) rows.push(...document.rows);
+  }
+  const after = await retained();
+  if (pages.some(page => after.get(page.batchId)?.some(
+    chunk => chunk.state === "purging" || chunk.state === "purged") ?? true)) {
+    throw new ContentStorageError("content_expired", 409);
+  }
+  return rows;
+}
+
+async function verifyPage(
+  begin: MigrationBegin, page: MigrationPage, consent: GrantedContentConsent,
+  stored: readonly StoredChunk[], read: (object: StoredChunk) => Promise<Uint8Array>, readOnly = false,
+) {
+  if (page.index >= begin.pageCount) throw new MigrationError("migration_conflict");
   const scopeHash = await contentScopeHash(begin);
   if (stored.length !== page.chunks.length) throw new MigrationError("migration_content_missing");
   const bytes = new Uint8Array(page.totalBytes);
@@ -39,11 +117,9 @@ export async function readMigrationPage(
         object.plaintext_hash !== part.plaintextHash || object.bytes !== part.bytes) {
       throw new MigrationError("migration_content_missing");
     }
-    const value = await readChunkBytes(env, principal, object);
+    const value = await read(object);
     bytes.set(value, offset);
     offset += value.length;
-    // One page may have all 128 chunks of a snapshot, read one after another.
-    await progress?.();
   }
   if (offset !== bytes.length || await contentDigest(bytes) !== page.contentHash) {
     throw new MigrationError("migration_conflict");
