@@ -3,7 +3,7 @@ import { CodeBlock } from "../../foundation/viewers";
 import type { TraceStep } from "../../../src/types.js";
 import { api } from "../../api";
 import { RankedCandidates } from "../../components/ranked-candidates";
-import { skillName } from "../../state";
+import { useSkillLabel } from "../../components/skill-names";
 import { foldText, evalCasePayload, formatBytes, formatCost, formatDuration, formatMs, resourcePath, searchDetail, sessionBounds, shortDigest, toolArgsPreview, MODE_LABEL, ABSTAIN_LABEL, type SearchDetail, type PromptDetail, type LoadDetail, type ReadDetail, type NativeDetail, type LlmDetail, type ToolDetail, type ErrorDetail } from "./model";
 
 function PromptBody({ detail }: { detail: PromptDetail }) {
@@ -76,9 +76,10 @@ function SearchBody({ detail }: { detail: SearchDetail }) {
 }
 
 function LoadBody({ detail }: { detail: LoadDetail }) {
+  const label = useSkillLabel();
   return (
     <p className="tl__line">
-      <span className="tl__name">{skillName(detail.uri)}</span>
+      <span className="tl__name">{label(detail.uri)}</span>
       <span className="tl__uri">{detail.uri}</span>
       {detail.manifestDigest && <span className="tl__digest" title={`명세 해시 ${detail.manifestDigest}`}>@{shortDigest(detail.manifestDigest)}</span>}
     </p>
@@ -86,11 +87,12 @@ function LoadBody({ detail }: { detail: LoadDetail }) {
 }
 
 function ReadBody({ detail }: { detail: ReadDetail }) {
+  const label = useSkillLabel();
   return (
     <p className="tl__line">
       <span className="tl__name tl__name--mono">{resourcePath(detail.skillUri, detail.uri)}</span>
       <span className="tl__meta">{formatBytes(detail.bytes)}</span>
-      {detail.skillUri && <span className="tl__meta">출처 {skillName(detail.skillUri)}</span>}
+      {detail.skillUri && <span className="tl__meta">출처 {label(detail.skillUri)}</span>}
     </p>
   );
 }

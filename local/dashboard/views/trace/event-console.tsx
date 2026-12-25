@@ -11,7 +11,7 @@ import { KIND_LABEL, formatOffset, sessionBounds } from "./model";
 import { planTimeline, type KeyedStep, type TimelineItem } from "./plan";
 import { SpanGroup } from "./timeline";
 import { useEventRoving } from "./roving";
-import { skillName } from "../../state";
+import { useSkillLabel } from "../../components/skill-names";
 
 type EventProps = Pick<ViewProps, "route" | "navigate"> & {
   readonly item: TimelineItem; readonly selected: boolean; readonly narrow: boolean;
@@ -23,6 +23,7 @@ type EventProps = Pick<ViewProps, "route" | "navigate"> & {
 };
 
 function EventRow({ item, selected, bounds, trigger, route, navigate, index, count, active, onFocus }: EventProps) {
+  const label = useSkillLabel();
   const step = item.kind === "step" ? item.step : undefined;
   const kind = step?.kind ?? "skill_span", title = step ? KIND_LABEL[step.kind] : "스킬 구간";
   const ts = item.kind === "step" ? item.step.ts : item.span.startedAt;
@@ -40,7 +41,7 @@ function EventRow({ item, selected, bounds, trigger, route, navigate, index, cou
       onClick={() => navigate({ ...route, event: item.key })}>
       <Icon name={step ? EVENT_ICON[step.kind] : "book"} /><span className="trace-event-row__kind">{title}</span>
       <code className="trace-event-row__summary" title={summary}>{summary}</code>
-      {skillUri && <span className="trace-event-row__skill pe-muted" title={skillUri}>{skillName(skillUri)}</span>}
+      {skillUri && <span className="trace-event-row__skill pe-muted" title={`${label(skillUri)}\n${skillUri}`}>{label(skillUri)}</span>}
       {status && <span className={`badge badge--${status}`}>{STATE_LABEL[status]}</span>}
       <time className="pe-muted" dateTime={new Date(ts).toISOString()}>{bounds.startedAt === undefined ? "미측정" : formatOffset(ts - bounds.startedAt)}</time>
     </button>

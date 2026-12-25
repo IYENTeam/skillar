@@ -16,20 +16,25 @@ import type { HubAttachment, HubConnection } from "./account-hub-connections.ts"
 import { readAccountChanges } from "./event-replay.ts";
 import { deletionTargetSchema } from "../../../shared/activity-deletion.ts";
 import { storedDeletion } from "./deletion-store.ts";
+import { rangeRequest } from "./report-range.ts";
+import type { ReportEnv } from "./report-types.ts";
 
 const notifySchema = eventPrincipalSchema.unwrap().pick({ accountId: true, generation: true });
 type SseWindow = { readonly endsAtMs: number; readonly nextAllowedAtMs: number };
 
 /** One object per principal.accountId; D1, not notify payloads, owns the change history. */
-export class AccountHub extends DurableObject<EventEnv> {
+export class AccountHub extends DurableObject<EventEnv & ReportEnv> {
   private readonly connections: HubConnections;
-  constructor(ctx: DurableObjectState, env: EventEnv) {
+  constructor(ctx: DurableObjectState, env: EventEnv & ReportEnv) {
     super(ctx, env);
     this.connections = new HubConnections(ctx, () => ctx.waitUntil(this.schedule()));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  fetch(request: Request): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
+    // Objects that only read batches for a report hold no connections and keep no state to serialize.
+    const range = await rangeRequest(request, this.env, this.ctx);
+    if (range !== null) return range;
     // Serialize replay cursor updates across async D1 reads, connects, renewals and notifications.
     return this.ctx.blockConcurrencyWhile(async () => {
       try { return await this.dispatch(request); }

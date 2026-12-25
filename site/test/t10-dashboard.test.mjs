@@ -80,6 +80,7 @@ async function dashboardRequests(t, fetchReport) {
     if (url === routes.devices) return Response.json({ devices: [] });
     if (url === "/api/skills") return Response.json({ revision: 1, skills: [] });
     if (url === "/api/mcp/connections") return Response.json({ resource: "https://skillar.sh/mcp", connections: [] });
+    if (url === "/api/packs/search") return Response.json({ packs: [], totalMatches: 0, offset: 0, limit: 5 });
     return fetchReport(url, init);
   });
   const { dom, container } = await mount(t, Dashboard, { signal });
@@ -229,3 +230,34 @@ test("CV-012 /dashboard/ keeps the empty skills view for the same no-source stat
   await waitFor(dom, () => container.textContent.includes("많이 읽힌 스킬"), "empty skills view");
   assert.equal(container.textContent.includes("업로드 꺼짐"), false);
 });
+
+for (const [state, respond, settled] of [
+  ["no source", () => Response.json(noSources), "업로드 꺼짐"],
+  ["source failure", () => Response.json({ error: "unavailable" }, { status: 503 }), "출처를 확인할 수 없습니다"],
+]) {
+  test(`IYEN-175 /sessions/ never shows account settings while loading or after ${state}`, async t => {
+    // Given: the source query is held
+    const held = Promise.withResolvers();
+    t.mock.method(globalThis, "fetch", async url => {
+      if (url === routes.session) return Response.json({ user });
+      if (url === routes.profiles) return held.promise;
+      return Response.json({ devices: [] });
+    });
+    const { dom, container } = await mount(t, Dashboard, { signal, emptyView: "sessions" });
+    const assertNoAccount = () => {
+      assert.equal(container.textContent.includes(user.email), false);
+      assert.equal(all(container, node => node.getAttribute("class") === "dash-account").length, 0);
+      assert.equal(all(container, node => ["search-provider", "dashboard-management"].includes(node.id)).length, 0);
+    };
+    // When: pending
+    await waitFor(dom, () => container.textContent.includes("출처 확인 중"), "pending sources");
+    // Then
+    assertNoAccount();
+    assert.equal(all(container, node => node.getAttribute("role") === "status").length, 1);
+    // When: settled
+    held.resolve(respond());
+    await waitFor(dom, () => container.textContent.includes(settled), state);
+    // Then
+    assertNoAccount();
+  });
+}

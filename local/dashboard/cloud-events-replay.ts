@@ -12,7 +12,8 @@ export type ReplayRest = {
 };
 export type ReplaySink = {
   readonly onSession: (row: SessionListRow) => void;
-  readonly onRefresh: () => void;
+  /** `initial` marks the first head read: nothing is known to have changed. */
+  readonly onRefresh: (initial?: boolean) => void;
 };
 
 /** Cursor-ordered application of invalidations: dedupe, gap fill through REST, generation and resync resets. */
@@ -80,7 +81,7 @@ export class ReplayEngine {
       this.cursor = target;
       // Initial reports may have pinned an older source revision before this head was read.
       // Reconcile after adopting the baseline; mounted views cancel superseded reads.
-      this.sink.onRefresh();
+      this.sink.onRefresh(true);
       return;
     }
     let cursor = this.cursor;

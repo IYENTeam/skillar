@@ -3,6 +3,9 @@ import test from "node:test";
 import { privatePackCreateSchema } from "../../shared/dist/private-packs.js";
 import { DashboardRequestError } from "../src/dashboard/api.ts";
 import { publishPrivatePack, readPrivatePacks, readPrivatePackStatus } from "../src/dashboard/pack-api.ts";
+import { act, buttonNamed, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
+
+const { PrivatePacks } = await loadViews('export { PrivatePacks } from "./site/src/dashboard/packs.tsx";');
 
 const requestId = "e7c84b91-144d-4f4c-99d8-8a9495d568aa";
 const digest = "a".repeat(64), previous = "b".repeat(64);
@@ -119,4 +122,35 @@ test("pack listing is an explicit bounded read rather than a polling loop", asyn
   assert.equal(calls[0].url, "/api/packs/search");
   assert.deepEqual(calls[0].body, { mode: "explicit", query: "", offset: 0, limit: 5 });
   assert.equal(result.totalMatches, 0);
+});
+
+const listedPack = {
+  ...create.definition, uri: published.uri, digest, publication_status: "published",
+  created_by: "synthetic", created_at: 1, updated_by: "synthetic", updated_at: 1,
+};
+
+test("the pack panel lists published packs as soon as it opens", async t => {
+  // Given one published pack.
+  const calls = response(t, 200, { packs: [listedPack], totalMatches: 1, offset: 0, limit: 5 }), totals = [];
+  // When the panel opens without any click.
+  const { dom, container } = await mount(t, PrivatePacks, { signal: signal(), onUnauthorized() {}, onTotal: total => totals.push(total) });
+  await waitFor(dom, () => container.textContent.includes("Synthetic pack"), "pack list");
+  // Then the list and the tab count come from one read.
+  assert.equal(calls.length, 1);
+  assert.deepEqual(totals, [1]);
+});
+
+test("a failed first pack read offers a retry that loads the list", async t => {
+  // Given a service that fails once.
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async () => ++reads === 1 ? Response.json({ error: "unavailable" }, { status: 503 }) :
+    Response.json({ packs: [listedPack], totalMatches: 1, offset: 0, limit: 5 }));
+  const { dom, container } = await mount(t, PrivatePacks, { signal: signal(), onUnauthorized() {} });
+  await waitFor(dom, () => buttonNamed(container, "다시 시도")[0], "retry");
+  assert.ok(container.textContent.includes("비공개 팩 목록을 불러오지 못했습니다."));
+  // When the user retries.
+  await act(() => buttonNamed(container, "다시 시도")[0].click());
+  // Then the list replaces the failure.
+  await waitFor(dom, () => container.textContent.includes("Synthetic pack"), "pack list");
+  assert.equal(buttonNamed(container, "다시 시도").length, 0);
 });

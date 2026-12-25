@@ -3,19 +3,20 @@
 // 이벤트) 시각은 별도 열로만 보이며 시작으로 읽히지 않게 한다. 요청문·상태·토큰·자동 실행·소요 시간은
 // 이 색인에 없으므로 열 자체를 두지 않는다(값을 지어내지 않는다). 본문은 리포트 화면 링크로만 연다.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { SESSION_EVENT_DETAILS_MAX, type SessionEventDetailsItem } from "../../../shared/activity-dashboard";
 import { ApiError } from "../api";
 import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "../cloud";
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
 import { Icon } from "../components/icons";
 import { installStyles } from "../charts/sankey";
-import { Tag } from "../foundation/controls/labels";
 import { IconButton } from "../foundation/controls/buttons";
 import { TimePeriodSelect } from "../foundation/controls/date-range";
 import { TableRow, TableToolbar } from "../foundation/table/parts";
 import { tableStyles } from "../foundation/table/styles";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
+import { useSkillNames } from "../components/skill-names";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
-import { formatRelative, kstActivityWindow } from "../time";
+import { formatActivity, kstActivityWindow, kstDay } from "../time";
 import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
@@ -23,6 +24,7 @@ type EventRow = SessionIndexEvents["events"][number];
 export const PAGE_SIZE = 7;
 
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const day = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 export const runtimeLabel = (runtime: string | null): string =>
   runtime === null || runtime === "unknown" ? "실행 환경 미제공" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
@@ -33,8 +35,8 @@ export const KIND_LABEL: Record<string, string> = {
 };
 export const kindLabel = (kind: string | null): string => kind === null ? "종류 알 수 없음" : KIND_LABEL[kind] ?? kind;
 
-/** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. select는 리포트(본문) 화면이 쓰는 출처를 바꾼다. */
-export type HostedSources = { readonly sources: readonly SourceIndex[]; readonly select: (key: string) => void };
+/** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. */
+export type HostedSources = { readonly sources: readonly SourceIndex[] };
 let registry: HostedSources | undefined;
 const listeners = new Set<() => void>();
 export function configureHostedSources(next: HostedSources | undefined): void {
@@ -67,7 +69,7 @@ installStyles("hosted-sessions", `
 .hs-shortcut input{accent-color:var(--accent);margin:0}
 .hs-src{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs-counts{font-variant-numeric:tabular-nums}
-.hs-skills{display:flex;flex-wrap:wrap;gap:4px}
+.hs-skills{display:block;min-width:0;padding-inline-end:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--lf-font-mono,monospace)}
 .hs-pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;font-size:12px;color:var(--ink-2)}
 .hs-rows{font-size:11px;color:var(--ink-3);text-align:right}
 .session-table .cell-hscounts{width:12%}
@@ -84,12 +86,17 @@ installStyles("hosted-sessions", `
 .hs-timeline button{display:flex;align-items:center;gap:12px;width:100%;padding:8px;min-height:44px;text-align:left;border:0;border-bottom:1px solid var(--lf-border);background:transparent;color:inherit}
 .hs-timeline button[aria-pressed=true]{background:var(--lf-muted);box-shadow:inset 2px 0 var(--accent)}
 .hs-timeline time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.hs-timeline .hs-event-badge{flex:none}
+.hs-timeline-date{margin:0;padding:12px 8px 6px;border-bottom:1px solid var(--lf-border);color:var(--ink-2);font-size:14px}
+.hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);color:var(--ink)}
 @media(max-width:767px){.hs-detail-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:639px){
   .session-table.hs-table tr{display:grid;grid-template-columns:minmax(88px,42%) minmax(0,1fr);gap:4px 8px;padding:12px 4px}
   .session-table-frame.lf-table-surface .session-table.hs-table td{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-height:20px}
   .session-table.hs-table td::before{content:attr(data-label);color:var(--ink-2)}
   .session-table.hs-table td .rowlink{min-height:44px}
+  .hs-timeline button{flex-wrap:wrap;align-content:center}
+  .hs-event-text{flex-basis:100%;font-family:inherit;font-weight:700}
 }
 
 `);
@@ -114,21 +121,26 @@ function decodeCursor(value: string | undefined): MergedCursor | null {
   } catch { return null; }
 }
 
-let catalogNames: ReadonlyMap<string, string> | undefined;
-/** 보관함 스킬 이름표(같은 출처 /api/skills). 못 읽으면 빈 표로 두고 이름 대신 "비공개 스킬 …"을 보인다. */
-function useSkillNames(): ReadonlyMap<string, string> {
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(catalogNames ?? new Map());
-  useEffect(() => {
-    if (catalogNames !== undefined) return;
-    const controller = new AbortController();
-    fetch("/api/skills", { credentials: "same-origin", signal: controller.signal }).then(r => r.ok ? r.json() : Promise.reject(new Error("skills"))).then((body: unknown) => {
-      const list = (body as { skills?: { skillId?: unknown; name?: unknown }[] }).skills ?? [];
-      catalogNames = new Map(list.flatMap(item => typeof item.skillId === "string" && typeof item.name === "string" ? [[item.skillId, item.name] as const] : []));
-      setNames(catalogNames);
-    }, () => undefined);
-    return () => controller.abort();
-  }, []);
-  return names;
+const detailKindOf = (event: EventRow) =>
+  event.kind === "search" || event.kind === "read_file" || event.kind === "load" ? event.kind : null;
+const DETAILS_RETRY_MS = 1000;
+/** Asking again can help after a timeout, a lost connection or a server error, not after a refusal. */
+const isTemporary = (error: unknown) => !(error instanceof ApiError && error.status >= 400 && error.status < 500);
+/** What a timeline row may add: the search text or the skill name. Without a real value the row stays as it is. */
+function eventText(item: SessionEventDetailsItem | undefined, names: ReadonlyMap<string, string>): string | undefined {
+  if (item?.state !== "ok") return undefined;
+  if (item.detail.kind === "search") return item.detail.value.trim() || undefined;
+  // A private skill is named as in the session list. Other addresses name the skill only by the folder that holds SKILL.md.
+  return item.skillUri !== undefined && (skillKey(item.skillUri) !== item.skillUri || /[^/]\/SKILL\.md$/i.test(item.skillUri))
+    ? hostedSkillLabel(item.skillUri, names) : undefined;
+}
+
+/** 행 높이를 고르게 두려고 한 개만 글자로 보인다(스킬 필터 중이면 그 스킬). 나머지 이름은 title에 둔다. */
+function ReadSkill({ skills, filtered, names }: { readonly skills: Row["skills"]; readonly filtered: string | undefined; readonly names: ReadonlyMap<string, string> }) {
+  const labels = [...new Map(skills.map(s => [skillKey(s.skillId), s.skillId])).values()]
+    .sort((a, b) => Number(filtered !== undefined && b.includes(filtered)) - Number(filtered !== undefined && a.includes(filtered)))
+    .map(id => hostedSkillLabel(id, names));
+  return <span className="hs-skills" title={labels.join(", ")}>{labels[0]}</span>;
 }
 
 export function HostedSessionsView({ route, navigate }: ViewProps) {
@@ -271,7 +283,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
           <table className="sessions session-table hs-table" data-density={route.density ?? "compact"}>
             <caption className="sr-only">세션 기록. 최근 활동이 늦은 순입니다.</caption>
             <thead><tr>
-              <th scope="col" className="cell-hsactive" aria-sort="descending">최근 활동</th>
+              <th scope="col" className="cell-hsactive" aria-sort="descending">최근 활동 <span aria-hidden="true">↓</span></th>
               <th scope="col" className="cell-hsruntime">실행 환경</th>
               <th scope="col" className="cell-hssource">출처</th>
               <th scope="col" className="cell-hscounts">검색</th>
@@ -280,13 +292,13 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
             </tr></thead>
             <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
               <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
-                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatRelative(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
+                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatActivity(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
               <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">{runtimeLabel(row.runtime)}</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
               <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
               <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
               <td className="cell-hscounts hs-counts" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>
               <td className="cell-hsskills" data-label="읽은 스킬">{row.skills.length === 0 ? <span className="hs-unknown" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
-                : <span className="hs-skills">{[...new Map(row.skills.map(s => [skillKey(s.skillId), s])).values()].map(s => <Tag key={skillKey(s.skillId)} text={hostedSkillLabel(s.skillId, skillNames)} />)}</span>}</td>
+                : <ReadSkill skills={row.skills} filtered={skillId} names={skillNames} />}</td>
             </TableRow>)}</tbody>
           </table>
         </div>}
@@ -299,13 +311,14 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
       </div>
     </div>
   </section>
-  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} label={labelOf} select={hosted.select} />}
+  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} />}
   </>;
 }
 
-function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<ViewProps, "route" | "navigate"> & {
+function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pick<ViewProps, "route" | "navigate"> & {
   readonly row?: Row; readonly peek: string; readonly index: ReturnType<typeof createMergedSessionIndex>;
-  readonly label: (key: string) => string; readonly select: (key: string) => void;
+  readonly skillNames: ReadonlyMap<string, string>;
+  readonly label: (key: string) => string;
 }) {
   const now = Date.now();
   const { source, sessionId } = splitPeek(peek);
@@ -341,10 +354,13 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
   }, [index, source, sessionId, request]);
   const load = (next: SessionIndexEvents["nextCursor"]) => { setState("loading"); setRequest({ cursor: next }); };
   const close = () => navigate({ ...route, peek: undefined, event: undefined });
-  const report = buildHash({ ...route, view: "trace", sessionId, peek: undefined, event: undefined });
+  const report = buildHash({ ...route, view: "trace", sessionId, source, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
+  // The heading has the day of the last event, so the first row shows its own date when the session began on another day.
+  const lastEventMs = row?.lastEventMs ?? events.at(-1)?.timestampMs;
+  const severalDays = events[0] !== undefined && lastEventMs !== undefined && kstDay(events[0].timestampMs) !== kstDay(lastEventMs);
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
-  const detailKind = active?.kind === "search" || active?.kind === "read_file" || active?.kind === "load" ? active.kind : null;
+  const detailKind = active === undefined ? null : detailKindOf(active);
   const eventKey = active?.entityKey;
   const eventTime = active?.timestampMs;
   const [detail, setDetail] = useState<{ key: string; time: number; kind: string; result: EventDetailResult }>();
@@ -360,6 +376,40 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
     return () => controller.abort();
   }, [index, source, sessionId, eventKey, eventTime, detailKind]);
   const activeDetail = detail?.key === eventKey && detail?.time === eventTime && detail?.kind === detailKind ? detail : undefined;
+  // Row texts arrive after the rows, one page at a time. undefined means a row was asked for and has none.
+  const [rowDetails, setRowDetails] = useState<ReadonlyMap<string, SessionEventDetailsItem | undefined>>(new Map());
+  const failedOnce = useRef(new Set<string>());
+  // An event whose time moved between two pages is listed twice; the later entry is the current one.
+  const pending = [...new Map(visible.map(event => [event.entityKey, event])).values()]
+    .filter(event => detailKindOf(event) !== null && !rowDetails.has(event.entityKey)).slice(0, SESSION_EVENT_DETAILS_MAX);
+  const pendingKey = JSON.stringify(pending.map(event => event.entityKey));
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const publish = (items: readonly SessionEventDetailsItem[]) => {
+      if (controller.signal.aborted) return;
+      const found = new Map(items.map(item => [item.entityKey, item]));
+      // Deferred rows stay pending for the next request, as long as this one settled another row.
+      const settled = pending.filter(event => found.get(event.entityKey)?.state !== "deferred");
+      setRowDetails(current => new Map([...current, ...(settled.length > 0 ? settled : pending)
+        .map(event => [event.entityKey, found.get(event.entityKey)] as const)]));
+    };
+    const ask = () => {
+      index.eventDetails(source, sessionId, pending.flatMap(event => {
+        const kind = detailKindOf(event);
+        return kind === null ? [] : [{ entityKey: event.entityKey, timestampMs: event.timestampMs, kind }];
+      }), controller.signal).then(result => publish(result.events), error => {
+        if (controller.signal.aborted) return;
+        const again = isTemporary(error) && pending.every(event => !failedOnce.current.has(event.entityKey));
+        for (const event of pending) failedOnce.current.add(event.entityKey);
+        if (again) retry = setTimeout(ask, DETAILS_RETRY_MS);
+        else publish([]);
+      });
+    };
+    ask();
+    return () => { controller.abort(); clearTimeout(retry); };
+  }, [index, source, sessionId, pendingKey]);
   const eventName = (event: EventRow) => event.kind === "search" ? "스킬 검색" : kindLabel(event.kind);
   const eventBadge = (event: EventRow) => {
     const kind = event.kind === "search" ? "search" : event.kind === "load" || event.kind === "read_file" ? "read" : "other";
@@ -373,7 +423,7 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
     <p className="hs-detail-meta">
       <span className="hs-detail-context">
         <span className="hs-detail-source" title={label(source)}>{label(source)}</span>
-        {row && <> <span>· {full(row.lastEventMs)}</span></>}
+        {row && <> <span>· <time dateTime={new Date(row.lastEventMs).toISOString()} title={full(row.lastEventMs)}>{day(row.lastEventMs)}</time></span></>}
       </span>{" "}
       <span className="hs-detail-id">· 세션 <code>{sessionId.slice(0, 8)}</code>
         <button type="button" className="hs-copy-id" aria-label="전체 세션 ID 복사" title={copyMessage || "전체 세션 ID 복사"} onClick={copySessionId}>
@@ -393,20 +443,26 @@ function HostedPeek({ route, navigate, row, peek, index, label, select }: Pick<V
         {state === "loading" && <StatusMessage level="DEFAULT" announce message="이벤트 불러오는 중…" />}
         {state === "failed" && <Alert variant="destructive" announce action={<button type="button" className="btn" onClick={() => load(request.cursor)}>다시 시도</button>}>이벤트를 불러오지 못했습니다</Alert>}
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
-        <ol className="hs-timeline">{visible.map(event => <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
+        <ol className="hs-timeline">{visible.map((event, at) => {
+          const text = eventText(rowDetails.get(event.entityKey), skillNames);
+          const previous = visible[at - 1];
+          const newDay = previous === undefined ? severalDays || kstDay(event.timestampMs) !== kstDay(lastEventMs!) : kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
+          return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
+          {newDay && <p className="hs-timeline-date"><time dateTime={new Date(event.timestampMs).toISOString()}>{day(event.timestampMs)}</time></p>}
           <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
             <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time>{eventBadge(event)}
+            {text !== undefined && <span className="hs-event-text">{text}</span>}
           </button>
-        </li>)}</ol>
+        </li>; })}</ol>
         {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
         {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
-          {activeDetail?.result.skillName !== undefined && <><dt>스킬 이름</dt><dd>{activeDetail.result.skillName}</dd></>}
+          {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
           {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
-      <footer className="hs-detail-footer"><a className="pe-button" onClick={() => select(source)} href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
+      <footer className="hs-detail-footer"><a className="pe-button" href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
     </div>
   </section>;
 }

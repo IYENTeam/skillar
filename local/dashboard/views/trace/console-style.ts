@@ -24,6 +24,10 @@ export function traceConsoleStyles() {
 .trace-event-row[aria-selected=true]{box-shadow:none;background:var(--lf-muted)}
 .trace-event-row__kind{flex:none}.trace-event-row__summary{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .trace-event-row time{flex:none;font-size:12px;white-space:nowrap}
+/* 스킬 이름은 항상 한 줄. 읽기 행의 요약은 이름을 되풀이할 뿐이라 세션 상세 타임라인처럼 이름이 그 자리를 쓴다. */
+.trace-event-row__skill{flex:0 1 auto;max-width:35%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.trace-event-row[data-event-kind=load]:has(>.trace-event-row__skill)>.trace-event-row__summary{display:none}
+.trace-event-row[data-event-kind=load]>.trace-event-row__skill{flex:1 1 0;max-width:none}
 .session-peek .trace-summary .trace__title{font-size:var(--lf-text-sm)}.session-peek .trace-summary__line>[data-fact=started]{display:none}
 .trace-console [hidden]{display:none!important}
 .event-console{min-width:0}.event-console__tabs{display:flex;gap:4px}.event-inspector__tabs [aria-selected=true]{background:var(--lf-muted)}
@@ -84,7 +88,7 @@ export function traceConsoleStyles() {
 .trace-summary__reads .pe-pill__digest{color:var(--lf-muted-foreground);margin-inline-start:var(--s-1)}
 .trace .trace-event-row{height:var(--lf-control-height);min-height:var(--lf-control-height);padding:0;gap:var(--lf-space-2);background:var(--lf-background);border-color:var(--lf-border);font:var(--lf-weight-regular) var(--lf-text-lg)/var(--lf-space-6) var(--lf-font-sans);color:var(--lf-foreground)}
 @media(hover:hover){.trace .trace-event-row:hover{background:var(--lf-accent)}}
-.trace .trace-event-row__kind{font-size:var(--lf-text-sm);line-height:var(--lf-leading-sm)}
+.trace :is(.trace-event-row__kind,.trace-event-row__skill){font-size:var(--lf-text-sm);line-height:var(--lf-leading-sm)}
 .trace .trace-event-row>.pe-icon{width:var(--trace-icon-size);height:var(--trace-icon-size);color:var(--trace-kind-line)}
 .trace :is([role=treeitem],[role=gridcell]){border:0;border-color:var(--lf-border)}
 .trace .event-console__tabs>[role=tab]{border-color:var(--lf-border)}

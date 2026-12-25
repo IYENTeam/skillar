@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceStep, SessionSkillReportDto } from "../../src/types.js";
-import { api, ApiError, type SessionListRow } from "../api";
+import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
+import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow } from "../api";
+import { PartialNotice } from "../components/analysis";
 import { UnresolvedLoadNotice } from "../components/skill-evidence";
+import { namedReport, namedStep, SkillNames, useSkillNames } from "../components/skill-names";
 import { buildHash, type ViewProps } from "../state";
 import { sessionBounds, traceCounts } from "./trace/model";
 import { createTimelineKeys } from "./trace/plan";
@@ -28,6 +31,15 @@ function NotFound({ sessionId, backHref, embedded }: { sessionId: string; backHr
   );
 }
 
+function Expired({ sessionId, backHref, embedded }: { sessionId: string; backHref: string; readonly embedded: boolean }) {
+  return (
+    <section className="trace pe-console empty--trace">
+      <Header sessionId={sessionId} embedded={embedded} />
+      <EmptyState title={retentionCopy.all} action={<a className="pe-button" href={backHref}>세션으로 돌아가기</a>} />
+    </section>
+  );
+}
+
 const STYLE_ID = "skillar-trace-style";
 
 function ensureStyles() {
@@ -48,9 +60,11 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   const [row, setRow] = useState<SessionListRow>();
   const [report, setReport] = useState<SessionSkillReportDto>();
   const [error, setError] = useState<string>();
+  const [expired, setExpired] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(true);
   const lastReport = useRef<SessionSkillReportDto | undefined>(undefined);
+  const skillNames = useSkillNames();
 
   useEffect(() => {
     setSteps(undefined);
@@ -58,17 +72,26 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
     setReport(undefined);
     lastReport.current = undefined;
     setError(undefined);
+    setExpired(false);
   }, [sessionId]);
 
   useEffect(() => {
     let cancelled = false;
     setBusy(true);
-    Promise.all([api.trace(sessionId), api.sessions({}),
+    // The list reads the whole source and may be too large although this session is not.
+    const list = api.sessions({}).then(rows => ({ rows, tooLarge: undefined }), (reason: unknown) => {
+      if (!isTooLarge(reason)) throw reason;
+      return { rows: undefined, tooLarge: reason };
+    });
+    Promise.all([api.trace(sessionId), list,
       Promise.allSettled([api.skillReport(sessionId, { automated: "include" })])])
-      .then(([trace, rows, skillReport]) => {
+      .then(([trace, { rows, tooLarge }, skillReport]) => {
         if (cancelled) return;
+        // Without the list an empty trace does not prove that the session is unknown.
+        if (rows === undefined && trace.length === 0) throw tooLarge;
+        setExpired(false);
         setSteps(trace);
-        setRow(rows.find((r) => r.id === sessionId));
+        if (rows !== undefined) setRow(rows.find((r) => r.id === sessionId));
         const result = skillReport[0];
         switch (result.status) {
           case "fulfilled":
@@ -77,14 +100,16 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
             setError(undefined);
             break;
           case "rejected":
-            if (lastReport.current !== undefined) setError("보고서를 새로 고치지 못했습니다. 마지막으로 확인한 보고서를 표시합니다.");
+            if (lastReport.current !== undefined) setError(isTooLarge(result.reason) ? reportPressureCopy : "보고서를 새로 고치지 못했습니다. 마지막으로 확인한 보고서를 표시합니다.");
             else setError(undefined);
             break;
           default: { const exhaustive: never = result; return exhaustive; }
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : "추적 기록을 불러오지 못했습니다");
+        if (cancelled) return;
+        if (isExpired(err)) { setExpired(true); setError(undefined); return; }
+        setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : isTooLarge(err) ? reportPressureCopy : "추적 기록을 불러오지 못했습니다");
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [sessionId, refresh]);
@@ -94,12 +119,14 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
     setRefresh((n) => n + 1);
   }, [live.seq, sessionId]);
 
+  const retryable = error !== reportPressureCopy;
+  if (expired) return <Expired sessionId={sessionId} backHref={backHref} embedded={embedded} />;
   if (steps === undefined) {
     return (
       <section className="trace pe-console" aria-busy={busy}>
-        <Header sessionId={sessionId} steps={[]} embedded={embedded} />
+        <Header sessionId={sessionId} embedded={embedded} />
         {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
-        {error && <Alert variant="destructive" announce action={<button type="button" className="btn"
+        {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
           onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>{error}</Alert>}
       </section>
     );
@@ -108,21 +135,24 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
 
   const bounds = sessionBounds(steps, row);
   const counts = traceCounts(steps);
-  const source = timelineKeys(steps);
-  if (presentation === "peek") return <section className="trace pe-console" aria-busy={busy}>
-    <SessionSummary sessionId={sessionId} steps={steps} row={row} peek embedded backHref={backHref} />
-    {error && <Alert variant="destructive" announce action={<button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
+  const source = timelineKeys(steps).map(item => ({ ...item, step: namedStep(item.step, skillNames) }));
+  const partial = isPartial(steps) || isPartial(report);
+  if (presentation === "peek") return <SkillNames.Provider value={skillNames}><section className="trace pe-console" aria-busy={busy}>
+    <SessionSummary sessionId={sessionId} steps={steps} row={row} peek embedded backHref={backHref} partial={partial} />
+    {partial && <PartialNotice />}
+    {error && <Alert variant="destructive" announce action={retryable && <button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
     <CompactTree items={source} startedAt={bounds.startedAt} endedAt={bounds.endedAt} route={route} navigate={navigate} />
-  </section>;
+  </section></SkillNames.Provider>;
   return (
-    <section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
-      {error && <Alert variant="destructive" announce action={<button type="button" className="btn"
+    <SkillNames.Provider value={skillNames}><section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
+      {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
         onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>실시간 갱신 실패: {error}</Alert>}
-      <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} />
+      <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial} />
+      {partial && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
-      {report && <UnresolvedLoadNotice loads={report.unattributedLoads} />}
-      {counts.searches === 0 && (report?.unattributedLoads.count ?? 0) === 0 && <NeverConsulted counts={counts} />}
-      <EventConsole source={source} report={report} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
-    </section>
+      {report && <UnresolvedLoadNotice loads={report.unattributedLoads} names={skillNames} />}
+      {!partial && counts.searches === 0 && (report?.unattributedLoads.count ?? 0) === 0 && <NeverConsulted counts={counts} />}
+      <EventConsole source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
+    </section></SkillNames.Provider>
   );
 }

@@ -30,8 +30,8 @@ Keep this host's existing mcp.servers.skillar connection, endpoint, authenticati
 tool filter and event-log configuration. Follow that connection's own login or
 credential management instructions; do not run the default OAuth bridge login.
 
-Prerequisite: the existing connection exposes search_skills, load_skill and
-read_skill_file. Probe it with openclaw mcp probe skillar --json. Installation does
+Prerequisite: the existing connection exposes search_skills (with current_task and
+next_action), load_skill and read_skill_file. Probe it with openclaw mcp probe skillar --json. Installation does
 not upgrade the remote service or add missing capabilities to an old adapter.
 
 Install this directory with OpenClaw's native plugin manager and inspect

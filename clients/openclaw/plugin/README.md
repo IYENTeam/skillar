@@ -12,8 +12,15 @@ Use Bun 1.4.5+ and OpenClaw on macOS or Linux. From the Skillar checkout:
 ```sh
 bun clients/openclaw/prepare-oauth.mjs --output /new/skillar-bundle --endpoint https://your-host.example/mcp
 openclaw plugins install /new/skillar-bundle
+openclaw config set hooks.internal.enabled true
 node "$HOME/.openclaw/extensions/skillar-openclaw/scripts/bridge.mjs" --login
 ```
+
+The `hooks.internal.enabled` line turns on the bootstrap hook that tells the agent
+to search before a task. Without it the plugin installs and signs in, but the agent
+does not search unless you ask it to. It enables OpenClaw's internal hooks as a
+whole, so review your other hooks first with `openclaw hooks list`. Restart the
+Gateway afterwards.
 
 The login command in the installed bundle downloads the pinned `mcp-remote@0.14.3` package if necessary, opens browser OAuth for a GitHub account allowed by the configured deployment, and lists the remote MCP tools. Complete sign-in before starting the agent. Credentials stay in
 `<OpenClaw state directory>/skillar/auth`, outside the replaceable plugin folder.
@@ -25,6 +32,7 @@ For a named profile, keep installation, sign-in and the Gateway together:
 
 ```sh
 openclaw --profile team plugins install /new/skillar-bundle
+openclaw --profile team config set hooks.internal.enabled true
 node "$HOME/.openclaw-team/extensions/skillar-openclaw/scripts/bridge.mjs" --login
 openclaw --profile team plugins inspect skillar-openclaw
 ```
@@ -59,9 +67,9 @@ openclaw hooks list --json
 
 The bootstrap hook appends discovery guidance to the in-memory `AGENTS.md`
 entry while preserving existing content. It does not edit workspace files or
-perform network requests itself. Internal hooks must be enabled by your
-OpenClaw configuration for automatic guidance; if disabled, invoke the `skillar`
-skill explicitly. Model adherence is not guaranteed.
+perform network requests itself. It runs only while `hooks.internal.enabled` is
+`true` (see [Install and sign in](#install-and-sign-in)); if you keep internal
+hooks disabled, invoke the `skillar` skill explicitly. Model adherence is not guaranteed.
 
 Existing `plugins.allow`, `hooks.internal`, skill filters and tool policies
 continue to apply. If a plugin allowlist is configured, include `skillar-openclaw`

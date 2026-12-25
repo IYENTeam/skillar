@@ -24,22 +24,31 @@ export type ToolDeps = {
   packs?: PrivatePackAccess;
 };
 
-export const searchSchema = z.object({
-  query: z.string().max(2048).optional(),
+const listedFields = z.object({
   current_task: z.string().trim().min(1).max(1024).optional().describe("What you are doing and why, including relevant code and environment. Do not include secrets or conversation history."),
   next_action: z.string().trim().min(1).max(1024).optional().describe("The concrete action you will take next. Do not include secrets or conversation history."),
   mode: z.enum(["discovery", "automatic", "explicit"]).default("discovery"),
   limit: z.number().int().min(1).max(50).default(5),
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).strict().refine(({ query, current_task, next_action }) =>
-  (current_task === undefined && next_action === undefined) ||
-  (query === undefined && current_task !== undefined && next_action !== undefined),
-  "Send either query or both current_task and next_action.");
+});
+
+/** `query` stays accepted but unlisted until the cutoff; it is dropped when both context fields arrive. */
+export const searchSchema = z.preprocess(
+  value => {
+    const input = value as Record<string, unknown> | null;
+    if (input?.current_task === undefined || input.next_action === undefined) return value;
+    const { query: _query, ...rest } = input;
+    return rest;
+  },
+  listedFields.extend({ query: z.string().max(2048).optional() }).strict().refine(
+    ({ current_task, next_action }) => (current_task === undefined) === (next_action === undefined),
+    "Send current_task and next_action together."),
+);
 
 export const SEARCH_TOOL = {
   name: "search_skills",
-  description: `Find local skills for the current task without reading their bodies. The configured provider selects candidates from task context and skill metadata. Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
-  inputSchema: z.toJSONSchema(searchSchema, { target: "draft-2020-12", io: "input" }),
+  description: `Find local skills for the current task without reading their bodies. The configured provider selects candidates from task context and skill metadata. Always send current_task and next_action together. Returns ranked candidates and a trace_id; read a chosen SKILL.md URI with the host's resource reader.`,
+  inputSchema: z.toJSONSchema(listedFields, { target: "draft-2020-12", io: "input" }),
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
 

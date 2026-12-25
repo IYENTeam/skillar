@@ -10,4 +10,4 @@ export function shortKstDate(milliseconds: number): string {
   return `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 }
 
-export { formatRelative } from "../../local/dashboard/time.ts";
+export { formatActivity, formatRelative } from "../../local/dashboard/time.ts";

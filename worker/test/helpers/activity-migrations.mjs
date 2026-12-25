@@ -100,7 +100,7 @@ export async function fixture(t, options = {}) {
       ACCOUNTS: { type: "d1", name: "migration-accounts" },
       ACTIVITY_RAW: { type: "r2", name: "migration-content" },
       ...options.env,
-    }, exports: {},
+    }, exports: options.exports ?? {},
   } }] });
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("ACTIVITY");

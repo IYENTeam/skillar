@@ -7,17 +7,35 @@ import { privatePackLoadSchema } from "../../../shared/private-packs.ts";
 import { searchEntrySchema } from "../private-skills/contracts.ts";
 
 /** Matches Local's search tool input, without altering the P10 transport. */
-export const mcpSearchSchema = z.strictObject({
-  query: z.string().max(2048).optional(),
+const listedSearchFields = z.object({
   current_task: z.string().trim().min(1).max(1024).optional().describe("What you are doing and why, including relevant code and environment. Do not include secrets or conversation history."),
   next_action: z.string().trim().min(1).max(1024).optional().describe("The concrete action you will take next. Do not include secrets or conversation history."),
   mode: z.enum(["discovery", "automatic", "explicit"]).default("discovery"),
   limit: z.number().int().min(1).max(50).default(5),
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-}).refine(({ query, current_task, next_action }) =>
-  (current_task === undefined && next_action === undefined) ||
-  (query === undefined && current_task !== undefined && next_action !== undefined),
-  "Send either query or both current_task and next_action.").readonly();
+});
+/** `query` stays accepted but unlisted until the cutoff; it is dropped when both context fields arrive. */
+export const mcpSearchSchema = z.preprocess(
+  value => {
+    const input = value as Record<string, unknown> | null;
+    if (input?.current_task === undefined || input.next_action === undefined) return value;
+    const { query: _query, ...rest } = input;
+    return rest;
+  },
+  z.strictObject({ ...listedSearchFields.shape, query: z.string().max(2048).optional() }).refine(
+    ({ current_task, next_action }) => (current_task === undefined) === (next_action === undefined),
+    "Send current_task and next_action together."),
+).readonly();
+/** Validates like mcpSearchSchema while tools/list shows only the listed fields. */
+export const mcpSearchToolSchema = {
+  "~standard": {
+    ...mcpSearchSchema["~standard"],
+    jsonSchema: {
+      input: () => z.toJSONSchema(listedSearchFields, { target: "draft-2020-12", io: "input" }),
+      output: () => z.toJSONSchema(listedSearchFields, { target: "draft-2020-12", io: "output" }),
+    },
+  },
+};
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
   candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({
     reason: z.string().min(1).max(240).optional(),

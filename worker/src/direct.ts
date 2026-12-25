@@ -6,7 +6,7 @@ import { ReleaseError } from "./r2-objects.ts";
 import { canonicalUri, mimeType, readDirectory, readResource, readSnapshot, resolveAlias } from "./release-reader.ts";
 import { skillWrite, writeTools } from "./skill-writer.ts";
 import { publisherFetch } from "./release-publisher.ts";
-import { readTools, skillRead } from "./skill-tools.ts";
+import { listedReadTools, readTools, skillRead } from "./skill-tools.ts";
 
 export interface DirectEnv extends ProviderSettings {
   SKILLS_BUCKET: R2Bucket;
@@ -99,7 +99,7 @@ export async function serveMcp(request: Request, env: DirectEnv, trusted?: { can
       instructions: "Remote workflow skills and native packs. When a pack is requested or a multi-skill workflow helps, discover with search_packs and combine selected URIs with load_pack; choose members before loading bodies. Discover skill metadata with skills/list, load a selected manifest with skills/get, then read supporting resources only when needed. Keep the returned commit in params._meta['app.skillar/commit'] for subsequent resource reads.",
     });
     if (rpc.method === "ping") return respond({});
-    if (rpc.method === "tools/list") return respond({ tools: [...(native ? [...readTools, ...packReadTools] : []), ...(canWrite ? [...writeTools, ...packWriteTools] : [])] });
+    if (rpc.method === "tools/list") return respond({ tools: [...(native ? [...listedReadTools, ...packReadTools] : []), ...(canWrite ? [...writeTools, ...packWriteTools] : [])] });
     if (rpc.method === "tools/call") {
       if (native && packReadTools.some(tool => tool.name === params.name)) {
         try { return respond({ content: [{ type: "text", text: JSON.stringify(await packRead(env.SKILLS_BUCKET, String(params.name), params.arguments ?? {}, url.origin, serverInfo.version)) }], isError: false }); }

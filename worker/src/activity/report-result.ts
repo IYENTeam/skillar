@@ -1,13 +1,15 @@
 import { REPORT_PART_BYTES } from "./report-store.ts";
-import { writeReportPart } from "./report-objects.ts";
+import { WRITE_PARTS, writeReportParts } from "./report-objects.ts";
 import { ReportError } from "./report-types.ts";
-import type { ReportEnv, ReportJob } from "./report-types.ts";
+import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
 // The DOM Crypto interface masks this native Workers extension in the mixed provider declarations.
 declare global { interface Crypto { DigestStream: typeof DigestStream } }
 
 const MAX_REPORT_BYTES = 512 * 1024 * 1024;
+/** What writeReportParts spends on a group, and on each part of it. Every statement of a batch counts. */
+const GROUP_CALLS = 10, PART_CALLS = 2;
 const omitted = (value: unknown) => value === undefined || typeof value === "function" || typeof value === "symbol";
 /** Report DTOs are plain JSON values; preserve native object order and undefined semantics. */
 function* tokens(value: unknown): Generator<string> {
@@ -32,18 +34,33 @@ function* tokens(value: unknown): Generator<string> {
     yield JSON.stringify(value) ?? "null";
   }
 }
-/** Bound memory by one string token and one encrypted part, not the expanded full report. */
+/**
+ * Bound memory by one string token and one group of parts, not the expanded full report. What a part costs is taken
+ * from the budget even when the report does not get finished; `progress` runs after every group of parts.
+ */
 export async function writeReportResult(
-  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown,
+  env: ReportEnv, principal: IngestPrincipal, job: ReportJob, payload: unknown, budget: CallBudget,
+  progress: () => Promise<void>,
 ) {
   const digest = new crypto.DigestStream("SHA-256"), writer = digest.getWriter();
   const encoder = new TextEncoder();
-  let buffer = new Uint8Array(REPORT_PART_BYTES), size = 0, bytes = 0, parts = 0;
+  let buffer = new Uint8Array(REPORT_PART_BYTES), size = 0, bytes = 0, parts = 0, group: Uint8Array[] = [];
+  const writeGroup = async () => {
+    if (group.length === 0) return;
+    const calls = GROUP_CALLS + PART_CALLS * group.length;
+    if (budget.left < calls) throw new ReportError("report_pressure");
+    budget.left -= calls;
+    await writeReportParts(env, principal, job, "result", parts, group);
+    parts += group.length;
+    group = [];
+    await progress();
+  };
   const flush = async () => {
     if (size === 0) return;
     const part = buffer.subarray(0, size);
     await writer.write(part);
-    await writeReportPart(env, principal, job, "result", parts++, part);
+    group.push(part);
+    if (group.length === WRITE_PARTS) await writeGroup();
     buffer = new Uint8Array(REPORT_PART_BYTES);
     size = 0;
   };
@@ -68,6 +85,7 @@ export async function writeReportResult(
       }
     }
     await flush();
+    await writeGroup();
     await writer.close();
     const hash = [...new Uint8Array(await digest.digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
     return { parts, bytes, hash };

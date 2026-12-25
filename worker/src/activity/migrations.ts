@@ -140,7 +140,9 @@ const exportSchema = migrationReferenceSchema.unwrap().extend({
  * verified document plus manifest. These are snapshot rows, never local spool/ACK.
  * Later CDC batches are separately exported by P5, not mislabeled as this cut.
  */
-export async function exportMigration(env: ContentEnv, principal: IngestPrincipal, input: unknown): Promise<MigrationExport> {
+export async function exportMigration(
+  env: ContentEnv, principal: IngestPrincipal, input: unknown, progress?: () => Promise<void>,
+): Promise<MigrationExport> {
   const request = exportSchema.parse(input);
   const ref = reference(request);
   const result = await migrationStatusInternal(env, principal, ref, false);
@@ -148,7 +150,7 @@ export async function exportMigration(env: ContentEnv, principal: IngestPrincipa
   if (request.page === undefined) return { ...result, document: null };
   const page = result.stagedPages[request.page];
   if (page === undefined) throw new MigrationError("migration_missing");
-  const document = await readMigrationPage(env, principal, result.migration, page, true);
+  const document = await readMigrationPage(env, principal, result.migration, page, true, progress);
   await authorizeMigration(env, principal, result.migration, true);
   return { ...result, document };
 }

@@ -32,6 +32,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal }: 
   const [lookupId, setLookupId] = useState("");
   const [lookupReceipt, setLookupReceipt] = useState<PrivatePackReceipt | null>(null);
   const [catalog, setCatalog] = useState<PrivatePackSearchResult | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [controller] = useState(() => new AbortController());
@@ -65,6 +66,17 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal }: 
       if (current === epoch.current && !signal.aborted) setBusy(false);
     }
   };
+  const loadCatalog = () => run(async () => {
+    setLoadFailed(false);
+    try {
+      const result = await readPrivatePacks(signal);
+      if (!signal.aborted) { setCatalog(result); onTotal?.(result.totalMatches); }
+    } catch (error) {
+      if (!signal.aborted) setLoadFailed(true);
+      throw error;
+    }
+  });
+  useEffect(() => { void loadCatalog(); }, []);
   const publish = (request: Draft) => run(async () => {
     const result = await publishPrivatePack(request, signal);
     if (!signal.aborted) setReceipt(result);
@@ -75,12 +87,16 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal }: 
     <section className="panel private-packs" aria-labelledby="private-packs-title">
       <div className="panel__head">
         <h2 id="private-packs-title">비공개 팩</h2>
-        <button className="button secondary" type="button" disabled={busy} onClick={() => void run(async () => {
-          const result = await readPrivatePacks(signal);
-          if (!signal.aborted) { setCatalog(result); onTotal?.(result.totalMatches); }
-        })}>팩 새로 고침</button>
+        <button className="button secondary" type="button" disabled={busy} onClick={() => void loadCatalog()}>팩 새로 고침</button>
       </div>
       <p className="note">팩은 명시적으로 게시하고 고정한 비공개 스킬 버전을 모아 놓은 것입니다. 로컬 스킬 파일을 업로드하거나 실행 권한을 부여하지는 않습니다.</p>
+      {catalog === null && !loadFailed && <p className="note" role="status">비공개 팩을 불러오는 중…</p>}
+      {loadFailed && (
+        <div className="status-block">
+          <p>비공개 팩 목록을 불러오지 못했습니다.</p>
+          <button className="button secondary" type="button" disabled={busy} onClick={() => void loadCatalog()}>다시 시도</button>
+        </div>
+      )}
       {catalog !== null && (
         <div className="status-block">
           <p>게시된 팩 {catalog.totalMatches}개. 최대 5개까지 표시합니다.</p>

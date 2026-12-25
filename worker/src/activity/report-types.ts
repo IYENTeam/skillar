@@ -7,6 +7,8 @@ import { accountIdSchema } from "../../../shared/activity-schema.ts";
 export interface ReportEnv extends ContentEnv {
   readonly REPORT_FLOW?: Workflow<ReportParams>;
 }
+/** Calls one run may still make. Shared by every report of the run and by its lease renewals. */
+export type CallBudget = { left: number };
 export type ReportParams = ReportReference & { readonly accountId: string };
 export class ReportError extends Error {
   constructor(readonly code:
@@ -31,7 +33,7 @@ export const reportJobSchema = z.object({
   result_hash: z.string().nullable(), error_code: z.string().nullable(),
 });
 export type ReportJob = z.infer<typeof reportJobSchema>;
-export function reportPrincipal(params: ReportParams): IngestPrincipal {
+export function reportPrincipal(params: Pick<ReportParams, "accountId" | "generation" | "deviceId">): IngestPrincipal {
   return {
     kind: "device", accountId: accountIdSchema.parse(params.accountId), generation: params.generation,
     deviceId: params.deviceId, shardId: "activity-00", scopes: ["activity:read"],

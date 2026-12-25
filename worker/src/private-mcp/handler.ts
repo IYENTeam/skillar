@@ -14,7 +14,7 @@ import { parsePrivateSkillUri } from "../../../shared/private-skills.ts";
 import { splitSkillMarkdown } from "../../../shared/skill-fields.ts";
 import type { McpResourceEnv } from "./contracts.ts";
 import type { McpCatalog } from "./catalog-contracts.ts";
-import { mcpSearchSchema } from "./catalog-contracts.ts";
+import { mcpSearchToolSchema } from "./catalog-contracts.ts";
 import { mcpBackend, mcpUri, SearchToolError, storageUri } from "./backend.ts";
 import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
@@ -106,12 +106,12 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {
-    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history, or use a short query. " +
-      "The account's configured provider receives the input and candidate metadata. " +
+    description: "Find public and account-private skills. Send current_task and next_action without secrets or conversation history. " +
+      "Always send both fields together. The account's configured provider receives the input and candidate metadata. " +
       (env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
         "For contextual input, use the single recommendation as returned: read the skill once or call load_pack once with the pinned packs. Do not re-search or apply part of a pack." :
         "Returns ranked candidates, reasons and a trace_id; read chosen URIs with resources/read."),
-    inputSchema: mcpSearchSchema,
+    inputSchema: mcpSearchToolSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async (input, ctx) => {
     const response = await backend.search(input, ctx.mcpReq.signal).catch((error: unknown) => {

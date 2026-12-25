@@ -1,6 +1,6 @@
 import { requestRecords, type RequestRecord } from "../../src/request-status.js";
 import type { Filter, HeatmapDto, SkillWeekDto, TraceStep } from "../../src/types.js";
-import { api, type SessionListRow } from "../api";
+import { api, isPartial, type SessionListRow } from "../api";
 import { skillName } from "../state";
 import { DAY_MS, kstDay, kstIsoWeek, kstWeekStart } from "../time";
 import { loadDigests, searchCandidateCounts } from "./conversion";
@@ -17,15 +17,16 @@ export type ObservedSession = {
 export async function observedRequests(rows: readonly SessionListRow[]) {
   const results: ObservedSession[] = [];
   const failed: string[] = [];
+  let partial = false;
   const queue = [...rows];
   // Bound trace reads so opening analysis cannot saturate a local daemon.
   await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
     for (let row = queue.shift(); row; row = queue.shift()) {
-      try { const steps = await api.trace(row.id); results.push({ session: row.id, events: steps.length, requests: traceRequests(steps), candidates: searchCandidateCounts(steps), digests: loadDigests(steps) }); }
+      try { const steps = await api.trace(row.id); partial ||= isPartial(steps); results.push({ session: row.id, events: steps.length, requests: traceRequests(steps), candidates: searchCandidateCounts(steps), digests: loadDigests(steps) }); }
       catch { failed.push(row.id); }
     }
   }));
-  return { results, failed };
+  return { results, failed, partial };
 }
 
 export function sessionsHeatmap(rows: readonly Pick<SessionListRow, "startedAt">[], tz: string, weekStart: 0 | 1): HeatmapDto {

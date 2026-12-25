@@ -3,12 +3,14 @@ import { join } from "node:path";
 const marker = "<skillar-discovery>";
 const guidance = `${marker}
 Before substantive work on a new actionable task, use Skillar's search_skills tool
-(normally skillar__search_skills), mode: discovery, with 2–5 subject/outcome terms.
+(normally skillar__search_skills), mode: discovery, with current_task (what you
+are doing and why, with relevant code and environment) and next_action (the
+concrete action you will take next). Omit secrets and conversation history.
 Search is not activation. Check relevance and invocation; an explicit skill
 requires the user to request that skill. Load only a relevant result's exact URI
 with the search commit and read its complete instructions. Read the skillar loader
 skill for supporting-file reads, errors and handoff. If results are empty or
-unrelated, retry once with a shorter subject, retaining the commit, then proceed.
+unrelated, retry once with more concise fields, retaining the commit, then proceed.
 For a requested pack or a combined workflow, discover with search_packs and use
 load_pack on selected URIs at the returned commit. This resolves definitions,
 not skill bodies or execution. Follow the loader for member selection; explicit

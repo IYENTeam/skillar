@@ -59,6 +59,7 @@ export const reportScopeSchema = activityBatchSchema.unwrap().pick({
   deviceId: true, sourceDomain: true, generation: true, consentVersion: true,
   projectId: true, rootId: true, range: true, backfill: true,
 });
+export type ReportScope = z.infer<typeof reportScopeSchema>;
 export const reportRequestSchema = z.strictObject({
   schemaVersion: z.literal(1), requestId: z.string().uuid(),
   ...reportScopeSchema.shape, tz: z.string().min(1).max(100).default("UTC"),

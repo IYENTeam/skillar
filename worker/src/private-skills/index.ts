@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError } from "../../../shared/search/agent.ts";
+import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError, type ProviderDiagnostic } from "../../../shared/search/agent.ts";
 import { packSearchEntries } from "../../../shared/search/pack-recommendation.ts";
 import { searchPrivatePacks } from "../activity/private-packs-read.ts";
 import { PrivatePackStore } from "../activity/private-packs-store.ts";
@@ -29,6 +29,7 @@ import { dispatchAccountControls } from "../activity/event-controls.ts";
 import { deletionTargetSchema } from "../../../shared/activity-deletion.ts";
 import { storedDeletion } from "../activity/deletion-store.ts";
 import { mcpSearchTiming, mcpSearchTimingHeader } from "./search-timing.ts";
+import { countSearchFailure, reportSearchFailure, searchAlertActor } from "./search-alert.ts";
 export { privateSkillsRequest } from "./api.ts";
 
 const searchSchema = z.strictObject({
@@ -51,6 +52,13 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       catch (error) { return privateFailure(error); }
       finally { timing?.report(); }
     });
+  }
+  /** Runs only on the one reserved instance that counts search failures for the whole Worker. */
+  async searchFailed(stage: string): Promise<void> {
+    if (!this.env.PRIVATE_SKILL_CATALOG.idFromName(searchAlertActor).equals(this.ctx.id)) {
+      throw new PrivateSkillError(403, "wrong_account");
+    }
+    await countSearchFailure(this.ctx.storage, this.env, stage);
   }
   private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>): Promise<Response> {
     const purgeUrl = new URL(request.url);
@@ -130,15 +138,20 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
       timing?.mark("assignmentsReadAtMs");
       const approved = assignments === null ? null : new Map(assignments);
+      const observed = mcpSearch && principal.kind === "mcp";
+      const correlation = timing ? { requestId: timing.requestId } : {};
+      let failure: Omit<Extract<ProviderDiagnostic, { outcome: "failure" }>, "outcome"> | undefined;
       try {
         const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings,
           input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
-          ...(contextual && principal.kind === "mcp" && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" ? {
-            onProviderDiagnostic: ({ outcome, ...diagnostic }) => {
-              const correlation = timing ? { requestId: timing.requestId } : {};
-              if (outcome === "failure") console.warn({ event: "mcp_search_provider_failure", ...correlation, ...diagnostic });
-              else console.info({ event: "mcp_search_provider_success", ...correlation, ...diagnostic });
+          ...(observed ? {
+            onProviderDiagnostic: diagnostic => {
+              const { outcome, ...fields } = diagnostic;
+              if (diagnostic.outcome === "failure") failure = { ...fields, stage: diagnostic.stage };
+              else if (contextual && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
+                console.info({ event: "mcp_search_provider_success", ...correlation, ...fields });
+              }
             },
           } : {}),
           resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
@@ -180,6 +193,12 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         } : result;
       } catch (error) {
         if (error instanceof SearchProviderError) {
+          if (observed) {
+            // No diagnostic means the request was refused before it reached the provider.
+            const fields = failure ?? { stage: "request_setup" };
+            console.warn({ event: "mcp_search_provider_failure", ...correlation, ...fields });
+            this.ctx.waitUntil(reportSearchFailure(this.env, fields.stage));
+          }
           if (contextual && error.timedOut) throw new PrivateSkillError(504, "search_provider_timeout");
           throw new PrivateSkillError(502, "search_provider_unavailable");
         }
