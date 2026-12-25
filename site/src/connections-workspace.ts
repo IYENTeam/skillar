@@ -112,7 +112,6 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const onDeviceRevoked = useCallback((deviceId: string) => {
     setLastRevoked(deviceId);
     setDevices(current => current.filter(device => device.deviceId !== deviceId));
-    setRevision(value => value + 1);
   }, []);
   const { pending, accept } = useDisconnectStatus({ onUnauthorized, onRevoked: onDeviceRevoked });
   const [, refreshClock] = useState(0);
@@ -187,6 +186,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   const countKnown = !busy && !failure && model.phase === "ready";
   const current = allRows.find(row => row.id === selected && (row.status !== "해제됨" ||
     removal?.record.target.connectionId === row.id));
+  const justRevoked = lastRevoked !== null && selected === `device:${lastRevoked}`;
   const assignmentEntry = new URL(location.href).searchParams.get("assign") === "1";
   const inPanel = removal && selected === removal.record.target.connectionId && current;
   const blockedRemoval = removal?.outcome === "unknown" ? removal.record.target : null;
@@ -296,7 +296,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
       h(ConnectDevice, { ...common, origin: location.origin })), deviceTarget),
     selected !== null && (opener !== null || !loading) && h(PeekPanel, {
       children: null,
-      id: "connection-peek", selectedId: selected, title: current?.name ?? "연결을 찾을 수 없습니다",
+      id: "connection-peek", selectedId: selected, title: current?.name ?? (justRevoked ? "연결 해제 완료" : "연결을 찾을 수 없습니다"),
       returnFocus: opener,
       onClose: () => select(null),
     }, current ? h("div", { "data-id": current.id },
@@ -325,5 +325,6 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
         h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),
         h("a", { href: "/connections/?assign=1" }, "활성 연결 목록 보기"), " · ",
         h("a", { href: "/#connect" }, "재연결 안내 보기")))
+      : justRevoked ? h("p", { role: "status" }, "이 기기의 연결 해제가 완료됐습니다.")
       : h("p", null, "이 연결이 받은 목록에 없습니다. 필터를 닫거나 목록을 다시 확인하세요.")));
 }

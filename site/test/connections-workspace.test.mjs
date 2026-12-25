@@ -95,13 +95,19 @@ test("switching devices clears the previous consent draft and revoke confirmatio
   assert.deepEqual(calls, [{ path: "/api/dashboard/profiles", method: "GET" }]);
 });
 
-async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf, activity } = {}) {
+async function workspaceFixture(t, { mobile = false, query = "", response, phase = "ready", connection = {}, shelf, activity } = {}) {
   const previous = Object.fromEntries(["window", "location", "history"].map(key => [key, globalThis[key]]));
   const win = new EventTarget();
   win.location = new URL(`https://skillar.sh/connections/${query}`);
   const navigate = (_state, _title, href) => { globalThis.location = win.location = new URL(href); };
   win.history = { replaceState: navigate, pushState: navigate };
-  win.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+  win.matchMedia = () => {
+    // Called by the panel just before it opens: record how, on the document that is mounted by then.
+    const dialog = globalThis.HTMLDialogElement.prototype;
+    dialog.show = function () { this.open = true; this.openedAs = "panel"; };
+    dialog.showModal = function () { this.open = true; this.openedAs = "modal"; };
+    return Object.assign(new EventTarget(), { matches: mobile });
+  };
   Object.assign(globalThis, { window: win, location: win.location, history: win.history });
   const connections = [
     { ...mcp, connectionId: "active", expiresAt: 4102444800, ...connection },
@@ -184,6 +190,32 @@ test("connections show the accepted disconnect in both lists and the detail unti
   assert.equal(mobileCard(), undefined);
   assert.doesNotMatch(fixture.container.textContent, /연결 해제 처리 중/);
   assert.deepEqual({ posts, reads }, { posts: 1, reads: 2 });
+});
+
+test("a disconnect that completes while the mobile detail is open is confirmed inside that detail", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const css = globalThis.CSS;
+  globalThis.CSS = { escape: value => value };
+  t.after(() => { globalThis.CSS = css; });
+  let done = false;
+  const saved = () => ({ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: done ? now : null });
+  const fixture = await workspaceFixture(t, { mobile: true, query: "?connection=device%3Atest", activity: async path => {
+    if (path === "/api/devices/test/revoke") return Response.json({ revoked: false, state: "pending" }, { status: 202 });
+    if (path === "/api/devices") return Response.json({ devices: [{ ...device, ...saved() }] });
+    return Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
+      devices: [{ ...saved(), consent: device.consent, consentVersion: 1 }] });
+  } });
+  const detail = () => byTag(fixture.container, "dialog")[0];
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "기기 연결 해제…")[0], "selected device detail");
+  assert.equal(detail().openedAs, "modal");
+  await act(() => buttonNamed(detail(), "기기 연결 해제…")[0].click());
+  await act(() => buttonNamed(detail(), "연결 해제 확인")[0].click());
+  assert.match(detail().textContent, /연결 해제 처리 중/);
+  done = true;
+  await act(async () => { t.mock.timers.tick(5_000); });
+  assert.equal(detail()?.open, true);
+  assert.match(detail().textContent, /연결 해제가 완료됐습니다/);
+  assert.doesNotMatch(detail().textContent, /찾을 수 없습니다|처리 중|활성/);
 });
 
 test("an open OAuth detail switches to expiry guidance without user input", async t => {
