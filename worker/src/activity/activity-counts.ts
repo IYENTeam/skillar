@@ -12,7 +12,7 @@ import { commitGuard } from "./projections.ts";
 import type { StreamIdentity } from "./types.ts";
 
 const encoder = new TextEncoder();
-const canonicalKey = (key: string) => /^[a-f0-9]{64}$/.test(key) ? key :
+export const canonicalKey = (key: string) => /^[a-f0-9]{64}$/.test(key) ? key :
   hashContent(encoder.encode(`events\0${key}`));
 
 function countFields(row: ContentRow) {
