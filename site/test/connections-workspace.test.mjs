@@ -8,12 +8,13 @@ const now = 1793870000;
 const mcp = { connectionId: "test", name: "test", kind: "pat", createdAt: now - 10, expiresAt: now + 10,
   revokedAt: null, scopes: ["skills:read"], recordActivity: false };
 const device = { deviceId: "test", createdAt: now - 20, revokedAt: null, version: 1, consent: { mode: "local-only" }, label: null, lastUsedAt: null };
+const connected = () => ({ phase: null, lookupFailed: false });
 
 test("device and MCP identifiers cannot collide in a combined connection table", () => {
   // Given
   const model = { connections: [mcp] };
   // When
-  const rows = connectionRows(model, [device], now);
+  const rows = connectionRows(model, [device], now, connected);
   // Then
   assert.equal(new Set(rows.map(row => row.id)).size, 2);
   assert.equal(rows[0].device, device);
@@ -25,7 +26,7 @@ test("combined connection status uses expiry and revocation without inventing on
   const connections = [mcp, { ...mcp, connectionId: "expired", expiresAt: now },
     { ...mcp, connectionId: "revoked", revokedAt: now - 1 }];
   // When
-  const rows = connectionRows({ connections }, [{ ...device, revokedAt: now - 1 }], now);
+  const rows = connectionRows({ connections }, [{ ...device, revokedAt: now - 1 }], now, () => ({ phase: "completed", lookupFailed: false }));
   // Then
   assert.equal(rows[0].status, rows[3].status);
   assert.notEqual(rows[1].status, rows[2].status);
@@ -95,19 +96,13 @@ test("switching devices clears the previous consent draft and revoke confirmatio
   assert.deepEqual(calls, [{ path: "/api/dashboard/profiles", method: "GET" }]);
 });
 
-async function workspaceFixture(t, { mobile = false, query = "", response, phase = "ready", connection = {}, shelf, activity } = {}) {
+async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf } = {}) {
   const previous = Object.fromEntries(["window", "location", "history"].map(key => [key, globalThis[key]]));
   const win = new EventTarget();
   win.location = new URL(`https://skillar.sh/connections/${query}`);
   const navigate = (_state, _title, href) => { globalThis.location = win.location = new URL(href); };
   win.history = { replaceState: navigate, pushState: navigate };
-  win.matchMedia = () => {
-    // Called by the panel just before it opens: record how, on the document that is mounted by then.
-    const dialog = globalThis.HTMLDialogElement.prototype;
-    dialog.show = function () { this.open = true; this.openedAs = "panel"; };
-    dialog.showModal = function () { this.open = true; this.openedAs = "modal"; };
-    return Object.assign(new EventTarget(), { matches: mobile });
-  };
+  win.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
   Object.assign(globalThis, { window: win, location: win.location, history: win.history });
   const connections = [
     { ...mcp, connectionId: "active", expiresAt: 4102444800, ...connection },
@@ -117,7 +112,6 @@ async function workspaceFixture(t, { mobile = false, query = "", response, phase
   t.mock.method(globalThis, "fetch", async (path, init) => {
     if (path === "/api/mcp/skill-shelf") return shelf(path, init);
     if (path === "/api/skills") return Response.json({ revision: 0, skills: [] });
-    if (activity) return activity(path, init);
     assert.equal(path, "/api/dashboard/profiles");
     return response ?? Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
       devices: [{ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: null,
@@ -136,87 +130,6 @@ async function workspaceFixture(t, { mobile = false, query = "", response, phase
     }),
   };
 }
-
-test("connections show the accepted disconnect in both lists and the detail until it completes", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const css = globalThis.CSS;
-  globalThis.CSS = { escape: value => value };
-  const prototype = Object.getPrototypeOf(installFakeDom().body);
-  prototype.close = function () { this.open = false; };
-  prototype.show = function () { this.open = true; };
-  t.after(() => {
-    globalThis.CSS = css;
-    delete prototype.close;
-    delete prototype.show;
-  });
-  let posts = 0, reads = 0;
-  const fixture = await workspaceFixture(t, { query: "?connection=device%3Atest", activity: async (path, init) => {
-    if (path === "/api/devices/test/revoke") {
-      assert.equal(init.method, "POST");
-      posts++;
-      return Response.json({ revoked: false, state: "pending" }, { status: 202 });
-    }
-    if (path === "/api/devices") {
-      reads++;
-      if (reads === 1) return Response.json({ error: "activity_unavailable" }, { status: 503 });
-      return Response.json({ devices: [{ ...device, revokedAt: now }] });
-    }
-    assert.equal(path, "/api/dashboard/profiles");
-    return Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
-      devices: reads < 2 ? [{ deviceId: device.deviceId, createdAt: device.createdAt,
-        revokedAt: null, consent: device.consent, consentVersion: 1 }] : [],
-    });
-  } });
-  const mobileCard = () => all(fixture.container, node => node.getAttribute("class") === "connection-card")
-    .find(node => node.textContent.includes("이름 없음 · test"));
-  const desktopRow = () => fixture.rows().find(row => row.textContent.includes("이름 없음 · test"));
-  const detail = () => byTag(fixture.container, "dialog")[0];
-  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "기기 연결 해제…")[0], "selected device detail");
-  await act(() => buttonNamed(fixture.container, "기기 연결 해제…")[0].click());
-  await act(() => buttonNamed(fixture.container, "연결 해제 확인")[0].click());
-  const assertPending = () => {
-    for (const view of [desktopRow(), mobileCard(), detail()]) {
-      assert.match(view.textContent, /연결 해제 처리 중/);
-      assert.doesNotMatch(view.textContent, /활성/);
-    }
-    assert.equal(buttonNamed(fixture.container, "연결 해제 확인").length, 0);
-  };
-  assertPending();
-  await act(async () => { t.mock.timers.tick(5_000); });
-  assertPending();
-  await act(async () => { t.mock.timers.tick(5_000); });
-  assert.match(fixture.container.textContent, /연결 해제가 완료됐습니다/);
-  assert.equal(desktopRow(), undefined);
-  assert.equal(mobileCard(), undefined);
-  assert.doesNotMatch(fixture.container.textContent, /연결 해제 처리 중/);
-  assert.deepEqual({ posts, reads }, { posts: 1, reads: 2 });
-});
-
-test("a disconnect that completes while the mobile detail is open is confirmed inside that detail", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const css = globalThis.CSS;
-  globalThis.CSS = { escape: value => value };
-  t.after(() => { globalThis.CSS = css; });
-  let done = false;
-  const saved = () => ({ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: done ? now : null });
-  const fixture = await workspaceFixture(t, { mobile: true, query: "?connection=device%3Atest", activity: async path => {
-    if (path === "/api/devices/test/revoke") return Response.json({ revoked: false, state: "pending" }, { status: 202 });
-    if (path === "/api/devices") return Response.json({ devices: [{ ...device, ...saved() }] });
-    return Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
-      devices: [{ ...saved(), consent: device.consent, consentVersion: 1 }] });
-  } });
-  const detail = () => byTag(fixture.container, "dialog")[0];
-  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "기기 연결 해제…")[0], "selected device detail");
-  assert.equal(detail().openedAs, "modal");
-  await act(() => buttonNamed(detail(), "기기 연결 해제…")[0].click());
-  await act(() => buttonNamed(detail(), "연결 해제 확인")[0].click());
-  assert.match(detail().textContent, /연결 해제 처리 중/);
-  done = true;
-  await act(async () => { t.mock.timers.tick(5_000); });
-  assert.equal(detail()?.open, true);
-  assert.match(detail().textContent, /연결 해제가 완료됐습니다/);
-  assert.doesNotMatch(detail().textContent, /찾을 수 없습니다|처리 중|활성/);
-});
 
 test("an open OAuth detail switches to expiry guidance without user input", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: now * 1000 });

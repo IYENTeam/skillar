@@ -130,7 +130,7 @@ export async function dashboardRequest(
       toMs: toMs === null || toMs.trim() === "" ? undefined : Number(toMs),
     });
     const response = await service(env, principal, dashboardServicePaths.profiles,
-      env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {});
+      { disconnects: true, ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}) });
     const checked = await release(request, env, principal, response, dashboardProfilesSchema);
     if (!checked.ok) return checked;
     const profiles = dashboardProfilesSchema.parse(await checked.json());

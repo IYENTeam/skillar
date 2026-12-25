@@ -34,7 +34,11 @@ async function browserFence(env: ContentEnv, principal: BrowserPrincipal) {
 
 /** Only the private Pages binding supplies the browser principal, never request JSON. */
 export async function dashboardProfiles(env: ContentEnv, identity: unknown, input: unknown) {
-  const { activityWindow } = z.strictObject({ activityWindow: dashboardActivityWindowSchema.optional() }).parse(input);
+  const { activityWindow, disconnects } = z.strictObject({
+    activityWindow: dashboardActivityWindowSchema.optional(),
+    // Asked for by Pages that know the field: an earlier one rejects a device with an unknown key.
+    disconnects: z.literal(true).optional(),
+  }).parse(input);
   const principal = dashboardBrowserSchema.parse(identity);
   if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
   await browserFence(env, principal);
@@ -45,6 +49,12 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown, inpu
         WHERE v.account_id=d.account_id AND v.device_id=d.device_id AND v.generation=?)
     WHERE d.account_id=? ORDER BY d.created_at,d.device_id`)
     .bind(principal.generation, principal.generation, principal.accountId).all()).results);
+  // Read after the devices: a disconnect that completes in between still has its row, so it never looks unrequested.
+  const accepted = new Set((await env.ACTIVITY.prepare(`SELECT device_id FROM historical_projection_blocks
+    WHERE account_id=? AND generation=?`).bind(principal.accountId, principal.generation)
+    .all<{ device_id: string }>()).results.map(row => row.device_id));
+  const disconnectOf = (row: z.infer<typeof deviceSchema>) =>
+    row.revoked_at !== null ? "completed" : accepted.has(row.device_id) ? "processing" : null;
   const devices = records.map(row => ({
     deviceId: row.device_id, createdAt: row.created_at, revokedAt: row.revoked_at,
     consentVersion: row.version ?? 0,
@@ -96,10 +106,14 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown, inpu
   const ingestEnabled = env.ACTIVITY_INGEST_ENABLED === "true";
   const revokedHistoricalActivity = ingestEnabled && activityWindow !== undefined && await hasRevokedHistoricalActivity(
     env, principal.accountId, principal.generation,
-    devices.filter(device => device.revokedAt !== null).map(device => device.deviceId), activityWindow);
+    records.filter(row => disconnectOf(row) !== null).map(row => row.device_id), activityWindow);
   await browserFence(env, principal);
   return dashboardProfilesSchema.parse({
-    schemaVersion: 1, ingestEnabled, devices, profiles,
+    schemaVersion: 1, ingestEnabled, profiles,
+    devices: !disconnects ? devices : devices.map((device, index) => {
+      const disconnect = disconnectOf(records[index]!);
+      return disconnect === null ? device : { ...device, disconnect };
+    }),
     ...(revokedHistoricalActivity ? { revokedHistoricalActivity: true } : {}),
   });
 }

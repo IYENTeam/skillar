@@ -26,7 +26,11 @@ const pending = `FROM migration_runs r JOIN tenant_fences f USING (account_id,ge
             (r.account_id,r.generation,r.device_id,r.source_domain,r.snapshot_id)
         AND ${pendingPage})`;
 
-export const pendingHistoricalOverviewSql = `SELECT 1 ${pending}
+// An accepted disconnect withdraws the consent to project, even before the device itself is revoked.
+const notDisconnected = `NOT EXISTS (SELECT 1 FROM historical_projection_blocks b
+  WHERE (b.account_id,b.generation,b.device_id)=(r.account_id,r.generation,r.device_id))`;
+
+export const pendingHistoricalOverviewSql = `SELECT 1 ${pending} AND ${notDisconnected}
   AND r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
   AND json_extract(r.begin_json,'$.projectId')=? AND json_extract(r.begin_json,'$.rootId') IS ?
   AND json_extract(r.begin_json,'$.range.fromMs')<=?
@@ -42,11 +46,11 @@ export const historicalOverviewRevisionSql = `SELECT MAX(r.overview_completion_s
     AND json_extract(r.begin_json,'$.range.fromMs')<=?
     AND json_extract(r.begin_json,'$.range.toMs')>?`;
 
-/** Account-level status only; revoked source content stays inaccessible. */
+/** Account-level status only; the content of a disconnected source stays inaccessible. */
 export async function hasRevokedHistoricalActivity(env: ContentEnv, accountId: string, generation: number,
-    revokedDeviceIds: readonly string[], { fromMs, toMs }: { fromMs: number; toMs: number }): Promise<boolean> {
-  for (let offset = 0; offset < revokedDeviceIds.length; offset += 90) {
-    const ids = revokedDeviceIds.slice(offset, offset + 90);
+    disconnectedDeviceIds: readonly string[], { fromMs, toMs }: { fromMs: number; toMs: number }): Promise<boolean> {
+  for (let offset = 0; offset < disconnectedDeviceIds.length; offset += 90) {
+    const ids = disconnectedDeviceIds.slice(offset, offset + 90);
     const row = await env.ACTIVITY.prepare(`SELECT 1 ${pending}
       AND r.account_id=? AND r.generation=? AND r.device_id IN (${ids.map(() => "?").join(",")})
       AND json_extract(r.begin_json,'$.range.fromMs')<=?
@@ -65,8 +69,7 @@ export async function projectPendingHistoricalOverviews(env: ContentEnv): Promis
     (SELECT o.attempts FROM dispatch_outbox o WHERE
       (o.account_id,o.generation,o.device_id,o.source_domain,o.batch_id)=
       (r.account_id,r.generation,r.device_id,r.source_domain,'migration:'||r.snapshot_id)) AS attempts
-    ${pending} AND NOT EXISTS (SELECT 1 FROM historical_projection_blocks b
-      WHERE (b.account_id,b.generation,b.device_id)=(r.account_id,r.generation,r.device_id))
+    ${pending} AND ${notDisconnected}
     ORDER BY attempts,r.change_seq,r.account_id,r.snapshot_id LIMIT 4`).all();
   for (const candidate of candidates.results) {
     const parsed = candidateSchema.safeParse(candidate);

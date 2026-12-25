@@ -35,9 +35,28 @@ fixtureActions.sourceSweep=(env,_principal,input)=>sweepSourceContent(env,input)
     ...(scheduled ? { sourceSuffix: `
 import worker from "./src/activity/content-api.ts";
 let pauseProjection=false, projectionReached=false, releaseProjection=false;
-let failDisconnectRead=false;
+let failDisconnectRead=false, failDisconnectWrite="";
 fixtureActions.armDisconnectReadFailure=()=>{failDisconnectRead=true;return {armed:true};};
+fixtureActions.armDisconnectWriteFailure=(_env,_principal,input)=>{failDisconnectWrite=input.mode;return {armed:true};};
 fixtureActions.environment=env=>{
+  if(failDisconnectWrite){
+    const db=env.ACTIVITY,mode=failDisconnectWrite;
+    env.ACTIVITY={prepare(sql){
+      const statement=db.prepare(sql);
+      if(sql.includes("INSERT OR IGNORE INTO historical_projection_blocks")){
+        failDisconnectWrite="";
+        return {bind(...args){return {async run(){
+          if(mode==="answer lost")await statement.bind(...args).run();
+          throw new Error("injected disconnect write failure");
+        }}}};
+      }
+      if(mode==="database down"&&sql.includes("FROM historical_projection_blocks WHERE account_id=? AND generation=? AND device_id=?")){
+        return {bind(){return {async first(){throw new Error("injected disconnect read failure");}}}};
+      }
+      return statement;
+    },batch(statements){return db.batch(statements);}};
+    return;
+  }
   if(!failDisconnectRead)return;
   const db=env.ACTIVITY;
   env.ACTIVITY={prepare(sql){
@@ -486,7 +505,7 @@ test("a failed activity read after storing the disconnect returns accepted and r
   await f.send("armDisconnectReadFailure", {});
   const accepted = await f.api("/v1/activity/historical-projection/disconnect", { deviceId: "device-a" }, browser);
   assert.equal(accepted.status, 202);
-  assert.deepEqual(await accepted.json(), { revoked: false, state: "pending" });
+  assert.deepEqual(await accepted.json(), { revoked: false, disconnect: "processing" });
   assert.equal((await readDevice()).revoked_at, null);
   assert.equal((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
   await f.send("tick", {});
@@ -494,6 +513,63 @@ test("a failed activity read after storing the disconnect returns accepted and r
   assert.notEqual((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
   assert.equal((await f.rows("SELECT COUNT(*) n FROM event_facts"))[0].n, 0);
   assert.equal((await f.rows("SELECT COUNT(*) n FROM session_index_batches"))[0].n, 0);
+});
+
+for (const [mode, status, answer] of [
+  ["nothing written", 503, { error: "disconnect_not_accepted" }],
+  ["answer lost", 202, { revoked: false, disconnect: "processing" }],
+  // Neither the write nor the check answered: the server must not claim that nothing was accepted.
+  ["database down", 503, { error: "content_unavailable" }],
+]) {
+  test(`a disconnect whose first write fails is reported as it was stored: ${mode}`, async t => {
+    const f = await fixture(t, { scheduled: true });
+    await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1)] }]);
+    const sessionId = randomUUID();
+    await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+      .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+    const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+      shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read", "device:manage"] };
+    await f.send("armDisconnectWriteFailure", { mode });
+    const response = await f.api("/v1/activity/historical-projection/disconnect", { deviceId: "device-a" }, browser);
+    assert.deepEqual([response.status, await response.json()], [status, answer]);
+    const stored = (await f.rows("SELECT COUNT(*) n FROM historical_projection_blocks"))[0].n;
+    assert.equal(stored, mode === "answer lost" ? 1 : 0);
+    const profiles = await (await f.api("/v1/activity/dashboard/profiles", { disconnects: true }, browser)).json();
+    assert.equal(profiles.devices[0].disconnect, stored === 1 ? "processing" : undefined);
+  });
+}
+
+test("while an accepted disconnect is still being processed its history is excluded, not pending", async t => {
+  const f = await fixture(t, { scheduled: true });
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [sess("history", "codex", 1),
+    ev("search", "search", 1100, "codex", { revision: 1, sessionId: "history" })] }]);
+  const sessionId = randomUUID();
+  await f.accounts.prepare("INSERT INTO sessions(id,user_sub,expires_at) VALUES (?,'account-a',?)")
+    .bind(sessionId, Math.floor(Date.now() / 1000) + 3600).run();
+  const browser = { kind: "browser", accountId: "account-a", generation: 1, deviceId: null,
+    shardId: "activity-00", issuer: "https://skillar.sh", sessionId, scopes: ["activity:read", "device:manage"] };
+  const activityWindow = { fromMs: 1000, toMs: 1200 };
+  const profiles = async () => (await f.api("/v1/activity/dashboard/profiles", { activityWindow, disconnects: true }, browser)).json();
+  assert.equal((await read(f, "/v1/activity/overview", begin, { activityWindow })).body.pendingHistoricalActivity, true);
+  assert.equal((await profiles()).devices[0].disconnect, undefined);
+  await f.accounts.prepare(`CREATE TRIGGER fail_account_write BEFORE UPDATE OF revoked_at ON devices
+    BEGIN SELECT RAISE(ABORT,'injected failure'); END`).run();
+  assert.equal((await f.api("/v1/activity/historical-projection/disconnect", { deviceId: "device-a" }, browser)).status, 202);
+  const processing = await profiles();
+  assert.equal(processing.devices[0].disconnect, "processing");
+  assert.equal(processing.devices[0].revokedAt, null);
+  assert.equal(processing.revokedHistoricalActivity, true);
+  const overview = await read(f, "/v1/activity/overview", begin, { activityWindow });
+  assert.equal(overview.status, 200);
+  assert.equal(overview.body.pendingHistoricalActivity, undefined);
+  assert.equal(overview.body.searches, 0);
+  await f.accounts.prepare("DROP TRIGGER fail_account_write").run();
+  await f.send("tick", {});
+  const completed = await profiles();
+  assert.equal(completed.devices[0].disconnect, "completed");
+  assert.equal(completed.revokedHistoricalActivity, true);
+  // A Pages deployment that does not ask for the field would reject it.
+  assert.equal("disconnect" in (await (await f.api("/v1/activity/dashboard/profiles", {}, browser)).json()).devices[0], false);
 });
 
 test("a failed account write after the disconnect fence recovers without the browser", async t => {
@@ -511,7 +587,7 @@ test("a failed account write after the disconnect fence recovers without the bro
     BEGIN SELECT RAISE(ABORT,'injected failure'); END`).run();
   const accepted = await revoke();
   assert.equal(accepted.status, 202);
-  assert.deepEqual(await accepted.json(), { revoked: false, state: "pending" });
+  assert.deepEqual(await accepted.json(), { revoked: false, disconnect: "processing" });
   assert.equal((await readDevice()).revoked_at, null);
   assert.equal((await f.rows("SELECT disconnect_completed_at FROM historical_projection_blocks"))[0].disconnect_completed_at, null);
   await f.send("tick", {});

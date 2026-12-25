@@ -30,7 +30,7 @@ import {
   rollbackMigration, stageMigrationPage, MigrationError,
 } from "./migrations.ts";
 import { MigrationContractError } from "../../../shared/activity-sync.ts";
-import { dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
+import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
 import { dashboardProfiles } from "./dashboard-profiles.ts";
 import { DashboardEvalError, storeDashboardEvalCase } from "./dashboard-eval.ts";
 import { sweepDashboardEvalCases } from "./dashboard-eval-cleanup.ts";
@@ -151,8 +151,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     if (disconnectHistorical) {
       const outcome = await disconnectHistoricalDevice(env, JSON.parse(identity), await body(request));
       if (outcome === "not_found") return Response.json({ error: "not_found" }, { status: 404, headers });
-      if (outcome === "pending") return Response.json({ revoked: false, state: "pending" }, { status: 202, headers });
-      return Response.json({ revoked: true }, { headers });
+      if (outcome === "not_accepted") return Response.json({ error: DISCONNECT_NOT_ACCEPTED }, { status: 503, headers });
+      const revoked = outcome === "completed";
+      return Response.json({ revoked, disconnect: outcome }, { status: revoked ? 200 : 202, headers });
     }
     if (url.pathname === dashboardServicePaths.profiles) {
       return Response.json(await dashboardProfiles(env, JSON.parse(identity), await body(request)), { headers });
