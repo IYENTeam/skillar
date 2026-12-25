@@ -473,6 +473,10 @@ export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}
   AND json_type(${r}.begin_json,'$.backfill')='object' AND ${r}.cut>=${revision}
   AND ${ts}>=json_extract(${r}.begin_json,'$.range.fromMs') AND ${ts}<json_extract(${r}.begin_json,'$.range.toMs')`;
 
+/** 과거 집계가 출처의 삭제를 반영해 다시 쓴 표식(session_index_batches의 batch_id). */
+export const historyMarker = (identity: readonly (string | number)[]) =>
+  `skill-usage-history:${identity.slice(1).join(":")}`;
+
 export const skillUsageReadSchema = reportScopeSchema.extend({
   days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
 }).readonly();
@@ -514,19 +518,23 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       EXISTS (SELECT 1 FROM skill_usage_backfills JOIN source USING(account_id,generation,device_id,source_domain)) AS backfilled,
       EXISTS (SELECT 1 FROM uncounted WHERE readable) AS pending,
       EXISTS (SELECT 1 FROM uncounted WHERE NOT readable) AS lost,
+      EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE entity_type IN ('session','event')) AS deleted,
       EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
         WHERE state='complete' AND (json_type(begin_json,'$.backfill')='object'
           OR purpose='initial' AND json_type(begin_json,'$.counts')='object'
             AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0)))
-      AND NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE entity_type IN ('session','event'))
+      AND (NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
+          WHERE entity_type IN ('session','event'))
+        OR EXISTS (SELECT 1 FROM session_index_batches i JOIN source
+          ON i.account_id=source.account_id WHERE i.batch_id=?))
       AND NOT EXISTS (
         SELECT 1 FROM content_manifests m JOIN source USING(account_id,generation,device_id,source_domain)
         WHERE NOT EXISTS (SELECT 1 FROM skill_usage_batches b
           WHERE b.account_id=m.account_id AND b.generation=m.generation AND b.device_id=m.device_id
             AND b.source_domain=m.source_domain AND b.batch_id=m.batch_id)
-      ) AS incremental`).bind(...identity)
-    .first<{ backfilled: number; pending: number; lost: number; incremental: number }>();
+      ) AS incremental`).bind(...identity, historyMarker(identity))
+    .first<{ backfilled: number; pending: number; lost: number; deleted: number; incremental: number }>();
   const current = coverage?.backfilled === 1 ||
     coverage?.incremental === 1 && coverage.pending === 0 && coverage.lost === 0;
   const hasContent = current ||
@@ -553,7 +561,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
   return {
     schemaVersion: 1 as const,
     coverage: current ? "current" as const : hasContent ? "pending_backfill" as const : "empty" as const,
-    ...(current && await retentionRemoved(env, identity, startDay) ? { omitted: true } : {}),
+    ...(current && (coverage?.deleted === 1 || await retentionRemoved(env, identity, startDay))
+      ? { omitted: true } : {}),
     rows,
   };
 }

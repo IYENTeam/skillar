@@ -119,3 +119,50 @@ test("an accepted disconnect stops new historical counts", async t => {
   await f.send("usage", {});
   assert.deepEqual(await f.rows("SELECT * FROM skill_daily_usage_backfill"), []);
 });
+
+test("live reads collected before the count index (0017) are not counted twice", async t => {
+  const f = await fixture(t);
+  const initial = await publish(f, [page()]);
+  await ingest(f, initial, [load("live", SKILL, 2)]);
+  await f.db.prepare("DELETE FROM activity_count_events").run();
+  const first = await publish(f, [page(load("live", SKILL, 5), load("old", SKILL2, 5))], { cut: 5, purpose: "backfill" });
+  await f.send("usage", {});
+  assert.deepEqual((await usage(f, first)).reads, { [SKILL]: 1, [SKILL2]: 1 });
+  const second = await publish(f, [page(load("live", SKILL, 6), load("old", SKILL2, 6))], { cut: 6, purpose: "backfill" });
+  await f.send("usage", {});
+  assert.deepEqual((await usage(f, second)).reads, { [SKILL]: 1, [SKILL2]: 1 });
+});
+
+const tombstone = (f, type, key) => f.db.prepare(`INSERT INTO entity_tombstones
+  (account_id,generation,device_id,source_domain,entity_type,entity_key,revision)
+  SELECT account_id,generation,device_id,source_domain,?,?,9 FROM migration_runs LIMIT 1`).bind(type, key).run();
+
+test("an event deleted before the historical projection leaves the rest ranked with an omission notice", async t => {
+  const f = await fixture(t);
+  const begin = await publish(f, [page(load("a", SKILL, 1), load("b", SKILL2, 1))]);
+  await tombstone(f, "event", "b");
+  await f.send("usage", {});
+  const result = await usage(f, begin);
+  assert.equal(result.coverage, "current");
+  assert.equal(result.omitted, true);
+  assert.deepEqual(result.reads, { [SKILL]: 1 });
+});
+
+test("a deleted session is left out, live reads wiped by that deletion are counted from history", async t => {
+  const f = await fixture(t);
+  const initial = await publish(f, [page()]);
+  await ingest(f, initial, [load("live", SKILL, 2)]);
+  const other = row("events", "gone", { id: "gone", session_id: "s2", kind: "load", ts: Date.now() - 1000,
+    runtime: "codex", skill_uri: SKILL2, data_json: "{}" }, 5);
+  const begin = await publish(f, [page(load("live", SKILL, 5), other)], { cut: 5, purpose: "backfill" });
+  // 삭제 커밋이 하는 일: 툼스톤을 남기고 출처의 수집분 집계와 인덱스 영수증을 지운다.
+  await tombstone(f, "session", "s2");
+  for (const table of ["skill_daily_usage", "session_index_batches"]) await f.db.prepare(`DELETE FROM ${table}`).run();
+  await f.send("usage", {});
+  const result = await usage(f, begin);
+  assert.equal(result.coverage, "current");
+  assert.deepEqual(result.reads, { [SKILL]: 1 });
+  // 집계가 끝난 뒤의 삭제는 지금처럼 '준비 중'으로 남는다.
+  await f.db.prepare("DELETE FROM session_index_batches").run();
+  assert.equal((await usage(f, begin)).coverage, "pending_backfill");
+});
