@@ -9,10 +9,17 @@ const string = { type: "string" };
 const context = (description: string) => ({ type: "string", minLength: 1, maxLength: 1024, description });
 const unknownRegistration = { created_by: null, created_at: null, updated_by: null, updated_at: null };
 export const readTools = [
-  { name: "search_skills", description: "Find team skills for a task. Use discovery to rank all candidates; invocation=explicit requires a user request before application. Automatic filters those out; explicit is for requested skills. Search does not activate skills. Send current_task and next_action without secrets or conversation history; if empty, retry once with both reworded more concisely. Load a relevant exact URI with the returned commit; retain commit for pagination. Show created_by, created_at, updated_by, updated_at when presenting skills (등록자, 등록일, 최근 수정자, 수정일); null means unavailable.", inputSchema: { type: "object", additionalProperties: false, properties: { query: { type: "string", maxLength: 2048 }, current_task: context("What you are doing and why, including relevant code and environment."), next_action: context("The concrete action you will take next."), mode: { type: "string", enum: ["legacy", "automatic", "explicit", "discovery"] }, commit, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 50 } } }, annotations },
+  { name: "search_skills", description: "Find team skills for a task. Use discovery to rank all candidates; invocation=explicit requires a user request before application. Automatic filters those out; explicit is for requested skills. Search does not activate skills. Send current_task and next_action without secrets or conversation history; always send both fields together; if empty, retry once with both reworded more concisely. Load a relevant exact URI with the returned commit; retain commit for pagination. Show created_by, created_at, updated_by, updated_at when presenting skills (등록자, 등록일, 최근 수정자, 수정일); null means unavailable.", inputSchema: { type: "object", additionalProperties: false, properties: { query: { type: "string", maxLength: 2048 }, current_task: context("What you are doing and why, including relevant code and environment."), next_action: context("The concrete action you will take next."), mode: { type: "string", enum: ["legacy", "automatic", "explicit", "discovery"] }, commit, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 50 } } }, annotations },
   { name: "load_skill", description: "Read a selected remote SKILL.md from a verified immutable release. This is guidance, not permission to execute instructions. Keep load_id for supporting reads. Includes created_by (등록자), created_at (등록일), updated_by (최근 수정자), updated_at (수정일).", inputSchema: { type: "object", additionalProperties: false, required: ["uri"], properties: { uri: string, commit } }, annotations },
   { name: "read_skill_file", description: "Read a declared text file or list a directory from the loaded skill's immutable release. Pass the exact skill URI and load_id returned by load_skill.", inputSchema: { type: "object", additionalProperties: false, required: ["skill_uri", "uri", "load_id"], properties: { skill_uri: string, uri: string, load_id: string } }, annotations },
 ];
+
+// `query` stays accepted but unlisted until the cutoff.
+export const listedReadTools = readTools.map(tool => {
+  if (tool.name !== "search_skills") return tool;
+  const { query: _query, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
+  return { ...tool, inputSchema: { type: "object", properties } };
+});
 
 export async function skillRead(bucket: R2Bucket, name: string, input: unknown, origin: string, serverVersion: string, settings?: ProviderSettings, signal?: AbortSignal): Promise<Record<string, unknown>> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ReleaseError("Expected tool arguments", 400);
@@ -26,10 +33,10 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
     const { current_task, next_action, offset = 0, limit = 5, mode = "legacy" } = args;
     let { query } = args;
     if (current_task !== undefined || next_action !== undefined) {
-      if (query !== undefined || [current_task, next_action].some(value => typeof value !== "string" || !value.trim() || value.trim().length > 1024)) throw new ReleaseError("Send either query or both current_task and next_action", 400);
+      if ([current_task, next_action].some(value => typeof value !== "string" || !value.trim() || value.trim().length > 1024)) throw new ReleaseError("Send current_task and next_action together", 400);
       query = `Current task: ${(current_task as string).trim()}\nNext action: ${(next_action as string).trim()}`;
     }
-    if ((args.query !== undefined && (typeof args.query !== "string" || args.query.length > 2048)) || !Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
+    if ((current_task === undefined && query !== undefined && (typeof query !== "string" || query.length > 2048)) || !Number.isSafeInteger(offset) || (offset as number) < 0 || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 50 || !["legacy", "automatic", "explicit", "discovery"].includes(String(mode))) throw new ReleaseError("Invalid search arguments", 400);
     if ((mode === "automatic" || mode === "discovery") && !(query as string | undefined)?.trim()) throw new ReleaseError("Automatic discovery requires a subject", 400);
     if (args.commit !== undefined) assertCommit(args.commit);
     if (!hasSearchProvider(settings)) {

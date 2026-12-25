@@ -16,6 +16,8 @@ With these `search_skills` arguments:
 In `current_task`, explain what you are doing and why, with relevant code and environment.
 In `next_action`, describe the concrete action you will take next. Omit secrets and conversation history. Remove `query`
 from the payload entirely, including if it was sent together with the new fields.
+Until the cutoff, `tools/list` no longer shows `query`, a `query`-only request still works, and a request with
+both context fields ignores any `query` sent with them.
 Only `search_skills` is changing; keep using the advertised inputs for `search_packs`.
 
 ## Update your client and configure search

@@ -126,9 +126,13 @@ test("search preserves Local defaults and bounds and excludes explicit-only entr
   for (const input of [{ query: "x".repeat(2049) }, { mode: "other" }, { limit: 0 }, { limit: 51 },
     { limit: 1.5 }, { offset: -1 }, { offset: 0.5 }, { offset: Number.MAX_SAFE_INTEGER + 1 },
     { query: null }, { extra: true }, { current_task: "task" }, { next_action: "action" },
-    { current_task: "task", next_action: " " }, { query: "query", current_task: "task", next_action: "action" }]) {
+    { current_task: "task", next_action: " " }, { query: "query", current_task: "task" }, { query: "query", next_action: "action" }]) {
     assert.equal((await search(f, input)).status, 400, JSON.stringify(input));
   }
+  const mixed = await search(f, { query: "PRIVATE_UNLISTED", current_task: "task", next_action: "action" });
+  assert.equal(mixed.status, 200);
+  assert.equal(mixed.body.query, "");
+  assert.ok(!JSON.stringify(mixed.body).includes("PRIVATE_UNLISTED"));
 });
 
 test("catalog and projection refresh new heads pins unpins deletion and eviction without redeploy", async t => {

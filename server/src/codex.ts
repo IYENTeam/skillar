@@ -143,22 +143,23 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
   }
 
   server.registerTool("search_skills", {
-    description: "Find remote skills by task subject without reading bodies. Use discovery for ranked candidates, including invocation=explicit skills that require a user request before application. Automatic filters those out; explicit is for user-requested skills. Send current_task and next_action without secrets or conversation history; if empty, retry once with both reworded more concisely. The configured provider receives these fields and candidate metadata. Search does not activate skills. Continue with the same current_task, next_action, mode, commit and nextOffset; load only a relevant exact URI with its commit.",
-    inputSchema: {
-      query: z.string().max(2048).optional(),
+    description: "Find remote skills by task subject without reading bodies. Use discovery for ranked candidates, including invocation=explicit skills that require a user request before application. Automatic filters those out; explicit is for user-requested skills. Send current_task and next_action without secrets or conversation history; always send both fields together; if empty, retry once with both reworded more concisely. The configured provider receives these fields and candidate metadata. Search does not activate skills. Continue with the same current_task, next_action, mode, commit and nextOffset; load only a relevant exact URI with its commit.",
+    // Loose so that the unlisted `query` of existing clients still arrives until the cutoff.
+    inputSchema: z.looseObject({
       current_task: z.string().trim().min(1).max(1024).optional().describe("What you are doing and why, including relevant code and environment."),
       next_action: z.string().trim().min(1).max(1024).optional().describe("The concrete action you will take next."),
       mode: z.enum(["legacy", "automatic", "explicit", "discovery"]).default("legacy"),
       commit: z.string().regex(/^[a-f0-9]{40}$/).optional().describe("Pin continuation pages to a previous search's commit; omit for a new task's current catalog"),
       limit: z.number().int().min(1).max(50).default(5),
       offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0).describe("Zero-based offset; use nextOffset with the same arguments, mode, limit and commit"),
-    }, annotations,
-  }, async ({ query: rawQuery, current_task, next_action, mode, commit, limit, offset }) => {
+    }), annotations,
+  }, async ({ query: unlistedQuery, current_task, next_action, mode, commit, limit, offset }) => {
     const contextual = current_task !== undefined || next_action !== undefined;
+    const rawQuery = contextual ? undefined : z.string().max(2048).optional().parse(unlistedQuery);
     const query = contextual ? `Current task: ${current_task}\nNext action: ${next_action}` : rawQuery;
     // Work context is sent to the provider but never written to the local event log.
     return observe("search", { query: contextual ? "" : query, mode, limit, offset }, async () => {
-    if (contextual && (rawQuery !== undefined || current_task === undefined || next_action === undefined)) throw new Error("Send either query or both current_task and next_action");
+    if (contextual && (current_task === undefined || next_action === undefined)) throw new Error("Send current_task and next_action together");
     if ((mode === "automatic" || mode === "discovery") && !query?.trim()) throw new Error("Automatic discovery requires a subject; do not enumerate the whole catalog");
     let meta: Metadata | undefined = commit ? { commit } : undefined;
     const { matches, configured } = await selectSkills({ settings: providerSettings(process.env), query, mode, candidates: async () => {
