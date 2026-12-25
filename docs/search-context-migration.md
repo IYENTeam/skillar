@@ -36,6 +36,8 @@ Only `search_skills` is changing; keep using the advertised inputs for `search_p
   [oh-my-openagent](../clients/oh-my-openagent/README.md), [Gajae Code](../clients/gajae-code/README.md),
   or the [local daemon](../local/README.md). For local Codex stdio, use the local daemon's
   `skillar mcp-stdio` connection and an installation that advertises the two new fields.
+- **Team Worker and the Codex stdio bridge (`server/`):** Redeploy the Worker and rebuild
+  the bridge before installing the updated loader, so that both fields are advertised.
 
 ## Verify from a fresh client session
 

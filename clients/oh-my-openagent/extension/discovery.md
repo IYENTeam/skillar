@@ -1,6 +1,6 @@
 # Skillar discovery
 
-Before substantive work on a new actionable task, use the configured skillar MCP search_skills tool with mode: discovery and 2–5 terms describing the user's subject and intended outcome. This also applies to short writing and review tasks. Reuse results for unchanged continuations. If empty or unrelated, retry once with a shorter subject and the returned commit, then proceed without a skill.
+Before substantive work on a new actionable task, use the configured skillar MCP search_skills tool with mode: discovery, `current_task` and `next_action`. In `current_task`, write what you are doing and why, with relevant code and environment; in `next_action`, the concrete action you will take next. Omit secrets and conversation history. This also applies to short writing and review tasks. Reuse results for unchanged continuations. If empty or unrelated, retry once with both fields reworded more concisely and the returned commit, then proceed without a skill.
 
 Search only discovers candidates. Select by concrete relevance and invocation; an explicit candidate requires the user to request that specific skill. Announce the selected remote skill and why it fits, then call load_skill with its exact URI and search commit and read the complete Markdown. Use read_skill_file with its returned canonical skill URI, load_id, and exact supporting URI only as needed. The skillar loader skill explains the full handoff and error behavior.
 

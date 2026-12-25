@@ -48,6 +48,7 @@ verification; the bundle-only live script below targets the default OAuth mode.
 
 Check the existing adapter's schemas as well as its tool names. Older adapters
 can expose all three names while lacking `search_skills.mode`,
+`search_skills.current_task`/`next_action`,
 `load_skill.commit` and `read_skill_file.load_id`. In that case, build the
 current adapter with `(cd server && bun install --frozen-lockfile)` and
 `bun run --cwd server build:codex-plugin`. Stage
