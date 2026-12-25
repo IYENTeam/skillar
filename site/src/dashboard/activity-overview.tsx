@@ -185,6 +185,8 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           return;
         }
         update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
+        // A device disconnected between two reads answers 403 once; the next read no longer asks for it.
+        if (!isActivityDisabled(error)) scheduleRefresh(60_000);
       }
     }
     void load();

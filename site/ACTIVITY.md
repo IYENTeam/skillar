@@ -13,7 +13,7 @@ or remote ACCOUNTS migration is performed by this increment.
 | `GET /api/activity/status` | Live Google sid, account map and generation; foundation status only |
 | `GET /api/devices` | Browser-owned devices, no credentials |
 | `POST /api/devices/grants` | Browser + exact Origin; explicit read/ingest scopes, one-time grant |
-| `POST /api/devices/:id/revoke` | Browser + exact Origin + tenant ownership; revokes device and tokens |
+| `POST /api/devices/:id/revoke` | Browser + exact Origin + tenant ownership; revokes device and tokens. `disconnect` in the answer is `completed` (200) or `processing` (202, finished by the Activity schedule); 503 `disconnect_not_accepted` stored nothing, any other 5xx leaves the outcome open and `GET /api/dashboard/profiles` tells it |
 | `POST /v1/devices/exchange` | High-entropy one-time grant; CLI may omit Origin |
 | `GET /v1/activity/status` | Live scoped device token; `activity:read` required |
 

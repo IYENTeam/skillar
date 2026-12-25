@@ -3,7 +3,7 @@ import test from "node:test";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { act, byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 
-const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";', { cloud: true });
+const { ActivityOverview, ApiError } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx"; export { ApiError } from "./local/dashboard/api";', { cloud: true });
 
 for (const full of [false, true]) {
   for (const hasCoverage of [false, true]) {
@@ -266,13 +266,16 @@ test("an open overview turns from pending to excluded to a confirmed zero as the
   }, ...(disconnect && { disconnect }) });
   const source = (deviceId, availability) => ({ deviceId, sourceDomain, availability, sourceSequence: 1,
     journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null });
+  let offline = false, refused = false;
   globalThis.__t10Cloud = () => ({
-    overview: async () => ({ sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [],
-      ...(step === "pending" ? { pendingHistoricalActivity: true } : {}) }),
+    overview: async () => {
+      if (refused) throw new ApiError(403, "cloud_http_403", "");
+      return { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [],
+        ...(step === "pending" ? { pendingHistoricalActivity: true } : {}) };
+    },
     sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
   });
   t.after(() => { delete globalThis.__t10Cloud; });
-  let offline = false;
   t.mock.method(globalThis, "fetch", async path => {
     if (offline) throw new TypeError("Failed to fetch");
     if (path.startsWith("/api/dashboard/profiles?")) return Response.json({ schemaVersion: 1, ingestEnabled: true,
@@ -297,6 +300,15 @@ test("an open overview turns from pending to excluded to a confirmed zero as the
   await poll(30_000);
   assert.match(container.textContent, /집계 제외/);
   assert.doesNotMatch(container.textContent, /집계 중/);
+
+  // The device goes away between the device list and its counts: one refused read must not end the updates.
+  refused = true;
+  await poll(60_000);
+  assert.match(container.textContent, /조회할 수 있는 활동 기록이 없습니다/);
+  refused = false;
+  await poll(60_000);
+  assert.match(container.textContent, /집계 제외/);
+  assert.deepEqual(values(), Array(4).fill("0"));
 
   // The overview stays open through a dropped connection: no zero is confirmed meanwhile, and it recovers alone.
   offline = true;
