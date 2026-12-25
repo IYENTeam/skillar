@@ -42,6 +42,20 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
   assert.equal((await f.publish(value)).status, 200);
   const issued = await f.pat();
   await f.assign(issued.connection.connectionId, value.manifestDigest);
+  const load = async uri => completed(await f.mcp(issued.token, "tools/call", { name: "load_skill", arguments: { uri } }));
+  const listedTool = completed(await f.mcp(issued.token, "tools/list")).tools.find(tool => tool.name === "load_skill");
+  assert.match(listedTool.description, /cannot read MCP resources/);
+  assert.deepEqual(listedTool.inputSchema.required, ["uri"]);
+  assert.deepEqual((await load(wire(value))).content, [{ type: "text", text: markdown }]);
+  const supporting = name => wire(value).replace(/SKILL\.md$/, name);
+  // Same text/binary split as resources/read: a file without an extension stays binary.
+  assert.equal((await load(supporting("json"))).content[0].resource.blob, Buffer.from('{"fixture":true}').toString("base64"));
+  assert.deepEqual((await load(supporting("data.bin"))).content, [{ type: "resource", resource: {
+    uri: supporting("data.bin"), mimeType: "application/octet-stream",
+    blob: Buffer.from([0, 255, 128, 1]).toString("base64") } }]);
+  for (const uri of [supporting("missing.md"), "file:///etc/hosts", "skill://private/nope"]) {
+    assert.equal((await load(uri)).isError, true);
+  }
   const discovery = completed(await f.mcp(issued.token, "server/discover"));
   assert.deepEqual(discovery.capabilities.extensions["io.modelcontextprotocol/skills"], {});
   assert.equal(discovery.capabilities.tools.listChanged, false);
@@ -115,9 +129,16 @@ test("the same connection rechecks assignments and never falls forward from the 
     name: "search_skills", arguments: { query }, _meta,
   })).structuredContent;
   const read = (agent, uri) => f.mcp(agent.token, "resources/read", { uri, _meta });
+  const load = async (agent, uri) => completed(await f.mcp(agent.token, "tools/call", {
+    name: "load_skill", arguments: { uri }, _meta,
+  }));
+  const refused = { isError: true, content: [{ type: "text",
+    text: "Resource cannot be read. Repeating the same request will not help." }] };
+  const external = ({ isError, content }) => ({ isError, content });
   const externalError = ({ status, body: { id, ...body } }) => ({ status, body });
   const unassigned = await read(a1, wire(first));
   const missingUri = wire(first).replace(skillId, "8d6679d9-c606-4f4a-bbbb-37ae2199d8da");
+  assert.deepEqual(external(await load(a1, wire(first))), refused);
   await f.assign(a1.connection.connectionId, first.manifestDigest);
   const approved = (await search(a1, "quartz")).candidates[0];
   assert.equal(approved.uri, wire(first));
@@ -128,7 +149,12 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.ok(!JSON.stringify(denied).includes(first.manifestDigest));
   assert.deepEqual(completed(await f.mcp(a2.token, "resources/list")).resources, []);
   assert.ok((await f.mcp(a2.token, "skills/get", { uri: approved.uri })).body.error);
-  for (const agent of [a2, b]) assert.ok((await read(agent, approved.uri)).body.error);
+  for (const agent of [a2, b]) {
+    assert.ok((await read(agent, approved.uri)).body.error);
+    assert.deepEqual(external(await load(agent, approved.uri)), refused);
+  }
+  assert.deepEqual((await load(a1, approved.uri)).content, [{ type: "text", text: markdown }]);
+  assert.deepEqual(external(await load(a1, wire(second))), refused);
   for (let i = 0; i < 2; i++) {
     assert.equal((await search(a1, "foreign-lantern")).abstained.reason, "no_overlap");
   }
@@ -152,6 +178,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.match(completed(await read(a1, replacement)).contents[0].text, /Version two/);
   assert.equal((await f.manage("DELETE", { skillId, connectionId: a1.connection.connectionId },
     browser(), "/api/mcp/skill-shelf/assignments")).status, 200);
+  assert.deepEqual(external(await load(a1, replacement)), refused);
   const revoked = await read(a1, replacement);
   const missing = await read(a1, missingUri);
   assert.deepEqual(externalError(revoked), externalError(missing));
@@ -237,6 +264,10 @@ test("only explicit recording writes remote MCP observations through the account
   assert.equal(streams.results[0].account_id, "account-a");
   assert.equal(streams.results[0].source_domain, "mcp");
   assert.equal(streams.results[0].sequence, 2);
+  completed(await f.mcp(issued.token, "tools/call", {
+    name: "load_skill", arguments: { uri: wire(value) }, _meta: { "app.skillar/traceId": trace },
+  }));
+  assert.equal((await f.db.prepare("SELECT * FROM device_streams").all()).results[0].sequence, 3);
   assert.equal((await f.rows("SELECT record_activity FROM mcp_connections"))[0].record_activity, 1);
 });
 
@@ -554,6 +585,8 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
   const read = completed(await f.mcp(unassigned.token, "resources/read", { uri: publicUri }));
   assert.deepEqual(read.contents, [{ uri: publicUri, mimeType: "text/markdown", text: original }]);
+  const loaded = completed(await f.mcp(unassigned.token, "tools/call", { name: "load_skill", arguments: { uri: publicUri } }));
+  assert.deepEqual(loaded.content, [{ type: "text", text: original }]);
 });
 
 test("task context and a legacy query share hosted MCP selection; abstention differs from provider failures", { timeout: 35000 }, async t => {

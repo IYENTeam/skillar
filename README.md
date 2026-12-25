@@ -75,7 +75,7 @@ Capture can also observe skills used natively when runtime hooks or telemetry re
 
 `init` detects installed runtimes. Select a subset with `skillar init --runtime codex,claude-code`. Packs configure MCP and runtime-specific telemetry or capture hooks; capture coverage varies by runtime.
 
-Both MCP revision **2026-07-28** and the legacy `initialize` handshake are supported. Skill bodies require a host resource reader. See [protocol and compatibility](local/README.md#skills-over-mcp) for headers, stdio, and legacy transport limits.
+Both MCP revision **2026-07-28** and the legacy `initialize` handshake are supported. Skill bodies are read through a host resource reader, or through the `load_skill` tool when the client has none. See [protocol and compatibility](local/README.md#skills-over-mcp) for headers, stdio, and legacy transport limits.
 
 ## Privacy and storage
 

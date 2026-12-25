@@ -89,7 +89,7 @@ See the [private skill transfer guide](https://github.com/changeroa/skillar/blob
 
 Packs configure MCP endpoints and runtime-specific telemetry or capture hooks. Capture coverage varies by runtime; the [tracing guide](https://github.com/changeroa/skillar/blob/main/local/docs/skill-tracing.md) documents what is observed and the herdr requirement for pane/session tracing.
 
-Both modern MCP revision **2026-07-28** and the legacy `initialize` handshake are supported. Reading skill bodies requires a host resource reader. See the [protocol reference](#skills-over-mcp) for compatibility and transport limits.
+Both modern MCP revision **2026-07-28** and the legacy `initialize` handshake are supported. Skill bodies are read through a host resource reader, or through the `load_skill` tool when the client has none. See the [protocol reference](#skills-over-mcp) for compatibility and transport limits.
 
 ## Connect your agents
 
