@@ -81,6 +81,7 @@ const rememberedSchema = z.strictObject({
   instanceId: z.string(), streamId: z.string(), sequence: z.number().int().positive(), fingerprint: z.string(),
   preparedAtMs: z.number().int().optional(), consentVersion: z.number().int().optional(),
 });
+const replacedSchema = z.strictObject({ streamId: z.string(), sequence: z.number().int().positive() });
 export const runtimeStream = (instanceId: string, sourceDomain: string) =>
   `cloud-runtime:${instanceId}:${sourceDomain}`;
 
@@ -138,6 +139,17 @@ export async function runCloudRuntimeStep(
     const streamId = blobs.runtimeStreamFor(connection.deviceId, progress.sourceDomain)
       ?? runtimeStream(connection.instanceId, progress.sourceDomain);
     let batch = blobs.pending(streamId);
+    // The server refuses a request queued under an older consent version for good,
+    // so it is replaced by a fresh capture. It is never restamped.
+    let stale: typeof batch = null;
+    if (batch !== null) {
+      const queued = runtimeCommitSchema.parse(JSON.parse(jobSchema.parse(JSON.parse(batch.payload)).body));
+      if (queued.generation === connection.generation && queued.consentVersion < self.consent.version) {
+        stale = batch;
+        batch = null;
+      }
+    }
+    const replacedPath = join(cloudHome(home), "runtime-replaced.json");
     if (batch === null) {
       const captured = await capture({
         kind: "capture-runtime", id: randomUUID(), sourceDomain: progress.sourceDomain,
@@ -191,6 +203,14 @@ export async function runCloudRuntimeStep(
         refs.push(blobs.put(Buffer.from(JSON.stringify(chunk))));
         chunks.push({ index: chunk.index, revision: chunk.revision,
           plaintextHash: chunk.plaintextHash, bytes: chunk.bytes });
+      }
+      if (stale !== null) {
+        // The server may or may not hold this sequence (a lost receipt), so try it
+        // again and remember that a conflict on it means "already accepted".
+        atomicCloudJson(home, "runtime-replaced.json", { streamId, sequence: stale.sequence });
+        blobs.discardPendingLive(streamId, stale.sequence, {
+          sequence: stale.sequence - 1, journalThrough: blobs.cursor(streamId)?.ack_cut ?? 0,
+        });
       }
       // P6's transaction publishes the exact request and pins every chunk blob
       // together. An interrupted preparatory put is an unreferenced local orphan.
@@ -262,6 +282,16 @@ export async function runCloudRuntimeStep(
       if (error instanceof CloudRequestError && error.status === 409 && error.code === "consent_conflict") {
         authorize((await currentCloudDevice(connection, options.fetcher)).consent, commit);
         receiptValue = await http.request("/v1/activity/context", { body: job.body });
+      } else if (error instanceof CloudRequestError && error.status === 409 && error.code === "batch_conflict" &&
+          existsSync(replacedPath)) {
+        const replaced = replacedSchema.parse(JSON.parse(readFileSync(replacedPath, "utf8")));
+        if (replaced.streamId !== streamId || replaced.sequence !== commit.sequence) throw error;
+        // The replaced request had been accepted: keep its sequence and follow it.
+        blobs.renew();
+        blobs.discardPendingLive(streamId, commit.sequence,
+          { sequence: commit.sequence, journalThrough: batch.journal_through });
+        blobs.prune();
+        return save({ phase: "queued" });
       } else throw error;
     }
     const receipt = receiptSchema.parse(receiptValue);
