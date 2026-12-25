@@ -30,6 +30,8 @@ const pending = `FROM migration_runs r JOIN tenant_fences f USING (account_id,ge
 const notDisconnected = `NOT EXISTS (SELECT 1 FROM historical_projection_blocks b
   WHERE (b.account_id,b.generation,b.device_id)=(r.account_id,r.generation,r.device_id))`;
 
+export const historicalOverviewDevicesSql = `SELECT r.account_id,r.generation,r.device_id ${pending} AND ${notDisconnected}`;
+
 export const pendingHistoricalOverviewSql = `SELECT 1 ${pending} AND ${notDisconnected}
   AND r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
   AND json_extract(r.begin_json,'$.projectId')=? AND json_extract(r.begin_json,'$.rootId') IS ?

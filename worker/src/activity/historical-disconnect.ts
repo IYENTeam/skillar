@@ -3,6 +3,8 @@ import { isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
 import { deviceIdSchema } from "../../../shared/activity-schema.ts";
 import { dashboardBrowserSchema } from "./dashboard-profiles.ts";
 import type { DeviceDisconnect } from "../../../shared/activity-dashboard.ts";
+import { historicalOverviewDevicesSql } from "./historical-overview.ts";
+import { historicalSkillUsageDevicesSql } from "./historical-skill-usage.ts";
 import type { ContentEnv } from "./content-env.ts";
 import { ActivityLedgerError } from "./types.ts";
 
@@ -94,5 +96,33 @@ export async function retryHistoricalDisconnects(env: ContentEnv): Promise<void>
     } catch (error) {
       console.warn("historical disconnect deferred", error instanceof Error ? error.name : "unknown");
     }
+  }
+}
+
+/** Devices revoked without a disconnect request (before 0018, or by a path that records none) have no block row,
+ *  so the historical projections would keep claiming them. Runs before the projections select their candidates. */
+export async function blockRevokedHistoricalDevices(env: ContentEnv): Promise<void> {
+  if (env.ACTIVITY_INGEST_ENABLED !== "true") return;
+  try {
+    const pending = await env.ACTIVITY.prepare(`${historicalOverviewDevicesSql}
+      UNION ${historicalSkillUsageDevicesSql}`).all();
+    if (pending.results.length === 0) return;
+    const revoked = await env.ACCOUNTS.prepare(`SELECT json_extract(j.value,'$.account_id') AS account_id,
+      json_extract(j.value,'$.generation') AS generation,d.device_id,d.revoked_at
+      FROM json_each(?) j JOIN devices d ON d.account_id=json_extract(j.value,'$.account_id')
+        AND d.device_id=json_extract(j.value,'$.device_id')
+      WHERE d.revoked_at IS NOT NULL`).bind(JSON.stringify(pending.results)).all();
+    if (revoked.results.length === 0) return;
+    await env.ACTIVITY.prepare(`INSERT OR IGNORE INTO historical_projection_blocks
+      (account_id,generation,device_id,disconnect_requested_at,disconnect_completed_at)
+      SELECT json_extract(j.value,'$.account_id'),json_extract(j.value,'$.generation'),
+        json_extract(j.value,'$.device_id'),json_extract(j.value,'$.revoked_at'),?
+      FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM tenant_fences f
+        WHERE f.account_id=json_extract(j.value,'$.account_id')
+          AND f.generation>=json_extract(j.value,'$.generation') AND f.state='closed')`)
+      .bind(Math.floor(Date.now() / 1000), JSON.stringify(revoked.results)).run();
+  } catch (error) {
+    // The projections still run; the next tick tries again.
+    console.warn("historical revoked devices deferred", error instanceof Error ? error.name : "unknown");
   }
 }
