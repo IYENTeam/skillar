@@ -455,3 +455,77 @@ test("popular skills add up a history-only device and a live device and keep the
   assert.deepEqual(byTag(container, "li").map(node => byTag(node, "span").at(-1).textContent), ["6", "3"]);
   assert.match(container.textContent, /확인할 수 없는 기록은 집계에서 빠져 있습니다\./);
 });
+
+const rankedSkill = n => `skill://private/00000000-0000-4000-8000-00000000000${n}/aaaa/skill.md`;
+/** Mounts the overview for device-a and device-b; usage(deviceId) answers each skill-usage read. */
+async function mountRanking(t, usage) {
+  const sourceDomain = "source-a", ids = ["device-a", "device-b"];
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 1, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } })),
+      profiles: ids.map(deviceId => ({ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null })),
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+      hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+    if (path === "/api/dashboard/skill-usage") return usage(JSON.parse(options.body).profile.deviceId);
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 404 });
+  });
+  const { container } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+  return container;
+}
+const usageBody = (coverage, reads = {}) => Response.json({ schemaVersion: 1, coverage,
+  rows: Object.entries(reads).map(([n, count]) => ({ skillUri: rankedSkill(n), agent: "codex", reads: count, exposures: 0 })) });
+const rankedReads = container => byTag(container, "li").map(node => byTag(node, "span").at(-1).textContent);
+const changingNotice = "새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.";
+
+test("popular skills stay ranked while another device is still being counted, then settle without a reload", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let complete = false, requests = 0;
+  const container = await mountRanking(t, deviceId => {
+    requests++;
+    if (deviceId === "device-a") return usageBody("current", { 1: 5, 2: 3 });
+    return complete ? usageBody("current", { 2: 4 }) : usageBody("pending_backfill");
+  });
+  assert.deepEqual(rankedReads(container), ["5", "3"]);
+  assert.ok(container.textContent.includes(changingNotice));
+  complete = true;
+  await act(async () => { t.mock.timers.tick(29_999); });
+  assert.equal(requests, 2);
+  await act(async () => { t.mock.timers.tick(1); });
+  assert.deepEqual(rankedReads(container), ["7", "5"]);
+  assert.ok(!container.textContent.includes(changingNotice));
+});
+
+test("popular skills add the rows a pending device already has and keep the top three", async t => {
+  const container = await mountRanking(t, deviceId => deviceId === "device-a"
+    ? usageBody("current", { 1: 5, 2: 3, 3: 2 }) : usageBody("pending_backfill", { 3: 6, 4: 4 }));
+  assert.deepEqual(rankedReads(container), ["8", "5", "4"]);
+  assert.ok(container.textContent.includes(changingNotice));
+});
+
+test("popular skills stay in preparation while a pending device leaves no counted read", async t => {
+  const container = await mountRanking(t, deviceId => deviceId === "device-a"
+    ? usageBody("current", { 1: 0 }) : usageBody("pending_backfill"));
+  assert.ok(container.textContent.includes("스킬 읽기 집계 준비 중입니다."));
+  assert.ok(!container.textContent.includes("스킬 읽기 기록이 없습니다"));
+  assert.ok(!container.textContent.includes(changingNotice));
+});
+
+for (const [status, message] of [[403, "스킬 읽기 집계를 조회할 수 없습니다."], [500, "스킬 읽기 집계를 불러오지 못했습니다."]]) {
+  test(`popular skills report a ${status} skill-usage read as before`, async t => {
+    const container = await mountRanking(t, () => new Response(null, { status }));
+    assert.ok(container.textContent.includes(message));
+    assert.ok(!container.textContent.includes(changingNotice));
+  });
+}
