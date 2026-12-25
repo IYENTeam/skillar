@@ -51,7 +51,7 @@ import { sweepDeletions } from "./deletion-cleanup.ts";
 import { sweepPendingCodes } from "./pending-cleanup.ts";
 import { sweepRuntimeContexts } from "./runtime-cleanup.ts";
 import { sweepPrivateSkills } from "../private-skills/retention.ts";
-import { disconnectHistoricalDevice, retryHistoricalDisconnects } from "./historical-disconnect.ts";
+import { disconnectHistoricalDevice, blockRevokedHistoricalDevices, retryHistoricalDisconnects } from "./historical-disconnect.ts";
 import { projectPendingHistoricalOverviews } from "./historical-overview.ts";
 import { projectPendingHistoricalSkillUsage } from "./historical-skill-usage.ts";
 import { sweepSourceContent } from "./content-retention.ts";
@@ -273,7 +273,8 @@ export default {
   scheduled(event: ScheduledController, env: ReportEnv, context: ExecutionContext) {
     if (event.cron === "*/2 * * * *") {
       context.waitUntil(Promise.all([retryHistoricalDisconnects(env),
-        projectPendingHistoricalOverviews(env).then(() => projectPendingHistoricalSkillUsage(env))]));
+        blockRevokedHistoricalDevices(env).then(() => projectPendingHistoricalOverviews(env))
+          .then(() => projectPendingHistoricalSkillUsage(env))]));
       return;
     }
     if (event.cron === "* * * * *") {

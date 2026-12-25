@@ -32,16 +32,20 @@ const liveBatchSchema = z.object({
   manifest_json: z.string(), consent_version: z.number(), created_at: z.number().nullable(), purged: z.number(),
 });
 
+const pendingSources = `FROM migration_runs r JOIN tenant_fences f USING (account_id,generation)
+  JOIN migration_pages p USING (account_id,generation,device_id,source_domain,snapshot_id)
+  LEFT JOIN dispatch_outbox o ON (o.account_id,o.generation,o.device_id,o.source_domain,o.batch_id)=
+    (r.account_id,r.generation,r.device_id,r.source_domain,'migration:'||r.snapshot_id)
+  WHERE f.state='active' AND ${uncountedPage("r", "p")} AND ${pageReadable("p")}
+    AND NOT EXISTS (SELECT 1 FROM historical_projection_blocks x
+      WHERE (x.account_id,x.generation,x.device_id)=(r.account_id,r.generation,r.device_id))`;
+
+export const historicalSkillUsageDevicesSql = `SELECT r.account_id,r.generation,r.device_id ${pendingSources}`;
+
 export async function projectPendingHistoricalSkillUsage(env: ContentEnv): Promise<void> {
   if (env.ACTIVITY_INGEST_ENABLED !== "true") return;
   const sources = await env.ACTIVITY.prepare(`SELECT r.account_id,r.generation,r.device_id,r.source_domain
-    FROM migration_runs r JOIN tenant_fences f USING (account_id,generation)
-    JOIN migration_pages p USING (account_id,generation,device_id,source_domain,snapshot_id)
-    LEFT JOIN dispatch_outbox o ON (o.account_id,o.generation,o.device_id,o.source_domain,o.batch_id)=
-      (r.account_id,r.generation,r.device_id,r.source_domain,'migration:'||r.snapshot_id)
-    WHERE f.state='active' AND ${uncountedPage("r", "p")} AND ${pageReadable("p")}
-      AND NOT EXISTS (SELECT 1 FROM historical_projection_blocks x
-        WHERE (x.account_id,x.generation,x.device_id)=(r.account_id,r.generation,r.device_id))
+    ${pendingSources}
     GROUP BY r.account_id,r.generation,r.device_id,r.source_domain
     ORDER BY MIN(o.attempts),MIN(r.change_seq),r.account_id LIMIT 4`).all();
   let pages = 0;
