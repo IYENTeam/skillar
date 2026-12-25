@@ -7,7 +7,7 @@ import type { SessionUser } from "../../lib/account.ts";
 import { classifyFailure, describeFailure, isUnauthorized, readCatalog, readSession } from "./api.ts";
 import type { SessionState } from "./api.ts";
 import { LibraryPanel, visibleSkills } from "./library.ts";
-import { useLibraryActivity } from "./activity-filters.ts";
+import { absenceUnknown, useLibraryActivity } from "./activity-filters.ts";
 import { sortByUpdated } from "./model.ts";
 import { PublishPanel } from "./publish.ts";
 import { SkillPanel } from "./skill.ts";
@@ -175,7 +175,7 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   const summary = selected === null ? null : skills.find(skill => skill.skillId === selected) ?? null;
   const libraryStatus = catalog.status === "ready" ? "ready" : catalog.status === "failed" ? "failed" : "loading";
   const activityMap = activity.kind === "ready" ? activity.bySkill : undefined;
-  const visible = visibleSkills(skills, view, activityMap);
+  const visible = visibleSkills(skills, view, activityMap, Date.now(), absenceUnknown(activity));
   const index = visible.findIndex(skill => skill.skillId === selected);
   const adjacent = (offset: number) => {
     const skill = visible[index + offset];

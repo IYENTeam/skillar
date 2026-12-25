@@ -41,7 +41,7 @@ type CredentialIssue = {
   readonly connectionExpiresAt: number;
   readonly scopes: readonly string[];
   readonly refreshToken?: string;
-  readonly previousRefreshToken?: string;
+  readonly supersededRefreshHashes?: readonly string[];
 };
 export async function storeCredentials(env: McpAuthEnv, issue: CredentialIssue): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
@@ -61,12 +61,26 @@ export async function storeCredentials(env: McpAuthEnv, issue: CredentialIssue):
       expires_at=excluded.expires_at`)
       .bind(await sha256(issue.refreshToken), issue.connectionId, scopes, now, issue.connectionExpiresAt));
   }
-  if (issue.previousRefreshToken !== undefined && issue.previousRefreshToken !== issue.refreshToken) {
+  if (issue.supersededRefreshHashes !== undefined && issue.supersededRefreshHashes.length > 0) {
     statements.push(env.ACCOUNTS.prepare(`UPDATE mcp_credentials SET revoked_at=COALESCE(revoked_at,?)
-      WHERE connection_id=? AND token_hash=? AND kind='refresh'`)
-      .bind(now, issue.connectionId, await sha256(issue.previousRefreshToken)));
+      WHERE connection_id=? AND kind='refresh' AND token_hash IN (SELECT value FROM json_each(?))`)
+      .bind(now, issue.connectionId, JSON.stringify(issue.supersededRefreshHashes)));
   }
   await env.ACCOUNTS.batch(statements);
+}
+
+/**
+ * Refresh tokens a successful exchange of `presentedHash` makes invalid. Read before the exchange,
+ * so concurrent exchanges never retire each other's newly issued token.
+ * The presented token stays live until its successor is exchanged, so a lost response can be retried.
+ */
+export async function supersededRefreshHashes(
+  env: McpAuthEnv, connectionId: McpConnectionId, presentedHash: string,
+): Promise<readonly string[]> {
+  const rows = await env.ACCOUNTS.prepare(`SELECT token_hash AS hash FROM mcp_credentials
+    WHERE connection_id=? AND kind='refresh' AND revoked_at IS NULL AND token_hash<>?`)
+    .bind(connectionId, presentedHash).all<{ hash: string }>();
+  return rows.results.map(row => row.hash);
 }
 
 /** Called only after the provider authenticated this client's revocation request. */

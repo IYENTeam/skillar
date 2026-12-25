@@ -13,7 +13,7 @@ import type { IngestPrincipal } from "./types.ts";
 
 export async function readMigrationPage(
   env: ContentEnv, principal: IngestPrincipal, begin: MigrationBegin, page: MigrationPage,
-  readOnly = false,
+  readOnly = false, progress?: () => Promise<void>,
 ) {
   const consent = await authorizeMigration(env, principal, begin, readOnly);
   if (page.index >= begin.pageCount) throw new MigrationError("migration_conflict");
@@ -42,6 +42,8 @@ export async function readMigrationPage(
     const value = await readChunkBytes(env, principal, object);
     bytes.set(value, offset);
     offset += value.length;
+    // One page may have all 128 chunks of a snapshot, read one after another.
+    await progress?.();
   }
   if (offset !== bytes.length || await contentDigest(bytes) !== page.contentHash) {
     throw new MigrationError("migration_conflict");

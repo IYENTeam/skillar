@@ -17,6 +17,7 @@ export const dashboardPaths = {
   sessionsFilterOptions: "/api/dashboard/sessions/filter-options",
   sessionsMetrics: "/api/dashboard/sessions/metrics",
   sessionEventDetail: "/api/dashboard/sessions/event-detail",
+  sessionEventDetails: "/api/dashboard/sessions/event-details",
   sessionsEvents: "/api/dashboard/sessions/events",
   skillReads: "/api/dashboard/skills/reads",
   reportStatus: "/api/dashboard/reports/status",
@@ -77,7 +78,10 @@ export const dashboardSkillUsageRowSchema = z.strictObject({
 }).readonly();
 export const dashboardSkillUsageResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
-  coverage: z.enum(["current", "pending_backfill", "empty"]),
+  /** expired: 원본이 지워져 재집계할 수 없는 출처. rows는 남아 있는 집계뿐이다. */
+  coverage: z.enum(["current", "pending_backfill", "expired", "empty"]),
+  /** 조회 창 안의 기록이 빠졌을 수 있다: 만료된 출처(expired)이거나, 창이 보존 기간보다 길어 이미 지워진 일자가 있다(current). */
+  omitted: z.boolean().optional(),
   rows: z.array(dashboardSkillUsageRowSchema).readonly(),
 }).readonly();
 export type DashboardSkillUsageResult = z.infer<typeof dashboardSkillUsageResultSchema>;
@@ -165,6 +169,30 @@ export const serviceSessionEventDetailResultSchema = z.strictObject({
 });
 export const dashboardSessionEventDetailResultSchema = z.strictObject({
   detail: sessionEventDetailSchema.nullable(), skillName: z.string().min(1).max(128).optional(),
+});
+/** One session, many events. Each event answers with its own state, so one lost record does not hide the others. */
+export const SESSION_EVENT_DETAILS_MAX = 50;
+export const sessionEventsSelectionSchema = z.strictObject({
+  sessionId: sessionEventSelectionSchema.shape.sessionId,
+  events: z.array(sessionEventSelectionSchema.omit({ sessionId: true })).min(1).max(SESSION_EVENT_DETAILS_MAX)
+    .refine(events => new Set(events.map(event => event.entityKey)).size === events.length, "duplicate event"),
+});
+export const dashboardSessionEventDetailsRequestSchema = sessionEventsSelectionSchema.extend({
+  profile: dashboardSourceSchema, requestId: z.string().uuid(),
+});
+export const sessionEventDetailsItemSchema = z.discriminatedUnion("state", [
+  // skillUri is the recorded address, as in the session list; the browser names it from the account's own library.
+  // Its limit equals PRIVATE_SKILL_MAX_URI_LENGTH; importing that would put the package schemas in every dashboard bundle.
+  z.strictObject({
+    entityKey: z.string(), state: z.literal("ok"), detail: sessionEventDetailSchema,
+    skillUri: z.string().min(1).max(8192).optional(),
+  }),
+  // missing: no readable record. deferred: over this request's read budget, ask again.
+  z.strictObject({ entityKey: z.string(), state: z.enum(["missing", "expired", "not_allowed", "deferred"]) }),
+]);
+export type SessionEventDetailsItem = z.infer<typeof sessionEventDetailsItemSchema>;
+export const dashboardSessionEventDetailsResultSchema = z.strictObject({
+  schemaVersion: z.literal(1), events: z.array(sessionEventDetailsItemSchema).max(SESSION_EVENT_DETAILS_MAX),
 });
 /** rowsRead: 요청이 D1에서 읽은 행 수(D1 meta.rows_read 합). 값이 없으면 null(지어내지 않는다). */
 const rowsReadField = z.number().int().nonnegative().nullable();

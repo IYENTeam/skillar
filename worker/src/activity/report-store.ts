@@ -3,14 +3,34 @@ import {
 } from "../../../shared/activity-query.ts";
 import type { ReportReference, ReportRequest } from "../../../shared/activity-query.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
-import { contentScope, requireContentConsent, requireContentReadConsent } from "./content-consent.ts";
+import { contentScope, currentContentConsent, readContentScope, requireContentConsent } from "./content-consent.ts";
+import type { GrantedContentConsent } from "./content-consent.ts";
+import { authorizeUpload } from "../../../shared/activity-consent.ts";
 import { activeFence, contentDigest } from "./content-db.ts";
 import { ReportError, reportIdentity, reportJobSchema } from "./report-types.ts";
-import type { ReportEnv, ReportJob } from "./report-types.ts";
+import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
 import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
 export const REPORT_PART_BYTES = 128 * 1024;
+/** Renewed while a run makes progress, so the reports of a run that died are taken over soon. */
+const LEASE_MS = 2 * 60_000;
+/** Retries of one Workflow step, after its first attempt. */
+export const REPORT_RETRIES = 5;
+/**
+ * A run that dies without a word leaves its report to a new step, whose retries count from zero. Only the claims tell how
+ * often a report was tried: once beside others, then every attempt of a step alone.
+ */
+const MAX_CLAIMS = 1 + 1 + REPORT_RETRIES;
+/** Reports answered from one pass over the source. A page asks for five. */
+const GROUP_MAX = 12;
+/** A result this close to its expiry could end while the page still reads it. */
+const REUSE_MARGIN_MS = 60_000;
+/** How long a run waits for reports of the same page that are still being written down. */
+const GATHER_MS = 3_000;
+type RuntimeInput = { readonly sequence: number; readonly sourceSequence: number; readonly sourceCut: number; readonly capturedAtMs: number };
+const sameInput = `account_id=? AND generation=? AND device_id=? AND source_domain=? AND scope_json=?
+  AND input_sequence=? AND input_cut=? AND input_runtime_sequence=? AND analysis_version=?`;
 const encoder = new TextEncoder();
 export const referenceOf = (job: ReportJob) => reportReferenceSchema.parse({
   deviceId: job.device_id, sourceDomain: job.source_domain, generation: job.generation, jobId: job.job_id,
@@ -39,27 +59,58 @@ export async function sourceRevision(env: ReportEnv, principal: IngestPrincipal,
 }
 export async function authorizeReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
   reportIdentity(principal, referenceOf(job));
-  await activeFence(env.ACTIVITY, principal);
+  const [consent, fence] = await Promise.allSettled([currentContentConsent(env.ACCOUNTS, principal, principal), activeFence(env.ACTIVITY, principal)]);
+  return checkReport(job, consent, fence);
+}
+/** The two databases are asked at the same time; the account comes first, then the report, then the consent. */
+function checkReport(job: ReportJob, consent: PromiseSettledResult<GrantedContentConsent>, fence: PromiseSettledResult<void>) {
+  if (fence.status === "rejected") throw fence.reason;
   if (job.expires_at <= Date.now()) throw new ReportError("report_expired", 410);
-  const scope = reportScopeSchema.parse(JSON.parse(job.scope_json));
-  return requireContentReadConsent(env.ACCOUNTS, principal, contentScope(scope, contentKinds));
+  if (consent.status === "rejected") throw consent.reason;
+  const scope = contentScope(reportScopeSchema.parse(JSON.parse(job.scope_json)), contentKinds);
+  authorizeUpload(consent.value, readContentScope(consent.value, scope));
+  return consent.value;
 }
 export async function loadReport(env: ReportEnv, principal: IngestPrincipal, input: unknown) {
   const reference = reportReferenceSchema.parse(input);
   const identity = reportIdentity(principal, reference);
-  await activeFence(env.ACTIVITY, principal);
-  const row = await env.ACTIVITY.prepare(`SELECT * FROM report_jobs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?`)
-    .bind(...identity).first();
-  if (row === null) throw new ReportError("report_missing", 404);
-  const job = reportJobSchema.parse(row);
-  await authorizeReport(env, principal, job);
+  const [consent, fence, row] = await Promise.allSettled([
+    currentContentConsent(env.ACCOUNTS, principal, principal), activeFence(env.ACTIVITY, principal),
+    env.ACTIVITY.prepare(`SELECT * FROM report_jobs
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?`)
+      .bind(...identity).first()]);
+  if (fence.status === "rejected") throw fence.reason;
+  if (row.status === "rejected") throw row.reason;
+  if (row.value === null) throw new ReportError("report_missing", 404);
+  const job = reportJobSchema.parse(row.value);
+  checkReport(job, consent, fence);
   return job;
+}
+/**
+ * A report of the same query over the same data that is waiting, running or complete. The scope holds the consent version
+ * and range. The stored hash covers query, time zone and scope, so an equal hash is an equal request. The caller has
+ * checked the current consent; reading the job checks fence, consent and expiry again.
+ */
+export async function findSameReport(
+  env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, runtime: RuntimeInput,
+): Promise<ReportJob | null> {
+  const encode = (requestId: string) => encoder.encode(JSON.stringify({ ...request, requestId }));
+  const rows = (await env.ACTIVITY.prepare(`SELECT * FROM report_jobs WHERE ${sameInput}
+      AND request_bytes=? AND state IN ('queued','running','complete') AND expires_at>?
+    ORDER BY state='complete' DESC,created_at DESC LIMIT 100`)
+    .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
+      JSON.stringify(reportScopeOf(request)), runtime.sourceSequence, runtime.sourceCut, runtime.sequence, ANALYSIS_VERSION,
+      encode(request.requestId).length, Date.now() + REUSE_MARGIN_MS).all()).results;
+  for (const row of rows) {
+    const job = reportJobSchema.parse(row);
+    if (await contentDigest(encode(job.job_id)) === job.request_hash) return loadReport(env, principal, referenceOf(job));
+  }
+  return null;
 }
 /** Intent precedes encrypted R2. Duplicate request IDs retain the first pinned revision. */
 export async function prepareReport(
   env: ReportEnv, principal: IngestPrincipal, input: unknown,
-  runtime: { sequence: number; sourceSequence: number; sourceCut: number; capturedAtMs: number },
+  runtime: RuntimeInput,
 ) {
   const request = reportRequestSchema.parse(input);
   const reference = reportReferenceSchema.parse({
@@ -102,18 +153,65 @@ export async function queueReport(env: ReportEnv, principal: IngestPrincipal, jo
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=? AND state='preparing'`)
     .bind(...reportIdentity(principal, referenceOf(job))).run());
 }
-export async function claimReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
+/**
+ * Take this report and every other waiting one over the same data in one statement, so that only one run reads the source.
+ * Empty when another run holds this report. After a failed attempt a report runs alone: one that cannot be
+ * finished must not keep the others from finishing. A report that used up its claims fails here, before anything is read.
+ */
+export async function claimReports(env: ReportEnv, principal: IngestPrincipal, job: ReportJob): Promise<ReportJob[]> {
   await authorizeReport(env, principal, job);
-  if (job.state === "complete") return job;
-  if (job.state === "failed") throw new ReportError("report_conflict");
+  const input = [principal.accountId, principal.generation, principal.deviceId, job.source_domain, job.scope_json,
+    job.input_sequence, job.input_cut, job.input_runtime_sequence, job.analysis_version];
+  if (job.lease_fence === 0) {
+    for (const until = Date.now() + GATHER_MS; Date.now() < until;) {
+      const preparing = await env.ACTIVITY.prepare(`SELECT 1 FROM report_jobs WHERE ${sameInput}
+        AND state='preparing' AND created_at>? LIMIT 1`).bind(...input, Date.now() - GATHER_MS).first();
+      if (preparing === null) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
   const now = Date.now();
-  const row = await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs
+  const [, rows] = await reportWrite(() => env.ACTIVITY.batch([env.ACTIVITY.prepare(`UPDATE report_jobs
+    SET state='failed',error_code='report_processing_unavailable',lease_until=0
+    WHERE ${sameInput} AND state IN ('queued','running') AND lease_until<=? AND lease_fence>=${MAX_CLAIMS}`)
+    .bind(...input, now), env.ACTIVITY.prepare(`UPDATE report_jobs
     SET state='running',lease_fence=lease_fence+1,lease_until=?
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id IN (
+      SELECT job_id FROM report_jobs WHERE ${sameInput} AND state IN ('queued','running') AND lease_until<=? AND expires_at>?
+        AND (job_id=? OR (lease_fence=0 AND ?=0))
+      ORDER BY job_id=? DESC,created_at,job_id LIMIT ${GROUP_MAX}) RETURNING *`)
+    .bind(now + LEASE_MS, ...input.slice(0, 4), ...input, now, now, job.job_id, job.lease_fence, job.job_id)]));
+  return (rows?.results ?? []).map(row => reportJobSchema.parse(row));
+}
+/**
+ * Keep the claimed reports while the run makes progress; a run that lost one must not go on. A lost lease is always
+ * 503: it says nothing about the report, so the report gets another attempt instead of this as its reason to fail.
+ */
+export function leaseKeeper(env: ReportEnv, principal: IngestPrincipal, budget: CallBudget) {
+  let renewed = Date.now();
+  return async (jobs: readonly ReportJob[], force = false) => {
+    const now = Date.now();
+    if (jobs.length === 0 || (!force && now - renewed < LEASE_MS / 4)) return;
+    budget.left -= jobs.length;
+    // Set before the wait: ranges that arrive meanwhile must not renew once more each.
+    const before = renewed;
+    renewed = now;
+    const results = await reportWrite(() => env.ACTIVITY.batch(jobs.map(job => env.ACTIVITY.prepare(`UPDATE report_jobs
+      SET lease_until=? WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
+        AND state='running' AND lease_fence=? AND lease_until>?`)
+      .bind(now + LEASE_MS, ...reportIdentity(principal, referenceOf(job)), job.lease_fence, now))));
+    // 503: the reports still held go back for another attempt instead of failing with the lost one.
+    if (results.some(result => result.meta.changes !== 1)) {
+      renewed = before;
+      throw new ReportError("report_fenced", 503);
+    }
+  };
+}
+export async function failReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob, code: string) {
+  await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',error_code=?,lease_until=0
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
-      AND state IN ('queued','running') AND lease_until<=? RETURNING *`)
-    .bind(now + 15 * 60_000, ...reportIdentity(principal, referenceOf(job)), now).first());
-  if (row === null) throw new ReportError("report_busy", 503);
-  return reportJobSchema.parse(row);
+      AND state='running' AND lease_fence=?`)
+    .bind(code, ...reportIdentity(principal, referenceOf(job)), job.lease_fence).run());
 }
 export async function releaseReport(env: ReportEnv, principal: IngestPrincipal, job: ReportJob) {
   await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET lease_until=0
@@ -140,7 +238,7 @@ export async function boundReportExpiry(
           AND j.state='running' AND j.lease_fence=? AND j.lease_until>?)`)
       .bind(expires, ...id, job.lease_fence, Date.now()),
   ]));
-  if (results[0]?.meta.changes !== 1) throw new ReportError("report_fenced");
+  if (results[0]?.meta.changes !== 1) throw new ReportError("report_fenced", 503);
   return { ...job, expires_at: expires };
 }
 export async function completeReport(
@@ -154,7 +252,7 @@ export async function completeReport(
       AND state='running' AND lease_fence=? AND lease_until>? RETURNING *`)
     .bind(result.parts, result.bytes, result.hash, ...reportIdentity(principal, referenceOf(job)),
       job.lease_fence, Date.now()).first());
-  if (row === null) throw new ReportError("report_fenced");
+  if (row === null) throw new ReportError("report_fenced", 503);
   return reportJobSchema.parse(row);
 }
 export async function verifyRequest(bytes: Uint8Array, job: ReportJob): Promise<ReportRequest> {

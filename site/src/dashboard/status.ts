@@ -1,4 +1,5 @@
 import type { DashboardProfile, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
+import { REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy, retentionCopy } from "../../../shared/dist/report-retention.js";
 import { KST_TIME_ZONE } from "../time.ts";
 
 export type Availability = DashboardProfile["availability"];
@@ -61,6 +62,11 @@ export function profileKey(profile: Pick<DashboardProfile, "deviceId" | "sourceD
   return `${profile.deviceId}\u0000${profile.sourceDomain}`;
 }
 
+/** The key of a source in the addresses of the session screen. */
+export function sourceKey(profile: Pick<DashboardProfile, "deviceId" | "sourceDomain">): string {
+  return `${profile.deviceId}:${profile.sourceDomain}`.replaceAll("/", "_");
+}
+
 export type SnapshotLine = { readonly term: string; readonly detail: string; readonly technical?: string; readonly tone?: "pending" | "stale" | "failed" };
 
 export const REPORT_STATE_TEXT: Record<DashboardReportStatus["state"], string> = {
@@ -109,6 +115,8 @@ export function snapshotLines(
   if (report?.state === "failed") {
     lines.push({ term: "실패", tone: "failed",
       detail: report.error === "flow_not_found" ? "이 기록에는 작업 공간 사용 흐름 요약이 없습니다. 다른 보고서는 그대로 볼 수 있습니다." :
+        report.error === REPORT_EXPIRED ? retentionCopy.all :
+        report.error === REPORT_PRESSURE ? reportPressureCopy :
         "서버가 보고서 하나를 만들지 못했습니다. 보고서를 다시 만들어 재시도하세요.",
       ...(report.error === null ? {} : { technical: report.error }) });
   }

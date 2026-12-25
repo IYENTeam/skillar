@@ -4,10 +4,11 @@ import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { ContentConsentError, contentScope, requireContentConsent } from "./content-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
+import { REPORT_PRESSURE } from "../../../shared/report-retention.ts";
 import { readReportPart, writeReportDocument } from "./report-objects.ts";
 import { reportInstanceId } from "./report-runner.ts";
 import {
-  loadReport, prepareReport, queueReport, referenceOf, reportWrite, revisionOf, sourceRevision,
+  findSameReport, loadReport, prepareReport, queueReport, referenceOf, reportWrite, revisionOf, sourceRevision,
 } from "./report-store.ts";
 import { ReportError, reportIdentity, reportJobSchema, reportPrincipal } from "./report-types.ts";
 import type { ReportEnv, ReportJob, ReportParams } from "./report-types.ts";
@@ -42,16 +43,16 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
     const instance = await ensureWorkflow(env, job);
     const status = await instance.status();
     if (status.status === "errored" || status.status === "terminated") {
-      await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',
-        error_code='report_processing_unavailable',lease_until=0
+      // At the platform's call limit the runner could not store its reason. Only this known code is taken from the error.
+      const code = status.error?.message === REPORT_PRESSURE ? REPORT_PRESSURE : "report_processing_unavailable";
+      await reportWrite(() => env.ACTIVITY.prepare(`UPDATE report_jobs SET state='failed',error_code=?,lease_until=0
         WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND job_id=?
           AND state IN ('queued','running')`)
-        .bind(...reportIdentity(principal, referenceOf(job))).run());
+        .bind(code, ...reportIdentity(principal, referenceOf(job))).run());
       job = await loadReport(env, principal, referenceOf(job));
     }
   }
-  const current = await sourceRevision(env, principal, job.source_domain);
-  const runtime = z.object({ sequence: z.number().int(), received_at_ms: z.number().nullable() }).parse(await env.ACTIVITY.prepare(
+  const [current, row] = await Promise.all([sourceRevision(env, principal, job.source_domain), env.ACTIVITY.prepare(
     // Two indexed seeks instead of one prefix scan: the CASE aggregate defeats
     // SQLite's max() optimization, so keep the head and the pinned receipt apart.
     `SELECT COALESCE((SELECT max(sequence) FROM runtime_contexts
@@ -60,7 +61,8 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
         WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND sequence=?) AS received_at_ms`,
   ).bind(principal.accountId, principal.generation, principal.deviceId, job.source_domain,
     principal.accountId, principal.generation, principal.deviceId, job.source_domain,
-    job.input_runtime_sequence).first());
+    job.input_runtime_sequence).first()]);
+  const runtime = z.object({ sequence: z.number().int(), received_at_ms: z.number().nullable() }).parse(row);
   return {
     schemaVersion: 1, jobId: job.job_id, state: job.state,
     generatedAt: job.created_at, sourceCapturedAt: job.input_runtime_captured_at,
@@ -80,9 +82,20 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
 export async function startReport(env: ReportEnv, principal: IngestPrincipal, input: unknown) {
   const request = reportRequestSchema.parse(input);
   if (!env.REPORT_FLOW) throw new ReportError("report_unavailable", 503);
-  await requireContentConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds));
-  const runtime = await latestRuntimeRevision(env, principal, request.sourceDomain);
+  const [allowed, latest] = await Promise.allSettled([
+    requireContentConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds)),
+    latestRuntimeRevision(env, principal, request.sourceDomain),
+  ]);
+  if (allowed.status === "rejected") throw allowed.reason;
+  if (latest.status === "rejected") throw latest.reason;
+  const runtime = latest.value;
   if (runtime === null) throw new ReportError("report_pending", 503);
+  const same = await findSameReport(env, principal, request, runtime);
+  if (same !== null) {
+    const status = await statusOf(env, principal, same);
+    // Its run may have ended without a result; then this request starts over.
+    if (status.state !== "failed") return status;
+  }
   const prepared = await prepareReport(env, principal, request, runtime);
   if (prepared.job.state === "preparing") {
     await writeReportDocument(env, principal, prepared.job, "request", prepared.bytes);

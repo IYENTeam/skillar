@@ -2,6 +2,7 @@ import { readCountingActivity } from "./activity-counts.ts";
 import { readOverview, readSessionCount, readSessionEvents, readSessionFilterOptions, readSessionList, readSessionMetrics, readSkillReads } from "./session-api.ts";
 import { z } from "zod";
 import { readSessionEventDetail } from "./session-event-detail.ts";
+import { readSessionEventDetails } from "./session-event-details.ts";
 import { deploymentOriginSchema, isDeploymentOrigin } from "../../../shared/deployment-origin.ts";
 import {
   accountIdSchema, ActivityContractError, deviceIdSchema, MAX_BATCH_BYTES, sourceDomainSchema,
@@ -215,6 +216,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     }
     if (path === "/v1/activity/sessions/event-detail") {
       return Response.json(await readSessionEventDetail(env, principal, await body(request)), { headers });
+    }
+    if (path === "/v1/activity/sessions/event-details") {
+      return Response.json(await readSessionEventDetails(env, principal, await body(request)), { headers });
     }
     if (path === "/v1/activity/sessions/events") {
       return Response.json(await readSessionEvents(env, principal, await body(request)), { headers });

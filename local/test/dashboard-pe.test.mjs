@@ -117,7 +117,7 @@ test("event rows carry request status and the skill path tooltip the removed req
   const { container } = await mount(t, ui.EventConsole, { source, bounds: { startedAt: 100 }, route: { view: "trace", filter: {} }, navigate() {} });
   const badges = all(container, node => (node.getAttribute("class") ?? "").includes("badge--"));
   assert.deepEqual(badges.map(node => node.textContent.trim()), ["성공", "실패"]);
-  const tips = all(container, node => node.getAttribute("title") === "skill://agents/deploy-checklist/SKILL.md");
+  const tips = all(container, node => node.getAttribute("title") === "deploy-checklist\nskill://agents/deploy-checklist/SKILL.md");
   assert.equal(tips.length, 1);
   assert.equal(tips[0].textContent, "deploy-checklist");
 });

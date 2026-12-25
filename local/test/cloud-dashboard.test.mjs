@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
+import { fakeClock } from "./helpers/fake-clock.mjs";
 import { importBundle } from "./helpers/import-bundle.mjs";
 
 const bundled = await build({
@@ -271,6 +272,7 @@ test("sessionIndex reads post the strict wire, omit empty filters, and validate 
     "/api/dashboard/sessions/filter-options": { schemaVersion: 1, runtimes: [{ runtime: null, sessions: 1 }], rowsRead: 1 },
     "/api/dashboard/sessions/metrics": { schemaVersion: 1, rows: [], rowsRead: 0 },
     "/api/dashboard/sessions/events": { schemaVersion: 1, events: [], nextCursor: null, rowsRead: 0 },
+    "/api/dashboard/sessions/event-details": { schemaVersion: 1, events: [{ entityKey: "e1", state: "expired" }] },
   };
   const fetch = async (path, init) => { seen.push({ path, body: JSON.parse(init.body) }); return json(replies[path]); };
   const api = createCloudApi(profile, { fetch, onUnauthorized() {} });
@@ -281,6 +283,9 @@ test("sessionIndex reads post the strict wire, omit empty filters, and validate 
   await api.sessionIndex.filterOptions();
   await api.sessionIndex.metrics(["s1"]);
   await api.sessionIndex.events("s1", { limit: 10, cursor: null });
+  const asked = [{ entityKey: "e1", timestampMs: 5, kind: "search" }];
+  assert.deepEqual((await api.sessionIndex.eventDetails("s1", asked)).events, [{ entityKey: "e1", state: "expired" }]);
+  assert.deepEqual(seen[5].body, { profile, requestId: seen[5].body.requestId, sessionId: "s1", events: asked });
   assert.deepEqual(seen.map(r => r.path), Object.keys(replies));
   for (const { body } of seen) {
     assert.deepEqual(body.profile, profile);
@@ -293,4 +298,35 @@ test("sessionIndex reads post the strict wire, omit empty filters, and validate 
   // 모양이 틀린 응답은 화면에 닿지 않는다.
   const bad = createCloudApi(profile, { fetch: async () => json({ schemaVersion: 1, total: "1", rowsRead: 1 }), onUnauthorized() {} });
   await assert.rejects(() => bad.sessionIndex.count({}));
+});
+
+test("the default settings wait five minutes for a report", async (t) => {
+  const clock = fakeClock(t), result = wire(["late"]);
+  const running = { ...result.status, state: "running", pending: true, result: null };
+  let readyAt = 295_000;
+  // Plain objects answer without real time passing beside the fake clock.
+  const answer = (value) => ({ ok: true, status: 200, json: async () => value });
+  const { api } = harness(result, { fetch: async (path, init) => answer(path.endsWith("/result")
+    ? result.parts[JSON.parse(init.body).part] : clock.now() >= readyAt ? result.status : running) });
+  const late = api.stats().then((value) => ({ value, at: clock.now() }), (error) => ({ error: error.code, at: clock.now() }));
+  await clock.advance(295_000);
+  assert.deepEqual(await late, { value: ["late"], at: 295_000 });
+  // A report that never gets ready still ends.
+  readyAt = Infinity;
+  const start = clock.now();
+  const never = api.stats().then(() => assert.fail("never ready"), (error) => ({ error: error.code, after: clock.now() - start }));
+  await clock.advance(start + 400_000);
+  assert.deepEqual(await never, { error: "cloud_pending", after: 300_000 });
+  api.dispose();
+});
+
+test("reads that are not reports keep the three minute limit", async (t) => {
+  const clock = fakeClock(t);
+  const { api } = harness(wire(), { fetch: (_path, init) => new Promise((_resolve, reject) =>
+    init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true })) });
+  const ended = (work) => work.then(() => assert.fail("no answer"), (error) => [error.code, clock.now()]);
+  const reads = Promise.all([ended(api.sessionIndex.filterOptions()), ended(api.stats())]);
+  await clock.advance(400_000);
+  assert.deepEqual(await reads, [["cloud_timeout", 180_000], ["cloud_timeout", 330_000]]);
+  api.dispose();
 });

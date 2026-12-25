@@ -189,7 +189,7 @@ test("generic refresh replaces trace data without discarding its existing disclo
   assert.ok(h.root.textContent.includes("new uploaded prompt"));
 });
 
-test("bootstrap reconciles the final upload after head adoption and ignores the older pinned report completing last", async (t) => {
+test("bootstrap reconciles an upload that lands before head adoption once the older pinned report completes", async (t) => {
   // Given
   const head = Promise.withResolvers();
   const older = Promise.withResolvers();
@@ -206,6 +206,9 @@ test("bootstrap reconciles the final upload after head adoption and ignores the 
     live: { connect: transport.connect, scheduler, visibility: fakeVisibility(), transports: ["websocket"] },
     fetch: async (path, init) => {
       if (path === "/api/changes") return head.promise;
+      if (path === "/api/dashboard/profiles") return Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [
+        { deviceId: "fixture-device", sourceDomain: "fixture-source", sourceSequence: 2, journalThrough: 3,
+          runtimeSequence: revision + 1, capturedAtMs: 1, receivedAtMs: 1, availability: "ready" }] });
       const body = JSON.parse(init.body);
       if (path === "/api/dashboard/query") {
         const wire = reportWire(body.query.kind === "sessions" ? [revision === 0 ? previous : latest] : fixtures.stats,
@@ -240,11 +243,13 @@ test("bootstrap reconciles the final upload after head adoption and ignores the 
     const socket = await transport.sockets.take();
     ready(socket, scheduler.now() + 300_000);
   });
-  await h.fireDebounce();
-  await ui.act(async () => { await Promise.allSettled(h.pendingReads()); });
   older.resolve(Response.json(held.status));
   await ui.act(async () => { await Promise.allSettled(initialReads); });
-  // Then: no second upload or manual refresh is needed, even when R arrives last.
+  // The page compares the head with what it shows, then asks again.
+  await ui.act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  await h.fireDebounce();
+  await ui.act(async () => { await Promise.allSettled(h.pendingReads()); });
+  // Then: no second upload or manual refresh is needed.
   // 호스팅 세션 표는 식별 열(시작/기기/읽은 스킬)만 남겨 요청문을 렌더하지 않으므로 행 링크의 세션 id로 확인한다.
   assert.ok(h.root.querySelector('a[href*="latest-upload"]') !== null);
   assert.ok(h.root.querySelector(`a[href*="${previous.id}"]`) === null);

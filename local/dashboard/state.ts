@@ -34,6 +34,8 @@ export type Route = {
   /** 호스팅 세션 목록: 기간(7|30|60|all)과 현재 쪽의 시작 커서(base64url JSON). 둘 다 새로고침·공유에서 유지된다. */
   readonly period?: string; readonly cur?: string; readonly src?: string;
   readonly noRead?: boolean;
+  /** Hosted session report: the key of the device that has the session. */
+  readonly source?: string;
 };
 /** Shared invalidations: `seq` advances per update; `last` is present only for a session-row update. */
 export type LiveInfo = { state: LiveState; seq: number; last?: SessionListRow };
@@ -234,6 +236,7 @@ export function parseHash(hash: string): Route {
     ...(params.get("aq") ? { analysisQuery: params.get("aq") ?? undefined } : {}),
     ...(params.get("facet") ? { facet: params.get("facet") ?? undefined } : {}),
     ...(params.get("noRead") === "1" ? { noRead: true } : {}),
+    ...(params.get("source") ? { source: params.get("source") ?? undefined } : {}),
     ...(params.get("src") ? { src: params.get("src") ?? undefined } : {}),
     ...(["7", "30", "60", "90", "all"].includes(params.get("period") ?? "") ? { period: params.get("period") ?? undefined } : {}),
     ...(/^[A-Za-z0-9_-]{1,4096}$/.test(params.get("cur") ?? "") ? { cur: params.get("cur") ?? undefined } : {}),
@@ -277,6 +280,7 @@ export function buildHash(route: Route): string {
   if (route.facet) parts.push(`facet=${encodeURIComponent(route.facet)}`);
   if (route.view === "sessions" && route.period && route.period !== "7") parts.push(`period=${route.period}`);
   if (route.view === "sessions" && route.src) parts.push(`src=${encodeURIComponent(route.src)}`);
+  if (route.view === "trace" && route.source) parts.push(`source=${encodeURIComponent(route.source)}`);
   if (route.view === "sessions" && route.noRead) parts.push("noRead=1");
   if (route.view === "sessions" && route.cur) parts.push(`cur=${route.cur}`);
   if ((route.view === "sessions" || route.view === "trace") && route.event) parts.push(`event=${encodeURIComponent(route.event)}`);

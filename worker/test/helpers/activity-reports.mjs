@@ -77,7 +77,8 @@ export async function fixture(t, options = {}) {
     await new Promise(resolve => server.close(resolve));
   });
   const f = await migrationFixture(t, {
-    sourceSuffix, migrations: ["0004_reports.sql", "0005_runtime.sql", "0006_dashboard_eval.sql"],
+    sourceSuffix: sourceSuffix + (options.suffix ?? ""), migrations: ["0004_reports.sql", "0005_runtime.sql", "0006_dashboard_eval.sql"],
+    exports: options.exports,
     env: {
       CONTENT_KEYRING: { type: "text", value: JSON.stringify({
         current: 1, keys: { 1: Buffer.alloc(32, 7).toString("base64url") },
@@ -86,8 +87,9 @@ export async function fixture(t, options = {}) {
       TEST_REPORT_PARTS: { type: "text", value: options.observeParts ? "true" : "false" },
       REPORT_FLOW: {
         type: "workflow", name: "report-flow-fixture",
-        worker: "activity-migrations-fixture", exportName: "TestReportFlow",
+        worker: "activity-migrations-fixture", exportName: options.flow ?? "TestReportFlow",
       },
+      ...options.env,
     },
   });
   const api = async (path, input, who) => {
@@ -98,9 +100,10 @@ export async function fixture(t, options = {}) {
     ...f, api,
     onStart(jobId, callback) { hooks.set(jobId, callback); },
     onPart(jobId, callback) { partHooks.set(jobId, callback); },
-    finished(jobId) {
-      return once(events, `/finished:${jobId}`, { signal: AbortSignal.timeout(30000) }).then(([value]) => value);
+    finished(jobId, timeout = 30000) {
+      return once(events, `/finished:${jobId}`, { signal: AbortSignal.timeout(timeout) }).then(([value]) => value);
     },
+    counted: jobId => once(events, `/count:${jobId}`).then(([value]) => value),
   };
 }
 export async function ingest(f, begin, rows, { from = begin.cut, through = begin.cut + 1, sequence = 1 } = {}) {

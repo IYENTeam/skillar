@@ -87,6 +87,10 @@ export function createMergedSessionIndex(sources: readonly SourceIndex[]) {
       const s = sources.find(x => x.key === source);
       return s === undefined ? Promise.reject(new Error("unknown source")) : s.index.eventDetail(selection, signal);
     },
+    eventDetails(source: string, ...[sessionId, events, signal]: Parameters<SessionIndexApi["eventDetails"]>) {
+      const s = sources.find(x => x.key === source);
+      return s === undefined ? Promise.reject(new Error("unknown source")) : s.index.eventDetails(sessionId, events, signal);
+    },
     events(source: string, sessionId: string, page?: Parameters<SessionIndexApi["events"]>[1], signal?: AbortSignal): Promise<SessionIndexEvents> {
       const s = sources.find(x => x.key === source);
       if (s === undefined) return Promise.reject(new Error("unknown source"));
