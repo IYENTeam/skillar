@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CACHE, CLIENT_INFO_KEY, PROTOCOL_VERSION, RpcError, type Message, type RequestParams } from "./protocol.js";
+import { FULL_URI_HINT, normalizeSkillUri } from "../catalog/uri.js";
 import { paginate } from "./pagination.js";
 import { getSkill, listResources, listSkills, readResource, SKILLS_EXTENSION_ID } from "./skills-extension.js";
 import { createSearchTool, LOAD_TOOL, loadArgsSchema, packageVersion, SEARCH_TOOL, SERVER_INSTRUCTIONS, type ToolDeps } from "./tools.js";
@@ -15,12 +16,13 @@ export function createDispatcher(deps: ToolDeps) {
   const search = createSearchTool(deps);
   const serverInfo = { name: "skillar", version: packageVersion() };
   // resources/read and load_skill share this reader: same access checks and observations.
-  const read = async (uri: string, ctx: McpCallContext) => {
+  const read = async (requested: string, ctx: McpCallContext) => {
+    const uri = normalizeSkillUri(requested);
     if (!deps.packs || !uri.startsWith("skill://private/")) return readResource(deps, uri, ctx);
     try { return await deps.packs.read(uri, ctx.signal); }
     catch (error) {
       if (ctx.signal?.aborted) throw error;
-      throw new RpcError(-32602, PACK_RECOVERY);
+      throw new RpcError(-32602, `${PACK_RECOVERY} ${FULL_URI_HINT}`);
     }
   };
   return async (request: Message, params: RequestParams, signal?: AbortSignal) => {
