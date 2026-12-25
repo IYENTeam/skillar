@@ -290,7 +290,12 @@ the separate hosted Apps flag does not apply to skillar. Client-wide experimenta
 
 From a repository checkout (run these at the repository root):
 
+The build reads `shared` output and the theme tool installed in `site`, so set up
+both before `local`:
+
 ```sh
+(cd shared && bun install --frozen-lockfile && bun run build)
+(cd site && bun install --frozen-lockfile)
 (cd local && bun install --frozen-lockfile)
 bun run --cwd local build
 npm link ./local                     # make the built CLI available locally

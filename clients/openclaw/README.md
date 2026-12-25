@@ -9,8 +9,12 @@ From the repository root, for the default profile:
 ```sh
 bun clients/openclaw/prepare-oauth.mjs --output /absolute/new/skillar-team --endpoint https://your-host.example/mcp
 openclaw plugins install /absolute/new/skillar-team
+openclaw config set hooks.internal.enabled true
 node "$HOME/.openclaw/extensions/skillar-openclaw/scripts/bridge.mjs" --login
 ```
+
+The `hooks.internal.enabled` setting is required for automatic discovery, for this
+bundle and for the loader-only variant below. Restart the Gateway after changing it.
 
 Use the same profile for installation, login and the Gateway. No existing user
 configuration changes merely by checking out this client.

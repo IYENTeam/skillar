@@ -10,6 +10,35 @@ Skillar's Codex adapter exposes `search_skills`, `load_skill`, `read_skill_file`
 `create_skill`, and `update_skill`. A small local `$skillar` skill teaches Codex when and how to use
 them. Remote skills stay remote; the catalog is not copied into local skill folders.
 
+## Local daemon over stdio
+
+Use this to connect Codex to the skills indexed on your own machine. It needs
+Skillar 0.5.0 or later, or a [source build](../../local/README.md#develop): older
+daemons do not accept `current_task` and `next_action`. Set up a
+[search provider](../../local/README.md#set-up-a-search-provider), keep the daemon
+running (`skillar service status`, or `skillar serve` in another terminal), then
+register the stdio proxy:
+
+```sh
+codex mcp add skillar -- skillar mcp-stdio
+codex mcp list
+```
+
+`skillar` must be on the PATH that Codex sees. If you use a custom `SKILLAR_HOME`,
+add `--env SKILLAR_HOME=/absolute/path` before `--`.
+
+Do not run `codex mcp add` when `config.toml` already has a
+`[mcp_servers.skillar]` table. In the table written by `skillar init` it removes
+the `# >>> skillar managed` start marker. Back up the file and, inside that table,
+replace `url` and `http_headers` with these two lines instead:
+
+```toml
+command = "skillar"
+args = ["mcp-stdio"]
+```
+
+Running `skillar init` for Codex again restores its HTTP registration.
+
 ## Plugin setup
 
 The plugin source is `plugin/skillar/`. Its manifest bundles the local loader and
