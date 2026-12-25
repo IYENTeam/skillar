@@ -52,8 +52,9 @@ const PAGE_READERS = 6;
  */
 export async function readMigrationRun(
   env: ContentEnv, principal: IngestPrincipal, begin: MigrationBegin, pages: readonly MigrationPage[],
+  readOnly = false,
 ) {
-  const consent = await authorizeMigration(env, principal, begin);
+  const consent = await authorizeMigration(env, principal, begin, readOnly);
   const retained = async () => {
     await activeFence(env.ACTIVITY, principal);
     const grants = await deviceGrants(env, principal);
@@ -68,7 +69,9 @@ export async function readMigrationRun(
       begin.snapshotId).all()).results);
     const batches = new Map<string, z.infer<typeof runChunkSchema>[]>();
     for (const row of rows) batches.set(row.batch_id, [...batches.get(row.batch_id) ?? [], row]);
-    for (const chunks of batches.values()) {
+    for (const page of pages) {
+      const chunks = batches.get(page.batchId);
+      if (chunks === undefined) continue;
       const created = Math.min(...chunks.map(chunk => chunk.created_at));
       if (grants.expiry(begin.consentVersion, created) <= Date.now()) {
         throw new ContentStorageError("content_expired", 409);
@@ -89,7 +92,7 @@ export async function readMigrationRun(
   for (let offset = 0; offset < pages.length; offset += PAGE_READERS) {
     const documents = await Promise.all(pages.slice(offset, offset + PAGE_READERS).map(page =>
       verifyPage(begin, page, consent, batches.get(page.batchId) ?? [],
-        object => openChunk(env, principal, object, readKey))));
+        object => openChunk(env, principal, object, readKey), readOnly)));
     for (const document of documents) rows.push(...document.rows);
   }
   const after = await retained();

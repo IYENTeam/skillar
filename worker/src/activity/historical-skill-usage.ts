@@ -3,12 +3,14 @@
 // 같은 이벤트를 한 번만 센다.
 import { z } from "zod";
 import { accountIdSchema, deviceIdSchema, sourceDomainSchema } from "../../../shared/activity-schema.ts";
-import { migrationBeginSchema, migrationPageSchema } from "../../../shared/activity-sync.ts";
-import type { ContentRow } from "../../../shared/activity-content.ts";
+import { migrationBeginSchema, migrationPageSchema, type MigrationPage } from "../../../shared/activity-sync.ts";
+import { contentDocumentSchema, type ContentRow } from "../../../shared/activity-content.ts";
 import { canonicalKey } from "./activity-counts.ts";
-import { ContentStorageError } from "./content-keys.ts";
-import { readBatchContent } from "./content-service.ts";
-import { readMigrationPage } from "./migration-pages.ts";
+import { ContentStorageError, readContentKey } from "./content-keys.ts";
+import { deviceGrants } from "./content-retention.ts";
+import { openBatchContent } from "./content-service.ts";
+import type { ManagedKey } from "./crypto.ts";
+import { readMigrationRun } from "./migration-pages.ts";
 import {
   historyMarker, kstDay, pageReadable, replayGuard, skillUsageAgent, skillUsageDeltas, snapshotCovers, uncountedPage,
   USE_CHUNK,
@@ -24,6 +26,10 @@ const sourceSchema = z.object({
 });
 const pageSchema = z.object({
   snapshot_id: z.string(), cut: z.number(), begin_json: z.string(), page_json: z.string(), readable: z.number(),
+});
+
+const liveBatchSchema = z.object({
+  manifest_json: z.string(), consent_version: z.number(), created_at: z.number().nullable(), purged: z.number(),
 });
 
 export async function projectPendingHistoricalSkillUsage(env: ContentEnv): Promise<void> {
@@ -71,16 +77,23 @@ async function projectSource(env: ContentEnv, source: z.infer<typeof sourceSchem
   const sessions = new Map<string, ContentRow>();
   const counted: string[] = [];
   const batchIds: string[] = [];
+  const snapshots = new Map<string, { beginJson: string; pages: MigrationPage[] }>();
   for (const item of stored) {
     const page = migrationPageSchema.parse(JSON.parse(item.page_json));
     batchIds.push(page.batchId);
     if (item.readable !== 1) continue;
-    const begin = migrationBeginSchema.parse(JSON.parse(item.begin_json));
-    for (const row of (await readMigrationPage(env, principal, begin, page, true)).rows) {
+    const snapshot = snapshots.get(item.snapshot_id) ?? { beginJson: item.begin_json, pages: [] };
+    snapshot.pages.push(page);
+    snapshots.set(item.snapshot_id, snapshot);
+    counted.push(page.batchId);
+  }
+  // 스냅샷 단위로 읽어 D1 호출 수가 페이지 수에 따라 늘지 않게 한다(Worker 호출당 한도).
+  for (const { beginJson, pages } of snapshots.values()) {
+    const begin = migrationBeginSchema.parse(JSON.parse(beginJson));
+    for (const row of await readMigrationRun(env, principal, begin, pages, true)) {
       if (row.table === "events") events.set(row.key, row);
       else if (row.table === "sessions") sessions.set(row.key, row);
     }
-    counted.push(page.batchId);
   }
   const tombstones = z.array(z.object({ entity_type: z.string(), entity_key: z.string(), revision: z.number() }))
     .parse((await env.ACTIVITY.prepare(`SELECT entity_type,entity_key,revision FROM entity_tombstones
@@ -170,8 +183,16 @@ async function unindexedLiveEvents(
   env: ContentEnv, principal: IngestPrincipal, sourceDomain: string, cut: number,
 ): Promise<ReadonlySet<string>> {
   const identity = [principal.accountId, principal.generation, principal.deviceId, sourceDomain];
-  const batches = z.array(z.object({ batch_id: z.string() })).parse((await env.ACTIVITY.prepare(
-    `SELECT r.batch_id FROM ingest_receipts r
+  const batches = z.array(liveBatchSchema).parse((await env.ACTIVITY.prepare(
+    `SELECT m.manifest_json,json_extract(r.metadata_json,'$.consentVersion') AS consent_version,
+      (SELECT MIN(u.created_at) FROM content_uploads u
+        WHERE (u.account_id,u.generation,u.device_id,u.source_domain,u.batch_id)=
+              (r.account_id,r.generation,r.device_id,r.source_domain,r.batch_id)) AS created_at,
+      EXISTS (SELECT 1 FROM content_uploads u
+        WHERE (u.account_id,u.generation,u.device_id,u.source_domain,u.batch_id)=
+              (r.account_id,r.generation,r.device_id,r.source_domain,r.batch_id)
+          AND u.state IN ('purging','purged')) AS purged
+    FROM ingest_receipts r
     JOIN content_manifests m USING(account_id,generation,device_id,source_domain,batch_id)
     JOIN skill_usage_batches b ON b.account_id=r.account_id AND b.batch_id=r.batch_id
     WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=? AND r.journal_from<=?
@@ -188,16 +209,26 @@ async function unindexedLiveEvents(
           AND t.entity_type IN ('session','event'))
         OR EXISTS (SELECT 1 FROM session_index_batches i
           WHERE i.account_id=r.account_id AND i.batch_id=r.batch_id))`).bind(...identity, cut).all()).results);
+  // 동의·보존은 한 번 확인하고 원본만 배치마다 읽는다. 배치마다 D1을 부르면 호출당 한도를 넘는다.
+  const grants = await deviceGrants(env, principal);
+  const contentKeys = new Map<number, Promise<ManagedKey>>();
+  const readKey = (version: number) => {
+    let key = contentKeys.get(version);
+    if (key === undefined) {
+      contentKeys.set(version, key = readContentKey(env.ACTIVITY, principal, env.CONTENT_KEYRING, version));
+    }
+    return key;
+  };
   const keys = new Set<string>();
-  for (const { batch_id: batchId } of batches) {
+  for (const batch of batches) {
+    // 보존 기간이 지났거나 지워지는 원본은 읽지 않는다. 그 일별 행도 보존 정리가 지운다.
+    if (batch.purged === 1 || grants.expiry(batch.consent_version, batch.created_at) <= Date.now()) continue;
     try {
-      for (const row of (await readBatchContent(env, principal, { sourceDomain, batchId })).rows) {
-        if (row.table === "events") keys.add(await canonicalKey(row.key));
-      }
+      const document = contentDocumentSchema.parse(
+        await openBatchContent(env, principal, batch.manifest_json, readKey));
+      for (const row of document.rows) if (row.table === "events") keys.add(await canonicalKey(row.key));
     } catch (error) {
-      // 보관 기간이 지난 원본은 어떤 이벤트였는지 알 수 없다. 그 일별 행도 보존 정리가 지운다.
-      if (!(error instanceof ContentStorageError &&
-          (error.code === "content_missing" || error.code === "content_expired"))) throw error;
+      if (!(error instanceof ContentStorageError && error.code === "content_missing")) throw error;
     }
   }
   return keys;
