@@ -23,7 +23,10 @@ version 1 answer has no candidate list: `recommendation` is the one set to use
 (`skill`, `pack`, or `set` when two or more skills are needed) and
 `discovery.read_plan` gives the reading order. Each entry in `discovery.axes`
 lists the planned skills for that need; an empty `required` list means nothing
-accessible matched it. Load an indicated pinned pack first and keep its member
+accessible matched it. Each skill in `recommendation` carries `invocation`. An
+`explicit` skill applies only when the user asked for that specific skill, even if
+the read plan lists it as required; otherwise do not apply it and say that its need
+is not covered. Load an indicated pinned pack first and keep its member
 rules.
 For a member with `before_task_action`, read the pinned body once before the
 first applicable task action or pack phase, then reuse it. Keep pack application

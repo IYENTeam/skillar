@@ -572,7 +572,8 @@ test("hosted task search filters semantic matches before returning ranks, reason
   const extended = await search(assigned.token, args, 1);
   assert.deepEqual(Object.keys(extended).sort(), ["discovery", "recommendation", "trace_id"]);
   assert.deepEqual(extended.recommendation, { kind: "set",
-    skills: [{ uri: wire(first), digest: approved.candidates[0].digest }, { uri: publicUri, digest: file.digest }],
+    skills: [{ uri: wire(first), digest: approved.candidates[0].digest, invocation: "automatic" },
+      { uri: publicUri, digest: file.digest, invocation: "automatic" }],
     reason: "Covers the needed parts of this task: project, deliverable" });
   assert.deepEqual(extended.discovery, {
     version: 1,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assembleDiscovery, composeDiscovery, parseDiscoverySelection } from '../dist/search/discovery.js';
+import { assembleDiscovery, composeDiscovery, mapRecommendationRefs, parseDiscoverySelection } from '../dist/search/discovery.js';
 
 const refs = ['project', 'uml', 'review'].map(name => ({ uri: `skill://${name}/SKILL.md`, digest: name }));
 
@@ -33,7 +33,7 @@ test('adds a skill for every need the model left out of the plan and names nothi
     { id: 'uml', required: [refs[1]] }, { id: 'tool', required: [] }]);
   assert.deepEqual(discovery.read_plan.map(step => [step.before_action, step.required]),
     [['Start the task', [refs[1]]], ['Analyze project', [refs[0]]]]);
-  assert.deepEqual(recommendation, { kind: 'set', skills: [refs[1], refs[0]],
+  assert.deepEqual(recommendation, { kind: 'set', skills: [refs[1], refs[0]].map(ref => ({ ...ref, invocation: 'automatic' })),
     reason: 'Covers the needed parts of this task: project, uml' });
   assert.ok(!JSON.stringify({ discovery, recommendation }).includes(refs[2].uri));
 });
@@ -45,6 +45,15 @@ test('recommends the single planned skill, and nothing when the plan is empty', 
   assert.equal(composeDiscovery(draft([['tool', []]]), detail).recommendation, undefined);
 });
 
+test('marks each skill of a set with its own invocation', () => {
+  const mixed = ref => ({ invocation: ref.uri === refs[1].uri ? 'explicit' : 'automatic' });
+  const planned = draft([['project', [0]], ['uml', [1]]], [['Analyze project', [0]]]);
+  const expected = [{ ...refs[1], invocation: 'explicit' }, { ...refs[0], invocation: 'automatic' }];
+  const { recommendation } = composeDiscovery(planned, mixed);
+  assert.deepEqual(recommendation.skills, expected);
+  assert.deepEqual(mapRecommendationRefs(recommendation, ({ uri, digest }) => ({ uri, digest })).skills, expected);
+});
+
 test('combines a saved pack with skills outside it into one set', () => {
   const pack = { uri: 'pack://private/p', digest: 'p' };
   const members = [{ ...refs[0], phase: 'scope', required: true,
@@ -53,5 +62,5 @@ test('combines a saved pack with skills outside it into one set', () => {
   assert.deepEqual(composeDiscovery(draft([['project', [0]]]), detail, chosen).recommendation,
     { kind: 'pack', packs: [pack], reason: 'Run the pack' });
   assert.deepEqual(composeDiscovery(draft([['project', [0]], ['uml', [1]]]), detail, chosen).recommendation,
-    { kind: 'set', packs: [pack], skills: [refs[1]], reason: 'Covers the needed parts of this task: project, uml' });
+    { kind: 'set', packs: [pack], skills: [{ ...refs[1], invocation: 'automatic' }], reason: 'Covers the needed parts of this task: project, uml' });
 });

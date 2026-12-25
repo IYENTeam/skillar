@@ -35,7 +35,7 @@ const discoveryRecommendationSchema = z.discriminatedUnion("kind", [
   discoveryRef.extend({ kind: z.literal("skill"), invocation: z.enum(["automatic", "explicit"]), reason: recommendationReason }),
   z.strictObject({ kind: z.literal("pack"), packs: z.array(discoveryRef).min(1).max(8), reason: recommendationReason }),
   z.strictObject({ kind: z.literal("set"), packs: z.array(discoveryRef).min(1).max(8).optional(),
-    skills: z.array(discoveryRef).min(1).max(96), reason: recommendationReason }),
+    skills: z.array(discoveryRef.extend({ invocation: z.enum(["automatic", "explicit"]) })).min(1).max(96), reason: recommendationReason }),
 ]);
 export const mcpSearchResultSchema = privateSkillSearchResultSchema.unwrap().extend({
   candidates: z.array(privateSkillSearchResultSchema.unwrap().shape.candidates.unwrap().element.unwrap().extend({

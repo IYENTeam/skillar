@@ -27,7 +27,7 @@ export type PlanDetail = { invocation: "automatic" | "explicit"; reason?: string
 export type PlanRecommendation =
   | ({ kind: "skill"; invocation: PlanDetail["invocation"]; reason: string } & DiscoveryRef)
   | { kind: "pack"; packs: DiscoveryRef[]; reason: string }
-  | { kind: "set"; packs?: DiscoveryRef[]; skills: DiscoveryRef[]; reason: string };
+  | { kind: "set"; packs?: DiscoveryRef[]; skills: (DiscoveryRef & { invocation: PlanDetail["invocation"] })[]; reason: string };
 
 const refKey = ({ uri, digest }: DiscoveryRef) => JSON.stringify([uri, digest]);
 
@@ -157,19 +157,21 @@ export function composeDiscovery(draft: DiscoveryDraft, detail: (ref: DiscoveryR
   const members = new Set(pack?.members.map(({ uri, digest }) => refKey(mapMember({ uri, digest }))));
   const skills = [...new Map(read_plan.flatMap(step => step.required).map(ref => [refKey(ref), ref])).values()]
     .filter(ref => !members.has(refKey(ref)));
+  const invocation = (ref: DiscoveryRef) => detail(ref)?.invocation ?? "automatic";
+  const setSkills = () => skills.map(ref => ({ ...ref, invocation: invocation(ref) }));
   const needs = discovery.axes.filter(axis => axis.required.length).map(axis => axis.id);
   const reason = `Covers the needed parts of this task: ${needs.join(", ")}`.slice(0, 240);
   if (pack) {
     return { discovery, recommendation: skills.length
-      ? { kind: "set", packs: [pack.ref], skills, reason }
+      ? { kind: "set", packs: [pack.ref], skills: setSkills(), reason }
       : { kind: "pack", packs: [pack.ref], reason: pack.reason } };
   }
   const [only] = skills;
   if (!only) return { discovery };
-  if (skills.length > 1) return { discovery, recommendation: { kind: "set", skills, reason } };
+  if (skills.length > 1) return { discovery, recommendation: { kind: "set", skills: setSkills(), reason } };
   const found = detail(only);
   return { discovery, recommendation: { kind: "skill", ...only,
-    invocation: found?.invocation ?? "automatic", reason: found?.reason || reason } };
+    invocation: invocation(only), reason: found?.reason || reason } };
 }
 
 export function mapDiscoveryRefs<T extends DiscoveryDraft | Discovery>(discovery: T,
@@ -196,5 +198,5 @@ export function mapRecommendationRefs(recommendation: PlanRecommendation,
   map: (ref: DiscoveryRef) => DiscoveryRef): PlanRecommendation {
   // Pack URIs are already the wire form; only skill references are mapped.
   if (recommendation.kind === "skill") return { ...recommendation, ...map(recommendation) };
-  return recommendation.kind === "set" ? { ...recommendation, skills: recommendation.skills.map(map) } : recommendation;
+  return recommendation.kind === "set" ? { ...recommendation, skills: recommendation.skills.map(skill => ({ ...skill, ...map(skill) })) } : recommendation;
 }
