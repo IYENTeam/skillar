@@ -24,7 +24,7 @@ type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
 type TrendDay = { date: number; counts: { searches: number; reads: number } | null };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
-type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean } | { kind: "unavailable" | "pending" | "failed" };
+type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean; pending: boolean } | { kind: "unavailable" | "pending" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
@@ -50,7 +50,6 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
       }, signal)))),
       catalogNames,
     ]);
-    if (usage.some(result => result.coverage === "pending_backfill")) return { kind: "pending" };
     const byKey = new Map<string, TopSkill>();
     for (const result of usage) for (const { skillUri, reads } of result.rows) {
       if (reads === 0) continue;
@@ -59,7 +58,10 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
       if (row) row.reads += reads;
       else byKey.set(key, { key, reads, name: hostedSkillLabel(skillUri, names), ...(names.has(key) ? { privateId: key } : {}) });
     }
-    return { kind: "ready", omitted: usage.some(result => result.omitted === true), rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
+    const pending = usage.some(result => result.coverage === "pending_backfill");
+    // Without a counted read, a source still being counted cannot confirm that there were none.
+    if (pending && byKey.size === 0) return { kind: "pending" };
+    return { kind: "ready", pending, omitted: usage.some(result => result.omitted === true), rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
   } catch (error) {
     if (isMetricsUnauthorized(error) || isCatalogUnauthorized(error)) expire();
     return { kind: error instanceof VersionMetricsError && error.status === 403 ? "unavailable" : "failed" };
@@ -171,7 +173,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         update(next, profiles.revokedHistoricalActivity === true, checkedAt);
         if (profiles.ingestEnabled) {
           const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending ||
-            next.kind === "ready" && next.top.kind === "pending";
+            next.kind === "ready" && (next.top.kind === "pending" || next.top.kind === "ready" && next.top.pending);
           scheduleRefresh(pending ? 30_000 : 60_000);
         }
       } catch (error) {
@@ -247,11 +249,14 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
           : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
-            : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
-              <img src={skillIcons[index]} alt="" />
-              {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
-              <span>{skill.reads.toLocaleString("ko-KR")}</span>
-            </li>)}</ul>)}
+            : <>
+              {result.top.pending && <p className="note" role="status">새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.</p>}
+              <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
+                <img src={skillIcons[index]} alt="" />
+                {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
+                <span>{skill.reads.toLocaleString("ko-KR")}</span>
+              </li>)}</ul>
+            </>)}
       </section>
       <section className="activity-overview__panel activity-overview__recent" aria-labelledby="activity-recent-title">
         <div className="activity-overview__heading">

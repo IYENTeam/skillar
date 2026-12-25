@@ -92,6 +92,16 @@ test("live reads and re-approved snapshots are not counted twice", async t => {
   assert.deepEqual(after.reads, { [SKILL]: 2, [SKILL2]: 2 });
 });
 
+test("a new snapshot awaiting projection keeps the reads already counted", async t => {
+  const f = await fixture(t);
+  await publish(f, [page(load("a", SKILL, 1))]);
+  await f.send("usage", {});
+  const next = await publish(f, [page(load("a", SKILL, 5), load("b", SKILL2, 5))], { cut: 5, purpose: "backfill" });
+  const pending = await usage(f, next);
+  assert.equal(pending.coverage, "pending_backfill");
+  assert.deepEqual(pending.reads, { [SKILL]: 1 });
+});
+
 test("history without any skill read is current and empty", async t => {
   const f = await fixture(t);
   const begin = await publish(f, [page(search("q", 1))]);
