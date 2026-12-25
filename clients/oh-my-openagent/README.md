@@ -15,7 +15,7 @@ bun clients/oh-my-openagent/login.mjs
 omo
 ```
 
-The login command opens OAuth for a GitHub account allowed by the configured deployment. Finish it before launching OmO; `/mcp status` reports the connection. Then ask:
+The login command opens OAuth for an account allowed by the configured deployment (Google for hosted `skillar.sh`, GitHub for a team server). Finish it before launching OmO; `/mcp status` reports the connection. Then ask:
 
 > Skillar에서 이 작업에 맞는 스킬을 찾아 적용해줘.
 
@@ -24,6 +24,15 @@ The grant requests `skills:read`. Credentials remain in this profile's private `
 The bridge is intentional: live testing of Senpi `2026.9.27-4` showed its native HTTP authorizer requesting all server-advertised scopes despite `oauth.scopes: ["skills:read"]`. The bridge sends the requested read scope in the actual authorization URL. Use this client's login command, not `/mcp auth`, for this stdio registration.
 
 The default destination is `~/.omo/agent`. Both installer and login accept `--agent-dir PATH`; otherwise they follow `OMO_CODING_AGENT_DIR`, `SENPI_CODING_AGENT_DIR`, then `PI_CODING_AGENT_DIR`. Launch OmO with the same profile, for example `OMO_CODING_AGENT_DIR=/absolute/profile omo`. Existing Senpi-based OmO users can pass `--agent-dir ~/.senpi/agent` to both commands and launch their usual `senpi`/`pi` command. An installer override does not change your shell's runtime profile.
+
+## Use hosted skillar.sh
+
+Set `SKILLAR_MCP_URL` to `https://skillar.sh/mcp` and sign in with your Google account. Then, with the same account:
+
+1. Save a search model (OpenAI-compatible endpoint, model and API key) in the [search provider settings](https://skillar.sh/dashboard/#search-provider). Without it, search fails with `search_provider_not_configured`.
+2. Assign your private skills to this connection in [스킬 배정 관리](https://skillar.sh/connections/?assign=1). Signing in does not assign anything: an unassigned private skill is not returned by search, and a new version is not assigned automatically. Public catalog skills need no assignment.
+
+The hosted server has no `read_skill_file` tool and returns no `commit` or `load_id`. Skill bodies and supporting files are MCP resources. A client that cannot read resources calls `load_skill` with the `skill://` URI from search.
 
 ## Installed files and behavior
 

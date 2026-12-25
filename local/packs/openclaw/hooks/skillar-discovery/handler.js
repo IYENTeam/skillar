@@ -8,7 +8,8 @@ Before substantive work on a new actionable task, use the skillar search_skills 
 relevant code and environment) and next_action (the concrete action you will take
 next). Omit secrets and conversation history. Search is not activation:
 check relevance and invocation, then read a chosen SKILL.md URI using the host's
-resource reader (resources/read) on this server. Resolve relative references
+resource reader (resources/read) on this server, or, if you cannot read MCP
+resources, call load_skill with that uri. Resolve relative references
 against the skill root, the directory containing SKILL.md, and read supporting
 files only as needed. Reads do not activate skills or grant permissions; the host
 owns verification and approval. If results are empty or unrelated, retry once with
