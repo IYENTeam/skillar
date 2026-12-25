@@ -9,7 +9,7 @@ import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
 import { Icon } from "../../../local/dashboard/components/icons";
 import { formatWhen } from "./status";
-import { ACTIVITY_DISABLED_MESSAGE, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
+import { ACTIVITY_DISABLED_MESSAGE, DashboardRequestError, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
 import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
 import { readCountingActivity } from "./counting-activity";
@@ -25,14 +25,22 @@ type TrendDay = { date: number; counts: { searches: number; reads: number } | nu
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
 type TopSkill = { key: string; name: string; reads: number; privateId?: string };
 type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; hasHistoricalCounts: boolean }
-  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean }
+type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
+  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
 const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
 type Period = "7" | "30" | "90";
+const PENDING_COUNT = "집계 중";
+const PENDING_EMPTY_NOTICE = "이전 활동을 집계하는 중이라 아직 표시할 기록이 없습니다.";
+
+/** Pending historical activity means a zero is not yet confirmed; nonzero values are shown as partial totals. */
+function formatCount(value: number, hasCoverage: boolean, pending: boolean) {
+  if (pending && value === 0) return PENDING_COUNT;
+  return hasCoverage || pending ? value.toLocaleString("ko-KR") : "—";
+}
 
 async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, catalogNames: Promise<ReadonlyMap<string, string>>, expire: () => void): Promise<SkillRanking> {
   try {
@@ -58,10 +66,10 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
   }
 }
 
-async function readTotals(profiles: DashboardProfiles, days: number, signal: AbortSignal, expire: () => void): Promise<Result> {
+async function readTotals(profiles: DashboardProfiles, days: number, window: ReturnType<typeof kstActivityWindow>,
+    signal: AbortSignal, expire: () => void): Promise<Result> {
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
-  const window = kstActivityWindow(Date.now(), days);
   const counting = await readCountingActivity(profiles, days, signal, window);
   const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[]) =>
     profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
@@ -74,7 +82,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
       const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
     } finally {
       for (const source of sources) source.dispose();
     }
@@ -116,7 +124,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -126,19 +134,63 @@ async function readTotals(profiles: DashboardProfiles, days: number, signal: Abo
 export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSignal; onUnauthorized: () => void }) {
   const [period, setPeriod] = useState<Period>("7");
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result }>();
-  const result = loaded?.period === period && loaded.attempt === attempt ? loaded.result : undefined;
+  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean; checkedAt: number; historicalUpdated: boolean }>();
+  const current = loaded?.period === period && loaded.attempt === attempt ? loaded : undefined;
+  const result = current?.result;
   useEffect(() => {
     const controller = new AbortController();
     const request = AbortSignal.any([signal, controller.signal]);
     const expire = () => { if (!request.aborted) onUnauthorized(); };
-    const update = (next: Result) => { if (!request.aborted) setLoaded({ period, attempt, result: next }); };
-    readProfiles(request).then(profiles => readTotals(profiles, Number(period), request, expire)).then(update, error => {
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    let lastResult: Result | undefined;
+    const scheduleRefresh = (delay: number) => { refresh = setTimeout(load, delay); };
+    let previousHistoricalRevision: number | undefined;
+    let historicalUpdated = false;
+    const update = (next: Result, excluded = false, checkedAt = Date.now()) => {
+      if (next.kind === "ready" || next.kind === "mixed") {
+        const revision = next.historicalRevision;
+        if (!next.pending && previousHistoricalRevision !== undefined &&
+            revision > previousHistoricalRevision) {
+          historicalUpdated = true;
+        }
+        if (next.pending) historicalUpdated = false;
+        if (!next.pending || previousHistoricalRevision === undefined) previousHistoricalRevision = revision;
+      }
+      lastResult = next;
+      setLoaded({ period, attempt, result: next, excluded, checkedAt, historicalUpdated });
+    };
+    async function load() {
       if (request.aborted) return;
-      if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
-      update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
-    });
-    return () => controller.abort();
+      try {
+        const days = Number(period);
+        const checkedAt = Date.now();
+        const window = kstActivityWindow(checkedAt, days);
+        const profiles = await readProfiles(request, window);
+        const next = await readTotals(profiles, days, window, request, expire);
+        if (request.aborted) return;
+        update(next, profiles.revokedHistoricalActivity === true, checkedAt);
+        if (profiles.ingestEnabled) {
+          const pending = (next.kind === "ready" || next.kind === "mixed") && next.pending;
+          scheduleRefresh(pending ? 30_000 : 60_000);
+        }
+      } catch (error) {
+        if (request.aborted) return;
+        if (isUnauthorized(error) || isMetricsUnauthorized(error)) { expire(); return; }
+        // A TypeError is a request that never reached the server, such as one sent while the device was waking up.
+        if (error instanceof TypeError || (error instanceof ApiError || error instanceof DashboardRequestError || error instanceof VersionMetricsError) &&
+            error.status >= 500 && error.status < 600) {
+          // Keep a pending result visible, but never present stale counts as confirmed zero after a failed read.
+          if (!((lastResult?.kind === "ready" || lastResult?.kind === "mixed") && lastResult.pending)) update({ kind: "failed" });
+          scheduleRefresh(30_000);
+          return;
+        }
+        update({ kind: isActivityDisabled(error) ? "disabled" : error instanceof ApiError && error.status === 403 ? "unavailable" : "failed" });
+        // A device disconnected between two reads answers 403 once; the next read no longer asks for it.
+        if (!isActivityDisabled(error)) scheduleRefresh(60_000);
+      }
+    }
+    void load();
+    return () => { clearTimeout(refresh); controller.abort(); };
   }, [signal, onUnauthorized, period, attempt]);
   const periodQuery = period === "7" ? "" : `period=${period}&`;
   const now = Date.now();
@@ -156,20 +208,28 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
     </div>
     {result?.kind !== "mixed" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
       {metrics.map(([key, label]) => <div key={key}>
-        <dt>{label}</dt><dd>{result?.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
+        <dt>{label}</dt><dd>{result?.kind === "ready" && result.pending
+          ? formatCount(result.totals[key], result.hasCoverage, true)
+          : result?.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
           ? result.totals[key].toLocaleString("ko-KR")
           : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}</a>}</dd>
       </div>)}
     </dl>}
     {result?.kind === "mixed" && <dl className="activity-overview__metrics">
-      <div><dt>스킬 검색</dt><dd>{!result.hasCoverage ? "—" : result.searches.toLocaleString("ko-KR")}</dd></div>
-      <div><dt>스킬 읽기</dt><dd>{!result.hasCoverage ? "—" : result.reads.toLocaleString("ko-KR")}</dd></div>
+      <div><dt>스킬 검색</dt><dd>{formatCount(result.searches, result.hasCoverage, result.pending)}</dd></div>
+      <div><dt>스킬 읽기</dt><dd>{formatCount(result.reads, result.hasCoverage, result.pending)}</dd></div>
     </dl>}
     <div className="activity-overview__status" role="status">
       {result === undefined && "활동 지표를 불러오는 중…"}
       {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
       {(result?.kind === "mixed" && result.omitted || result?.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && OMITTED_NOTICE}
+      {(result?.kind === "mixed" || result?.kind === "ready") && result.pending && <p className="note">이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p>}
+      {(result?.kind === "mixed" || result?.kind === "ready") && !result.pending && current && <>
+        {current.historicalUpdated && <p className="note">이전 활동 집계가 반영됐어요.</p>}
+        <p className="note">{formatWhen(current.checkedAt)} 조회 기준이에요. 이후 수신한 기록은 다음 조회에 반영돼요.</p>
+      </>}
       {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
+      {current?.excluded && <p className="note">집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
       {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
       {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
     </div>
@@ -177,7 +237,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
       <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
         <h2 id="activity-trend-title">활동 추이</h2>
         {result.hasHistoricalCounts && <p className="note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}
-        {result.trend.every(({ counts }) => counts !== null && counts.searches + counts.reads === 0) ? <p className="note">선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다.</p>
+        {result.trend.every(({ counts }) => counts !== null && counts.searches + counts.reads === 0) ? <p className="note">{result.pending ? "이전 활동을 집계하는 중이라 그래프에 아직 표시할 기록이 없습니다." : "선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다."}</p>
           : <ActivityTrend trend={result.trend} />}
       </section>
       <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
@@ -185,7 +245,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
           : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
           : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
-          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
+          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
             : <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
               <img src={skillIcons[index]} alt="" />
               {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
@@ -198,7 +258,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
           <a href={`/sessions/#/sessions${period === "7" ? "" : `?period=${period}`}`}>전체 보기 ↗</a>
         </div>
         {result.recent === null ? <p className="note">최근 세션을 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
-          : result.recent.length === 0 ? <p className="note">선택 기간에 세션이 없습니다.</p>
+          : result.recent.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : "선택 기간에 세션이 없습니다."}</p>
           : <ul>{result.recent.map(session => {
             const skillId = session.skills[0]?.skillId;
             return <li key={JSON.stringify([session.source, session.sessionId])}>

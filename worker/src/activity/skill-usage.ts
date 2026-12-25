@@ -218,10 +218,11 @@ export function sessionIndexStatements(
   db: D1Database,
   stream: StreamIdentity & { readonly commitId: string | null },
   rows: readonly ContentRow[],
+  replay: "historical" | "retained" = "retained",
 ): D1PreparedStatement[] {
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
-  const guard = stream.commitId === null ? "1=1" : commitGuard;
-  const guardArgs = stream.commitId === null ? [] : [stream.commitId];
+  const { sql: guard, args: guardArgs } = stream.commitId === null ? replayGuard(stream, replay) :
+    { sql: commitGuard, args: [stream.commitId] };
   type Pending = { revision: number; sql: "upsert" | "delete"; values: (string | number)[] };
   const sessions = new Map<string, Pending>();
   const events = new Map<string, Pending>();
@@ -295,6 +296,17 @@ export function sessionIndexStatements(
   return statements;
 }
 
+function replayGuard(stream: StreamIdentity, replay: "historical" | "retained") {
+  const fence = `EXISTS (SELECT 1 FROM tenant_fences
+    WHERE account_id=? AND generation=? AND state='active')`;
+  const args = [stream.accountId, stream.generation];
+  return replay === "retained" ? { sql: fence, args } : {
+    sql: `${fence} AND NOT EXISTS (SELECT 1 FROM historical_projection_blocks
+      WHERE account_id=? AND generation=? AND device_id=?)`,
+    args: [...args, ...args, stream.deviceId],
+  };
+}
+
 /** 이미 수신된 보관 배치 하나를 세션 인덱스에 재생하는 원자적 커밋(백필 전용).
  *  사실 upsert(키 기반 revision-gated, 멱등) + 세션 읽음 증분 + session_index_batches 영수증.
  *  읽음 증분은 영수증이 없을 때만 더해지므로 같은 배치를 두 번 재생해도, 수집 경로가 이미 센 배치도
@@ -304,13 +316,15 @@ export function sessionReplayStatements(
   stream: StreamIdentity & { readonly batchId: string },
   rows: readonly ContentRow[],
   readsTable: "session_skill_reads" | "session_skill_reads_backfill",
+  replay: "historical" | "retained" = "retained",
 ): D1PreparedStatement[] {
+  const { sql: replayFence, args: guardArgs } = replayGuard(stream, replay);
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
   const statements: D1PreparedStatement[] = [];
   for (const acc of sessionSkillReadCounts(skillUsageDeltas(rows)).values()) {
     statements.push(db.prepare(`INSERT INTO ${readsTable}
       (account_id,generation,device_id,source_domain,session_id,skill_id,digest,first_read_ms,reads,digest_source)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM session_index_batches i
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${replayFence} AND NOT EXISTS (SELECT 1 FROM session_index_batches i
         WHERE i.account_id=? AND i.batch_id=?)
       ON CONFLICT(account_id,generation,device_id,source_domain,session_id,skill_id,digest)
       DO UPDATE SET reads=reads+excluded.reads,
@@ -318,12 +332,12 @@ export function sessionReplayStatements(
         digest_source=CASE WHEN digest_source='event' OR excluded.digest_source='event' THEN 'event'
           ELSE COALESCE(digest_source,excluded.digest_source) END`)
       .bind(...identity, acc.sessionId, acc.skillId, acc.digest, acc.firstReadMs, acc.reads,
-        acc.digestSource, stream.accountId, stream.batchId));
+        acc.digestSource, ...guardArgs, stream.accountId, stream.batchId));
   }
-  statements.push(...sessionIndexStatements(db, { ...stream, commitId: null }, rows));
+  statements.push(...sessionIndexStatements(db, { ...stream, commitId: null }, rows, replay));
   statements.push(db.prepare(`INSERT OR IGNORE INTO session_index_batches
-    (account_id,generation,device_id,source_domain,batch_id,applied_at) VALUES (?,?,?,?,?,?)`)
-    .bind(...identity, stream.batchId, Date.now()));
+    (account_id,generation,device_id,source_domain,batch_id,applied_at) SELECT ?,?,?,?,?,? WHERE ${replayFence}`)
+    .bind(...identity, stream.batchId, Date.now(), ...guardArgs));
   return statements;
 }
 
@@ -505,7 +519,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
 
 /** 조회 창이 보존 기간보다 길 때, 보존 정리가 지운 일자(창의 첫 일자부터 보존 경계 전날까지)에 기록이
  *  있었을 수 있는지. 일별 행은 지워져도 event_facts의 시각은 남으므로 그것으로 확인한다. 세션 인덱스
- *  영수증이 없는 콘텐츠는 이벤트 시각을 알 수 없어 있었을 수 있다고 본다. 원본은 읽지 않는다. */
+ *  영수증이 없는 콘텐츠는 이벤트 시각을 알 수 없어 있었을 수 있다고 본다. 스냅샷은 예약 집계가 페이지마다
+ *  영수증을 쓰므로 페이지별로 보고, 백필이 이미 대신한 cut의 스냅샷은 뺀다. 원본은 읽지 않는다. */
 async function retentionRemoved(
   env: ContentEnv, identity: readonly (string | number)[], startDay: string,
 ): Promise<boolean> {
@@ -542,8 +557,10 @@ async function retentionRemoved(
         WHERE r.state='complete' AND u.created_at>=?7
           AND EXISTS (SELECT 1 FROM json_each(r.begin_json,'$.counts') WHERE value<>0)
           AND NOT EXISTS (SELECT 1 FROM session_index_batches i
+            WHERE i.account_id=p.account_id AND i.batch_id='snapshot:'||p.snapshot_id||':'||p.page_index)
+          AND NOT EXISTS (SELECT 1 FROM skill_usage_backfills b
             JOIN source USING(account_id,generation,device_id,source_domain)
-            WHERE i.batch_id LIKE 'snapshot:%')) AS removed`)
+            WHERE b.snapshot_cut>=r.cut)) AS removed`)
     .bind(...identity, from, dayStart(kstDay(cutoff)), uploadedFrom).first<{ removed: number }>();
   return found?.removed === 1;
 }

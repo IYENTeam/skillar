@@ -9,7 +9,7 @@
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "routes": [],
   "vars": { "ACTIVITY_INGEST_ENABLED": "false", "PRIVATE_SKILLS_ENABLED": "false" },
-  "triggers": { "crons": ["* * * * *", "*/15 * * * *"] },
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "*/15 * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "ACCOUNT_HUB", "class_name": "AccountHub" },
@@ -98,7 +98,7 @@
           }
         ],
         "triggers": {
-          "crons": []
+          "crons": ["*/2 * * * *"]
         }
       },
     "prod": {
@@ -156,7 +156,7 @@
         }
       ],
       "triggers": {
-        "crons": []
+        "crons": ["*/2 * * * *"]
       }
     }
   }

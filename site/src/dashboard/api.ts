@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { privateSkillScopes } from "../../../shared/dist/private-skills.js";
-import { dashboardPaths, dashboardProfilesSchema } from "../../../shared/dist/activity-dashboard.js";
-import type { DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
+import { dashboardPaths, dashboardProfilesSchema, DISCONNECT_NOT_ACCEPTED, disconnectAnswerSchema } from "../../../shared/dist/activity-dashboard.js";
+import type { DashboardProfiles, DeviceDisconnect } from "../../../shared/dist/activity-dashboard.js";
 import { consentSchema, retentionSchema } from "../../../shared/dist/activity-consent.js";
 import type { CountingKind } from "../../../shared/dist/activity-counting.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
@@ -42,7 +42,6 @@ const consentStateSchema = z.object({
 const grantSchema = z.object({
   grant: z.string().min(32).max(128), deviceId: z.string().min(1), expiresAt: z.number().int(),
 });
-const revokedSchema = z.object({ revoked: z.literal(true) });
 const pendingSummarySchema = z.object({
   deviceLabel: z.string().min(1), scopes: z.array(z.string()).min(1),
   upgrade: z.boolean().optional(), expiresAtMs: z.number().int(),
@@ -150,8 +149,10 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
   return parsed.data.user === null ? { kind: "signed-out" } : { kind: "signed-in", user: parsed.data.user };
 }
 
-export function readProfiles(signal?: AbortSignal): Promise<DashboardProfiles> {
-  return call(routes.profiles, dashboardProfilesSchema, { signal });
+export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }): Promise<DashboardProfiles> {
+  const path = activityWindow === undefined ? routes.profiles :
+    `${routes.profiles}?fromMs=${activityWindow.fromMs}&toMs=${activityWindow.toMs}`;
+  return call(path, dashboardProfilesSchema, { signal });
 }
 
 export async function readDevices(signal?: AbortSignal): Promise<readonly DeviceRecord[]> {
@@ -194,8 +195,14 @@ export function approvePending(
   });
 }
 
-export async function revokeDevice(deviceId: string, signal?: AbortSignal): Promise<void> {
-  await call(routes.revoke(deviceId), revokedSchema, { body: {}, signal });
+/** What the server says about the request, or "unconfirmed" when its answer does not tell whether it was accepted. */
+export async function revokeDevice(deviceId: string, signal?: AbortSignal): Promise<DeviceDisconnect | "unconfirmed"> {
+  try {
+    return (await call(routes.revoke(deviceId), disconnectAnswerSchema, { body: {}, signal })).disconnect;
+  } catch (error) {
+    if (error instanceof DashboardRequestError && error.status < 500) throw error;
+    return error instanceof DashboardRequestError && error.code === DISCONNECT_NOT_ACCEPTED ? "not_accepted" : "unconfirmed";
+  }
 }
 
 /** Queues one source command; 202 answers with its durable status, which starts pending and never implies application. */
