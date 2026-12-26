@@ -81,6 +81,13 @@ test("existing read-only MCP connections search and compose pinned private packs
   assert.deepEqual(result.members.map(member => member.requirements[0].when).sort(),
     f.definition.members.map(member => member.when).sort());
   assert.deepEqual(result.permissions, { grants_execution: false, grants_delegation: false, grants_publication: false });
+  // A failed composition states the recovery rule in the tool error itself.
+  const failed = await f.mcp(issued.token, "tools/call", {
+    name: "load_pack", arguments: { packs: [{ uri: found.uri, digest: "0".repeat(found.digest.length) }] },
+  });
+  assert.equal(failed.body.result.isError, true, JSON.stringify(failed.body));
+  assert.match(failed.body.result.content[0].text, /apply none of it.*for a pack, call load_pack first\.$/);
+  assert.doesNotMatch(failed.body.result.content[0].text, /refresh before retrying/);
 });
 
 test("a private pack does not become readable through another account's MCP connection", async t => {
