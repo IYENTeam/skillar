@@ -41,6 +41,24 @@ Only `search_skills` is changing; keep using the advertised inputs for `search_p
 - **Team Worker and the Codex stdio bridge (`server/`):** Redeploy the Worker and rebuild
   the bridge before installing the updated loader, so that both fields are advertised.
 
+### If an installer refuses to overwrite a file
+
+The pi, oh-my-openagent and agy installers do not replace a file that differs from
+the one they ship, whether it is an older copy or your own edit. They stop with
+`A different file exists at …` before writing anything.
+
+1. Move the file named in the error out of the extension, skill or rules folder.
+2. Run the installer again. It names one file at a time, so repeat until it succeeds.
+3. If you had edited the file, copy your changes into the new one.
+
+The standalone Codex installer (`bun clients/codex/install.mjs`) stops the same way
+with `A different skill exists at …`; follow the same steps. Its `--plugin` update
+replaces the plugin and keeps a source backup, so it does not need them.
+Gajae Code reports `A different Skillar bundle is installed`; follow
+[Diagnose, update, and remove](../clients/gajae-code/README.md#diagnose-update-and-remove).
+`skillar init` does not stop on an older extension file: it replaces the file and
+keeps the original under `backups/` in the Skillar home (`~/.skillar` by default).
+
 ## Verify from a fresh client session
 
 1. Run a search on a task that matches skills available to the connected account
