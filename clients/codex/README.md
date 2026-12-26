@@ -39,6 +39,40 @@ args = ["mcp-stdio"]
 
 Running `skillar init` for Codex again restores its HTTP registration.
 
+## Search provider for the `server/` adapter
+
+The adapter in `server/` selects skills itself, so it needs its own search
+provider. It does this for every upstream, including a team Worker. A provider
+saved in the skillar.sh dashboard or with `skillar search-provider set` is not
+used here. The adapter reads three environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `SKILLAR_SEARCH_BASE_URL` | OpenAI-compatible API base URL. The adapter appends `/chat/completions`. It must use HTTPS; HTTP is accepted only on `localhost`, `127.0.0.1` or `[::1]`. |
+| `SKILLAR_SEARCH_API_KEY` | API key for that endpoint. |
+| `SKILLAR_SEARCH_MODEL` | Model name. |
+
+If any of them is missing, `search_skills` returns an empty `skills` list and a
+`note` asking you to configure the provider. Each search sends `current_task`
+and `next_action` (or `query`), the mode, and the names and descriptions of the
+candidate skills to the provider. A request that takes more than 20 seconds
+fails, so pick a fast model.
+
+Codex does not pass your shell environment to stdio MCP servers. For the
+standalone registration, add this line to the existing `[mcp_servers.skillar]`
+table in `config.toml`, then start Codex from an environment that has the three
+variables exported:
+
+```toml
+env_vars = ["SKILLAR_SEARCH_BASE_URL", "SKILLAR_SEARCH_API_KEY", "SKILLAR_SEARCH_MODEL"]
+```
+
+For the plugin, add the three variables to `mcpServers.skillar.env` in the
+`.mcp.json` of your personal plugin source (for example `~/plugins/skillar`),
+then run the [plugin update](#plugin-setup). The update keeps `env` entries but
+not `env_vars`. The key is stored there, and in Codex's plugin cache, as plain
+text: restrict access to the file and never commit it.
+
 ## Plugin setup
 
 The plugin source is `plugin/skillar/`. Its manifest bundles the local loader and
