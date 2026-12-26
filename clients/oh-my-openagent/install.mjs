@@ -14,7 +14,7 @@ export async function install(options = {}) {
     ["extensions/skillar/discovery.md", "extension/discovery.md"],
   ]) files.push(await planFile(join(agentDir, target), join(here, source)));
   const summary = planSummary("oh-my-openagent", agentDir, files, {
-    authentication: "Run bun clients/oh-my-openagent/login.mjs with this agent directory before starting OmO. Sign in with a GitHub account allowed by the configured deployment.",
+    authentication: "Run bun clients/oh-my-openagent/login.mjs with this agent directory before starting OmO. Sign in with the account the configured deployment allows (Google for hosted skillar.sh, GitHub for a team server).",
     dryRun: !!options.dryRun,
   });
   if (!options.dryRun) summary.backups = await applyFiles(files);

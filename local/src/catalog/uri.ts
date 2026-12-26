@@ -9,6 +9,27 @@ export function skillUri(...segments: string[]): SkillUri {
   return `skill://${SKILL_URI_AUTHORITY}/${parts.map((part) => encodeURIComponent(part)).join("/")}`;
 }
 
+/**
+ * Encodes each path segment the way skillUri does, so a raw address (spaces, non-ASCII) reads like the encoded one.
+ * Dot segments stay as written for the readers to reject; `new URL` would resolve them away first.
+ */
+export function normalizeSkillUri(uri: string): string {
+  const match = /^(skill:\/\/(?:local|private)\/)(.*)$/s.exec(uri);
+  if (!match || uri.includes("\\")) return uri;
+  try {
+    const segments = match[2]!.split("/").map((segment) => {
+      let decoded = segment;
+      try { decoded = decodeURIComponent(segment); } catch { /* a literal % in a raw file name */ }
+      return encodeURIComponent(decoded);
+    });
+    return match[1] + segments.join("/");
+  } catch {
+    return uri;
+  }
+}
+
+export const FULL_URI_HINT = "Send the full URI starting with skill://, such as the one search_skills returned.";
+
 /** Parses a skill URI into its root id and path segments; returns null for anything malformed or traversing. */
 export function parseSkillUri(uri: string): { rootId: string; segments: string[] } | null {
   if (typeof uri !== "string" || /%2f/i.test(uri) || uri.includes("\\")) return null;

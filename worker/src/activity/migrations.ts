@@ -7,13 +7,12 @@ import {
 import type {
   MigrationExport, MigrationPageResult, MigrationStatus,
 } from "../../../shared/activity-sync.ts";
-import type { ContentRow } from "../../../shared/activity-content.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { contentScope } from "./content-consent.ts";
 import { initializeContentAccount } from "./content-account.ts";
 import { contentDigest } from "./content-db.ts";
 import type { ContentEnv } from "./content-env.ts";
-import { readMigrationPage } from "./migration-pages.ts";
+import { readMigrationPage, readMigrationRun } from "./migration-pages.ts";
 import {
   authorizeMigration, loadMigration, migrationIdentity, migrationPages, migrationWrite, MigrationError,
 } from "./migration-store.ts";
@@ -111,10 +110,7 @@ export async function completeMigration(env: ContentEnv, principal: IngestPrinci
       pages.reduce((sum, page) => sum + page.chunks.length, 0) > MAX_SNAPSHOT_CHUNKS) {
     throw new MigrationError("migration_conflict");
   }
-  const rows: ContentRow[] = [];
-  for (const page of pages) {
-    rows.push(...(await readMigrationPage(env, principal, begin, page)).rows);
-  }
+  const rows = await readMigrationRun(env, principal, begin, pages);
   const verified = await summarizeSnapshot(rows);
   if (verified.snapshotHash !== begin.snapshotHash ||
       JSON.stringify(verified.counts) !== JSON.stringify(begin.counts)) {

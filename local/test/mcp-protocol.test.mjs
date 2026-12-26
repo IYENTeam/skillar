@@ -79,7 +79,7 @@ test("legacy initialize opens a session served with legacy result shapes and cli
   const headers = { "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" };
   assert.equal((await legacyPost(daemon.port, { jsonrpc: "2.0", method: "notifications/initialized" }, headers)).status, 202);
   const tools = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, headers);
-  assert.deepEqual(tools.body.result.tools.map((t) => t.name), ["search_skills"]);
+  assert.deepEqual(tools.body.result.tools.map((t) => t.name), ["load_skill", "search_skills"]);
   for (const key of ["resultType", "ttlMs", "cacheScope", "_meta"]) assert.equal(key in tools.body.result, false, key);
   const search = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "search_skills", arguments: { query: "pr-review pull request code changes" } } }, headers);
   assert.equal(JSON.parse(search.body.result.content[0].text).candidates[0].uri, uriOf("pr-review"));
@@ -93,7 +93,7 @@ test("legacy initialize opens a session served with legacy result shapes and cli
   assert.equal(missing.body.error.code, -32602);
   const headerless = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 8, method: "tools/list" }, { "mcp-session-id": "unknown-after-restart" });
   assert.equal(headerless.status, 200);
-  assert.equal(headerless.body.result.tools.length, 1);
+  assert.equal(headerless.body.result.tools.length, 2);
   const badInit = await legacyPost(daemon.port, { jsonrpc: "2.0", id: 9, method: "initialize", params: { protocolVersion: "2025-11-25" } });
   assert.equal(badInit.body.error.code, -32602);
   assert.deepEqual(daemon.rows().filter((r) => r.kind !== "error" && r.kind !== "skill_request").map((r) => [r.kind, r.runtime]), [["search", "openclaw"], ["load", "openclaw"]]);

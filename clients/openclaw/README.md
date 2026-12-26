@@ -9,8 +9,14 @@ From the repository root, for the default profile:
 ```sh
 bun clients/openclaw/prepare-oauth.mjs --output /absolute/new/skillar-team --endpoint https://your-host.example/mcp
 openclaw plugins install /absolute/new/skillar-team
+openclaw config set hooks.internal.enabled true
 node "$HOME/.openclaw/extensions/skillar-openclaw/scripts/bridge.mjs" --login
 ```
+
+The `hooks.internal.enabled` setting is required for automatic discovery, for this
+bundle and for the loader-only variant below. Restart the Gateway after changing it.
+
+For hosted `skillar.sh`, pass `--endpoint https://skillar.sh/mcp` and follow [the hosted setup](plugin/README.md#use-hosted-skillarsh) for the search model and skill assignment.
 
 Use the same profile for installation, login and the Gateway. No existing user
 configuration changes merely by checking out this client.
@@ -48,6 +54,7 @@ verification; the bundle-only live script below targets the default OAuth mode.
 
 Check the existing adapter's schemas as well as its tool names. Older adapters
 can expose all three names while lacking `search_skills.mode`,
+`search_skills.current_task`/`next_action`,
 `load_skill.commit` and `read_skill_file.load_id`. In that case, build the
 current adapter with `(cd server && bun install --frozen-lockfile)` and
 `bun run --cwd server build:codex-plugin`. Stage

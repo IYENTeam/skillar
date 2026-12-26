@@ -15,7 +15,7 @@ bun clients/oh-my-openagent/login.mjs
 omo
 ```
 
-The login command opens OAuth for a GitHub account allowed by the configured deployment. Finish it before launching OmO; `/mcp status` reports the connection. Then ask:
+The login command opens OAuth for an account allowed by the configured deployment (Google for hosted `skillar.sh`, GitHub for a team server). Finish it before launching OmO; `/mcp status` reports the connection. Then ask:
 
 > Skillar에서 이 작업에 맞는 스킬을 찾아 적용해줘.
 
@@ -25,6 +25,15 @@ The bridge is intentional: live testing of Senpi `2026.9.27-4` showed its native
 
 The default destination is `~/.omo/agent`. Both installer and login accept `--agent-dir PATH`; otherwise they follow `OMO_CODING_AGENT_DIR`, `SENPI_CODING_AGENT_DIR`, then `PI_CODING_AGENT_DIR`. Launch OmO with the same profile, for example `OMO_CODING_AGENT_DIR=/absolute/profile omo`. Existing Senpi-based OmO users can pass `--agent-dir ~/.senpi/agent` to both commands and launch their usual `senpi`/`pi` command. An installer override does not change your shell's runtime profile.
 
+## Use hosted skillar.sh
+
+Set `SKILLAR_MCP_URL` to `https://skillar.sh/mcp` and sign in with your Google account. Then, with the same account:
+
+1. Save a search model (OpenAI-compatible endpoint, model and API key) in the [search provider settings](https://skillar.sh/dashboard/#search-provider). Without it, search fails with `search_provider_not_configured`.
+2. Assign your private skills to this connection in [스킬 배정 관리](https://skillar.sh/connections/?assign=1). Signing in does not assign anything: an unassigned private skill is not returned by search, and a new version is not assigned automatically. Public catalog skills need no assignment.
+
+The hosted server has no `read_skill_file` tool and returns no `commit` or `load_id`. Skill bodies and supporting files are MCP resources. A client that cannot read resources calls `load_skill` with the `skill://` URI from search.
+
 ## Installed files and behavior
 
 | File below the agent directory | Purpose |
@@ -33,7 +42,7 @@ The default destination is `~/.omo/agent`. Both installer and login accept `--ag
 | `extensions/skillar/index.js`, `discovery.md` | Append discovery guidance to the current turn prompt through `before_agent_start` |
 | `skills/skillar/SKILL.md` | Small loader explaining selection, pinned reads, errors, and task handoff |
 
-The extension makes discovery guidance available before work begins and preserves the prompt assembled by OmO and other extensions. Search does not activate every result: relevance and `invocation: explicit` are checked independently. An empty search gets one shorter retry, retaining its commit. Remote content stays on Skillar.
+The extension makes discovery guidance available before work begins and preserves the prompt assembled by OmO and other extensions. Search does not activate every result: relevance and `invocation: explicit` are checked independently. An empty search gets one retry with both fields reworded more concisely, retaining its commit. Remote content stays on Skillar.
 
 Workers receive only relevant pinned references and adopted constraints in their assignment. Skillar skill names are remote identities, so they must not be passed as if they were installed local `task(load_skills)` entries.
 

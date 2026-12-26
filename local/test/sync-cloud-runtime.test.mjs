@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { MessageChannel } from "node:worker_threads";
 import test from "node:test";
@@ -89,6 +89,96 @@ async function fixture(t) {
     },
   };
 }
+
+const REAPPROVED = { version: 2, grantedAtMs: 50 };
+/** The device consent moves after the request is queued and before the server sees it. */
+function consentMovesBeforeUpload(f, next) {
+  let moved = false;
+  return async (url, init) => {
+    if (!moved && new URL(url).pathname === "/v1/activity/chunks") {
+      moved = true;
+      await f.setConsent(next);
+    }
+    return f.fetcher(url, init);
+  };
+}
+function spoolState(f) {
+  const blobs = new CloudBlobs(f.spoolPath);
+  const stream = runtimeStream(f.connection.instanceId, f.head.sourceDomain);
+  const pending = blobs.pending(stream), cursor = blobs.cursor(stream);
+  blobs.close();
+  return { pending, acked: cursor?.ack_sequence };
+}
+const serverRows = f => f.remote.rows(
+  "SELECT sequence,json_extract(commit_json,'$.consentVersion') version FROM runtime_contexts ORDER BY sequence");
+
+for (const [name, next] of [
+  ["a new consent version", grant({ version: 2 })],
+  ["a re-approval that restarts the consent range", grant(REAPPROVED)],
+]) {
+  test(`a runtime request the server refused is rebuilt under ${name}`, async t => {
+    // Given a queued request that the server refuses because consent moved.
+    const f = await fixture(t);
+    const refused = await f.step({ fetcher: consentMovesBeforeUpload(f, next) });
+    assert.equal(refused.phase, "consent-required");
+    assert.equal(spoolState(f).acked, 0);
+    // When the next background step runs without any user action.
+    const result = await f.step();
+    // Then a fresh request under the current consent is stored and nothing stays queued.
+    assert.equal(result.phase, "caught-up");
+    assert.deepEqual(spoolState(f), { pending: null, acked: 1 });
+    assert.deepEqual(await serverRows(f), [{ sequence: 1, version: 2 }]);
+    assert.equal(f.captures(), 2);
+  });
+}
+
+test("a consent bump after a lost receipt advances past the accepted sequence", async t => {
+  // Given a request the server stored but never confirmed, followed by a re-approval.
+  const f = await fixture(t);
+  f.loseReceipt();
+  assert.equal((await f.step()).phase, "retry");
+  await f.setConsent(grant(REAPPROVED));
+  // When background steps run.
+  const phases = [(await f.step()).phase, (await f.step()).phase];
+  // Then the accepted sequence is kept and the current state follows it.
+  assert.deepEqual(phases, ["queued", "caught-up"]);
+  assert.deepEqual(spoolState(f), { pending: null, acked: 2 });
+  assert.deepEqual(await serverRows(f), [{ sequence: 1, version: 1 }, { sequence: 2, version: 2 }]);
+});
+
+test("a replacement that was itself overtaken by another bump still advances", async t => {
+  // Given an accepted but unconfirmed request, then a replacement that the next bump refuses.
+  const f = await fixture(t);
+  f.loseReceipt();
+  assert.equal((await f.step()).phase, "retry");
+  await f.setConsent(grant({ version: 2 }));
+  assert.equal((await f.step({ fetcher: consentMovesBeforeUpload(f, grant({ version: 3 })) })).phase,
+    "consent-required");
+  // When background steps run under the latest consent.
+  const phases = [(await f.step()).phase, (await f.step()).phase];
+  // Then both sequences converge without quarantine.
+  assert.deepEqual(phases, ["queued", "caught-up"]);
+  assert.deepEqual(await serverRows(f), [{ sequence: 1, version: 1 }, { sequence: 2, version: 3 }]);
+});
+
+test("a stale runtime request is never sent once consent no longer covers it", async t => {
+  // Given a request left behind by a refused upload.
+  const f = await fixture(t);
+  await f.step({ fetcher: consentMovesBeforeUpload(f, grant({ version: 2 })) });
+  const sent = () => f.calls.filter(call => call.path !== "/v1/devices/self").length;
+  const before = sent();
+  // When the grant is narrowed, withdrawn, or the device is disconnected.
+  await f.setConsent(grant({ version: 3, contentKinds: ["prompt"] }));
+  await f.step();
+  await f.setConsent({ mode: "local-only" });
+  await f.step();
+  rmSync(join(f.home, "cloud", "connection.json"));
+  await f.step();
+  // Then neither the old bytes nor a restamped copy leave the machine.
+  assert.equal(sent(), before);
+  assert.equal(JSON.parse(spoolState(f).pending.payload).kind, "runtime");
+  assert.deepEqual(await serverRows(f), []);
+});
 
 test("unchanged rows with changing active state and counters commit new pinned revisions", async t => {
   // Given a caught-up source and a full seven-kind grant.

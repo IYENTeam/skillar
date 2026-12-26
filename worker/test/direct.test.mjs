@@ -110,6 +110,15 @@ test("native HTTP and GJC's real stdio proxy preserve discovery, load errors, an
       return JSON.parse(result.content[0].text);
     };
     const found = await call("search_skills", { query: "R2 workflow", mode: "discovery" });
+    const contextual = await call("search_skills", { current_task: "R2 workflow", next_action: "Read it", mode: "discovery" });
+    assert.equal(contextual.totalMatches, found.totalMatches);
+    const listed = (await client.listTools()).tools.find(tool => tool.name === "search_skills");
+    assert.ok(!("query" in listed.inputSchema.properties));
+    assert.ok(!listed.inputSchema.required);
+    assert.match(listed.description, /both fields together/);
+    // "missing" alone matches nothing, so the same total proves the context fields were searched.
+    assert.equal((await call("search_skills", { current_task: "R2 workflow", next_action: "Read it", query: "missing", mode: "discovery" })).totalMatches, found.totalMatches);
+    assert.equal((await client.callTool({ name: "search_skills", arguments: { current_task: "R2 workflow", query: "R2" } })).isError, true);
     assert.equal(found.skills[0].uri, uri);
     assert.equal(found.skills[0].invocation, "automatic");
     await activate(bucket, b.identity, 2);

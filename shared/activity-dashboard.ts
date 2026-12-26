@@ -25,6 +25,7 @@ export const dashboardPaths = {
   evalCases: "/api/dashboard/eval-cases",
 } as const;
 export const dashboardServicePaths = {
+  disconnectHistoricalDevice: "/v1/activity/historical-projection/disconnect",
   profiles: "/v1/activity/dashboard/profiles",
   activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",
@@ -40,11 +41,21 @@ export const dashboardSourceHeadSchema = dashboardSourceSchema.unwrap().extend({
   runtimeSequence: z.number().int().positive().nullable(),
   capturedAtMs: timestamp.nullable(), receivedAtMs: timestamp.nullable(),
 }).readonly();
+/** How far a device disconnect got. Only the server decides this; every screen draws it as received. */
+export const deviceDisconnectSchema = z.enum(["not_accepted", "processing", "completed"]);
+export type DeviceDisconnect = z.infer<typeof deviceDisconnectSchema>;
+export const disconnectAnswerSchema = z.strictObject({
+  revoked: z.boolean(), disconnect: deviceDisconnectSchema,
+}).readonly();
+/** The code of a refusal that is known to have stored nothing, so submitting again is safe and needed. */
+export const DISCONNECT_NOT_ACCEPTED = "disconnect_not_accepted";
 export const dashboardDeviceSchema = z.strictObject({
   deviceId: deviceIdSchema, createdAt: timestamp, revokedAt: timestamp.nullable(),
   consentVersion: z.number().int().nonnegative(), consent: consentSchema,
   // core-minimum C: 기기 이름·최근 사용. 활동 서비스가 아직 보내지 않을 수 있어 optional(미제공 시 UI가 명시).
   label: z.string().nullable().optional(), lastUsedAt: timestamp.nullable().optional(),
+  // Absent while no disconnect was accepted.
+  disconnect: deviceDisconnectSchema.exclude(["not_accepted"]).optional(),
 }).readonly();
 export const dashboardProfileSchema = dashboardSourceHeadSchema.unwrap().extend({
   availability: z.enum(["local-only", "metadata-only", "partial", "awaiting-runtime", "ready", "revoked"]),
@@ -52,8 +63,10 @@ export const dashboardProfileSchema = dashboardSourceHeadSchema.unwrap().extend(
 export const dashboardProfilesSchema = z.strictObject({
   schemaVersion: z.literal(1), ingestEnabled: z.boolean(),
   devices: z.array(dashboardDeviceSchema).readonly(), profiles: z.array(dashboardProfileSchema).readonly(),
+  revokedHistoricalActivity: z.literal(true).optional(),
 }).readonly();
 export type DashboardProfiles = z.infer<typeof dashboardProfilesSchema>;
+export type DashboardDevice = z.infer<typeof dashboardDeviceSchema>;
 export type DashboardProfile = z.infer<typeof dashboardProfileSchema>;
 export const dashboardQuerySchema = z.strictObject({
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
@@ -121,6 +134,8 @@ export const dashboardOverviewResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
   sessions: z.number().int().nonnegative(), searches: z.number().int().nonnegative(),
   reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
+  pendingHistoricalActivity: z.literal(true).optional(),
+  historicalRevision: z.number().int().positive().optional(),
   trend: z.array(z.strictObject({
     day: z.number().int().min(0).max(90), searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative(),
   })).max(91),

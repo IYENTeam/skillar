@@ -10,6 +10,35 @@ Skillar's Codex adapter exposes `search_skills`, `load_skill`, `read_skill_file`
 `create_skill`, and `update_skill`. A small local `$skillar` skill teaches Codex when and how to use
 them. Remote skills stay remote; the catalog is not copied into local skill folders.
 
+## Local daemon over stdio
+
+Use this to connect Codex to the skills indexed on your own machine. It needs
+Skillar 0.5.0 or later, or a [source build](../../local/README.md#develop): older
+daemons do not accept `current_task` and `next_action`. Set up a
+[search provider](../../local/README.md#set-up-a-search-provider), keep the daemon
+running (`skillar service status`, or `skillar serve` in another terminal), then
+register the stdio proxy:
+
+```sh
+codex mcp add skillar -- skillar mcp-stdio
+codex mcp list
+```
+
+`skillar` must be on the PATH that Codex sees. If you use a custom `SKILLAR_HOME`,
+add `--env SKILLAR_HOME=/absolute/path` before `--`.
+
+Do not run `codex mcp add` when `config.toml` already has a
+`[mcp_servers.skillar]` table. In the table written by `skillar init` it removes
+the `# >>> skillar managed` start marker. Back up the file and, inside that table,
+replace `url` and `http_headers` with these two lines instead:
+
+```toml
+command = "skillar"
+args = ["mcp-stdio"]
+```
+
+Running `skillar init` for Codex again restores its HTTP registration.
+
 ## Plugin setup
 
 The plugin source is `plugin/skillar/`. Its manifest bundles the local loader and
@@ -148,8 +177,8 @@ this does not modify Codex itself or guarantee automatic selection for every tas
 
 ## Behavior and boundaries
 
-- Search returns compact names, descriptions and exact URIs. Same-named skills remain separate. The loader searches a task subject with `mode: discovery`, checks relevance and invocation policy, and loads only selected results. Legacy mode retains all-literal-word matching and URI order; ranked modes are described below. Search reads all upstream catalog pages before applying `offset` (default 0) and `limit` (default 5, maximum 50).
-- Search responses include `totalMatches`, `offset`, and `limit`. When `nextOffset` is present, pass it as `offset` with the same `query` and `limit` to continue; its absence marks the last page. For example, start with `{"query":"review","limit":50}`, then use `{"query":"review","limit":50,"offset":50}` if `nextOffset` is 50. Catalog pages may be reused within the upstream TTL (30 seconds on skillar); additions or removals between refreshes can shift pages; restart from offset 0 if the catalog changes.
+- Search returns compact names, descriptions and exact URIs. Same-named skills remain separate. The loader searches with `current_task`, `next_action` and `mode: discovery`, checks relevance and invocation policy, and loads only selected results. Legacy mode retains all-literal-word matching and URI order; ranked modes are described below. Search reads all upstream catalog pages before applying `offset` (default 0) and `limit` (default 5, maximum 50).
+- Search responses include `totalMatches`, `offset`, and `limit`. When `nextOffset` is present, pass it as `offset` with the same `current_task`, `next_action` and `limit` to continue; its absence marks the last page. For example, start with `{"current_task":"Review a TypeScript checkout PR to prevent rounding regressions","next_action":"Inspect the totals.ts diff","limit":50}`, then send the same arguments with `"offset":50` if `nextOffset` is 50. Catalog pages may be reused within the upstream TTL (30 seconds on skillar); additions or removals between refreshes can shift pages; restart from offset 0 if the catalog changes.
 - `offset` must be a nonnegative safe integer and `limit` an integer from 1 to 50; invalid values return an MCP tool error. An offset at or beyond `totalMatches` returns an empty page without `nextOffset`, as does a search with no matches.
 - Load fetches the current manifest and only `SKILL.md`. Every file read checks
   SHA-256 and size. Frontmatter must match the manifest.
@@ -182,8 +211,8 @@ The bridge appends JSONL events to
 `${CODEX_HOME:-~/.codex}/logs/skillar/events-<YYYYMMDD>.jsonl` (UTC date). Override
 the directory with `SKILLAR_EVENT_LOG_DIR`, for example in isolated tests. Events
 include connection lifecycle, searches, loads, reads, and classified errors, with
-release/digest, byte count, and duration where available. Skill bodies and bearer
-credentials are not recorded. Logging failure is reported on stderr and does not
+release/digest, byte count, and duration where available. Skill bodies, bearer
+credentials, `current_task` and `next_action` are not recorded. Logging failure is reported on stderr and does not
 prevent workflow calls.
 
 Each tool response includes the same `connection_id` as its event records, so
@@ -252,12 +281,12 @@ exact full names retain priority. There is no embedded map of skill names to que
 `discovery` searches all candidates but never activates them. Candidates marked
 `invocation: explicit` still require an explicit user request before application.
 `automatic` excludes entries with `disable-model-invocation: true`.
-Both require a nonempty subject. `explicit` includes all candidates for a user-requested workflow.
+Both require `current_task` and `next_action`. `explicit` includes all candidates for a user-requested workflow.
 These modes return `invocation` and the SKILL.md `digest` with each match. This
 is a discovery policy, not an authorization boundary. The tool does not schedule
 automatic searches or change global Codex instructions.
 
-Continue a result page with the same query, mode, limit and returned `commit`.
+Continue a result page with the same `current_task`, `next_action`, mode, limit and returned `commit`.
 Omit commit on a new task to discover the current release. Passing that commit
 to `load_skill` selects the same immutable release; an upstream that cannot
 honor it fails instead of silently supplying current content.

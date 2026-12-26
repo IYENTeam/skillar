@@ -131,6 +131,27 @@ test("native discovery ranks natural requests, preserves invocation and pins the
   assert.match(loaded.markdown, /Revision a/);
 });
 
+test("search_skills treats an empty commit as omitted and still rejects other invalid commits", async t => {
+  const f = await fixture(t);
+  const token = (await f.login()).access_token;
+  const tools = (await (await f.rpc(token, "tools/list")).json()).result.tools;
+  const { commit } = tools.find(tool => tool.name === "search_skills").inputSchema.properties;
+  assert.match(commit.description, /Leave empty for a new task/);
+  const listed = new RegExp(commit.pattern);
+  assert.ok(listed.test("") && listed.test(f.first.commit));
+  const latest = await release(f.bucket, "b");
+  const args = { current_task: "Review the team workflow", next_action: "Find the review skill", mode: "discovery" };
+  const omitted = await f.tool(token, "search_skills", args);
+  assert.equal(omitted.commit, latest.commit);
+  assert.deepEqual(await f.tool(token, "search_skills", { ...args, commit: "" }), omitted);
+  assert.equal((await f.tool(token, "search_skills", { ...args, commit: f.first.commit })).commit, f.first.commit);
+  for (const invalid of [" ", "main", "a".repeat(39), "A".repeat(40), "c".repeat(40), null]) {
+    const response = await (await f.rpc(token, "tools/call", { name: "search_skills", arguments: { ...args, commit: invalid } })).json();
+    assert.equal(response.result.isError, true, String(invalid));
+  }
+  for (const invalid of [" ", "main", "a".repeat(39), "A".repeat(40)]) assert.ok(!listed.test(invalid), invalid);
+});
+
 test("team endpoint advertises native OAuth and denies legacy/shared tokens and alternate hosts", async t => {
   const f = await fixture(t);
   const denied = await f.rpc("legacy-reader", "tools/list");

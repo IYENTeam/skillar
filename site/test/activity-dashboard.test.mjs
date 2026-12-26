@@ -114,7 +114,7 @@ test("profile discovery uses browser authority and intersects independent ingest
   const metadata = { schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [] };
   f.env.ACTIVITY_SERVICE.fetch = async request => {
     assert.equal(request.url, "https://activity.internal/v1/activity/dashboard/profiles");
-    assert.deepEqual(await request.json(), {});
+    assert.deepEqual(await request.json(), { disconnects: true });
     const principal = JSON.parse(request.headers.get("x-skillar-principal"));
     assert.equal(principal.kind, "browser");
     assert.equal(principal.sessionId, f.sid);
@@ -123,6 +123,20 @@ test("profile discovery uses browser authority and intersects independent ingest
   assert.equal((await (await f.request("/api/dashboard/profiles")).json()).ingestEnabled, false);
   f.env.ACTIVITY_INGEST_ENABLED = "true";
   assert.deepEqual(await (await f.request("/api/dashboard/profiles")).json(), metadata);
+});
+
+test("profile discovery forwards the selected historical window and preserves the exclusion flag", async t => {
+  const f = await fixture(t);
+  f.env.ACTIVITY_INGEST_ENABLED = "true";
+  const activityWindow = { fromMs: 1000, toMs: 1200 };
+  f.env.ACTIVITY_SERVICE.fetch = async request => {
+    assert.deepEqual(await request.json(), { disconnects: true, activityWindow });
+    return Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [], revokedHistoricalActivity: true });
+  };
+  const response = await f.request("/api/dashboard/profiles?fromMs=1000&toMs=1200");
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).revokedHistoricalActivity, true);
+  assert.equal((await f.request("/api/dashboard/profiles?fromMs=1000")).status, 400);
 });
 
 test("logout during a result read discards the complete protected response", async t => {

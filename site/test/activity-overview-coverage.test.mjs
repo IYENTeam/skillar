@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
-import { byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
+import { act, byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 
-const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";', { cloud: true });
+const { ActivityOverview, ApiError } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx"; export { ApiError } from "./local/dashboard/api";', { cloud: true });
 
 for (const full of [false, true]) {
   for (const hasCoverage of [false, true]) {
@@ -21,7 +21,7 @@ for (const full of [false, true]) {
       });
       t.after(() => { delete globalThis.__t10Cloud; });
       t.mock.method(globalThis, "fetch", async path => {
-        if (path === "/api/dashboard/profiles") return Response.json({
+        if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
           schemaVersion: 1, ingestEnabled: true,
           devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent }],
           profiles: [{ deviceId, sourceDomain, availability: full ? "ready" : "partial", sourceSequence: 1,
@@ -46,6 +46,152 @@ for (const full of [false, true]) {
 }
 
 
+for (const [pendingHistoricalActivity, searches] of [[true, 0], [true, 3], [undefined, 0]]) {
+  test(`overview pending historical activity=${pendingHistoricalActivity} searches=${searches}`, async t => {
+    const deviceId = "device-a", sourceDomain = "source-a";
+    const consent = {
+      mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+      scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] },
+      contentKinds,
+    };
+    globalThis.__t10Cloud = () => ({
+      overview: async () => ({ sessions: 0, searches, reads: 0, searchWithoutRead: 0, trend: [],
+        ...(pendingHistoricalActivity ? { pendingHistoricalActivity } : {}) }),
+      sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+    });
+    t.after(() => { delete globalThis.__t10Cloud; });
+    t.mock.method(globalThis, "fetch", async path => {
+      if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+        schemaVersion: 1, ingestEnabled: true,
+        devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent }],
+        profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+          journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+      });
+      if (path === "/api/dashboard/activity-counts") return Response.json({
+        searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+      });
+      return new Response(null, { status: 403 });
+    });
+    const { container, dom } = await mount(t, ActivityOverview, {
+      signal: new AbortController().signal, onUnauthorized() {},
+    });
+    const values = () => byTag(container, "dd").map(node => node.textContent);
+    const pending = pendingHistoricalActivity === true;
+    const counts = [pending && searches === 0 ? "집계 중" : String(searches), pending ? "집계 중" : "0"];
+    const expected = [pending ? "집계 중" : "0", ...counts, pending ? "집계 중" : "0"];
+    await waitFor(dom, () => JSON.stringify(values()) === JSON.stringify(expected) &&
+      !container.textContent.includes("불러오는 중"), "settled activity counters");
+    assert.deepEqual(values(), expected);
+    assert.equal(container.textContent.includes("이전 활동을 집계하는 중"), pending);
+  });
+}
+
+test("open overview recovers from a first-load 503, then follows zero through pending, another 503, and completion", async t => {
+  const { ActivityOverview } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx";');
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  let overviewRequests = 0;
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } }],
+      profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    if (path === "/api/dashboard/sessions") return Response.json({
+      schemaVersion: 1, sessions: [], nextCursor: null, rowsRead: 0,
+    });
+    if (path === "/api/dashboard/overview") {
+      overviewRequests++;
+      if (overviewRequests === 1 || overviewRequests === 4) return new Response(null, { status: 503 });
+      const pending = overviewRequests === 3;
+      const complete = overviewRequests === 5;
+      return Response.json({ schemaVersion: 1, sessions: complete ? 1 : 0, searches: complete ? 3 : 0,
+        reads: 0, searchWithoutRead: 0, trend: [], ...(pending ? { pendingHistoricalActivity: true } : {}) });
+    }
+    return new Response(null, { status: 403 });
+  });
+  const { container } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() { assert.fail("unexpected unauthorized callback"); },
+  });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  const poll = ms => act(async () => { t.mock.timers.tick(ms); });
+  assert.equal(overviewRequests, 1);
+  assert.deepEqual(values(), Array(4).fill("—"));
+  assert.match(container.textContent, /활동 지표를 불러오지 못했습니다/);
+
+  await poll(30_000);
+  assert.equal(overviewRequests, 2);
+  assert.deepEqual(values(), Array(4).fill("0"));
+
+  await poll(60_000);
+  assert.equal(overviewRequests, 3);
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+
+  await poll(30_000);
+  assert.equal(overviewRequests, 4);
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+  assert.doesNotMatch(container.textContent, /다시 시도/);
+
+  await poll(30_000);
+  assert.equal(overviewRequests, 5);
+  assert.deepEqual(values(), ["1", "3", "0", "0"]);
+  assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
+});
+
+test("overview dates its zero and reports history that finishes entirely between polls", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 23, 5, 0) });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  let complete = false, requests = 0;
+  globalThis.__t10Cloud = () => ({
+    overview: async () => {
+      requests++;
+      return { sessions: complete ? 1 : 0, searches: complete ? 3 : 0, reads: 0,
+        searchWithoutRead: 0, trend: [], ...(complete ? { historicalRevision: 12 } : {}) };
+    },
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async path => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } }],
+      profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    return new Response(null, { status: 403 });
+  });
+  const { container } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  assert.deepEqual(values(), Array(4).fill("0"));
+  assert.match(container.textContent, /KST 조회 기준이에요/);
+  assert.doesNotMatch(container.textContent, /집계가 반영됐어요/);
+  await act(async () => { t.mock.timers.tick(20_000); });
+  complete = true;
+  await act(async () => { t.mock.timers.tick(39_999); });
+  assert.equal(requests, 1);
+  assert.match(container.textContent, /이후 수신한 기록은 다음 조회에 반영돼요/);
+  await act(async () => { t.mock.timers.tick(1); });
+  assert.equal(requests, 2);
+  assert.deepEqual(values(), ["1", "3", "0", "0"]);
+  assert.match(container.textContent, /이전 활동 집계가 반영됐어요/);
+  assert.doesNotMatch(container.textContent, /이전 활동을 집계하는 중/);
+});
+
 test("overview leaves an actual chart gap and distinguishes missing, zero, and measured dates in the same table", async t => {
   const deviceId = "device-a", sourceDomain = "source-a";
   globalThis.__t10Cloud = () => ({
@@ -56,7 +202,7 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   t.after(() => { delete globalThis.__t10Cloud; });
   let countsRequest;
   t.mock.method(globalThis, "fetch", async (path, options) => {
-    if (path === "/api/dashboard/profiles") return Response.json({
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
       schemaVersion: 1, ingestEnabled: true,
       devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
         mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
@@ -87,6 +233,97 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   assert.match(container.textContent, /그래프의 빈 구간과 표의 —/);
 });
 
+
+test("overview shows an exclusion without fetching any revoked source contents", async t => {
+  const deviceId = "device-a", sourceDomain = "source-a";
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async path => {
+    requests.push(path);
+    return Response.json({ schemaVersion: 1, ingestEnabled: true, revokedHistoricalActivity: true,
+      devices: [{ deviceId, createdAt: 1, revokedAt: 2, consentVersion: 0, consent: { mode: "local-only" } }],
+      profiles: [{ deviceId, sourceDomain, availability: "revoked", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+    });
+  });
+  const { container, dom } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  await waitFor(dom, () => container.textContent.includes("집계 제외"), "excluded historical activity");
+  assert.deepEqual(byTag(container, "dd").map(node => node.textContent), Array(4).fill("—"));
+  assert.doesNotMatch(container.textContent, /집계 중/);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /^\/api\/dashboard\/profiles\?fromMs=\d+&toMs=\d+$/);
+});
+
+test("an open overview turns from pending to excluded to a confirmed zero as the devices change, without a reload", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sourceDomain = "source-a";
+  // pending: one device with history. processing: its disconnect was accepted. replaced: gone, and another device has nothing.
+  let step = "pending";
+  const device = (deviceId, revokedAt = null, disconnect) => ({ deviceId, createdAt: 1, revokedAt, consentVersion: 2, consent: {
+    mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+    scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+  }, ...(disconnect && { disconnect }) });
+  const source = (deviceId, availability) => ({ deviceId, sourceDomain, availability, sourceSequence: 1,
+    journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null });
+  let offline = false, refused = false;
+  globalThis.__t10Cloud = () => ({
+    overview: async () => {
+      if (refused) throw new ApiError(403, "cloud_http_403", "");
+      return { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [],
+        ...(step === "pending" ? { pendingHistoricalActivity: true } : {}) };
+    },
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async path => {
+    if (offline) throw new TypeError("Failed to fetch");
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({ schemaVersion: 1, ingestEnabled: true,
+      ...(step === "pending" ? {} : { revokedHistoricalActivity: true }),
+      devices: step === "pending" ? [device("device-a")] : step === "processing" ? [device("device-a", null, "processing")]
+        : [device("device-a", 2, "completed"), device("device-b")],
+      profiles: step === "replaced" ? [source("device-a", "revoked"), source("device-b", "ready")] : [source("device-a", "ready")] });
+    if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+      hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+    if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "current", rows: [] });
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 404 });
+  });
+  const { container } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+  const values = () => byTag(container, "dd").map(node => node.textContent);
+  const poll = ms => act(async () => { t.mock.timers.tick(ms); });
+  assert.deepEqual(values(), Array(4).fill("집계 중"));
+  assert.doesNotMatch(container.textContent, /집계 제외|조회 기준/);
+  assert.doesNotMatch(container.textContent, /선택 기간에/, "no panel states an absence that is not confirmed yet");
+
+  step = "processing";
+  await poll(30_000);
+  assert.match(container.textContent, /집계 제외/);
+  assert.doesNotMatch(container.textContent, /집계 중/);
+
+  // The device goes away between the device list and its counts: one refused read must not end the updates.
+  refused = true;
+  await poll(60_000);
+  assert.match(container.textContent, /조회할 수 있는 활동 기록이 없습니다/);
+  refused = false;
+  await poll(60_000);
+  assert.match(container.textContent, /집계 제외/);
+  assert.deepEqual(values(), Array(4).fill("0"));
+
+  // The overview stays open through a dropped connection: no zero is confirmed meanwhile, and it recovers alone.
+  offline = true;
+  await poll(60_000);
+  assert.deepEqual(values(), Array(4).fill("—"));
+  offline = false;
+  step = "replaced";
+  await poll(30_000);
+  assert.deepEqual(values(), Array(4).fill("0"));
+  assert.match(container.textContent, /집계 제외/);
+  assert.match(container.textContent, /선택 기간에 세션이 없습니다/);
+  assert.match(container.textContent, /KST 조회 기준이에요/);
+  assert.doesNotMatch(container.textContent, /집계 중|불러오지 못했습니다/);
+});
+
 for (const omitted of [false, true]) {
   test(`popular skills without rows ${omitted ? "do not claim there were no reads" : "say there were no reads"} (omitted=${omitted})`, async t => {
     const deviceId = "device-a", sourceDomain = "source-a";
@@ -96,7 +333,7 @@ for (const omitted of [false, true]) {
     });
     t.after(() => { delete globalThis.__t10Cloud; });
     t.mock.method(globalThis, "fetch", async path => {
-      if (path === "/api/dashboard/profiles") return Response.json({
+      if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
         schemaVersion: 1, ingestEnabled: true,
         devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
           mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
@@ -155,7 +392,7 @@ for (const catalog of [true, false]) {
     });
     t.after(() => { delete globalThis.__t10Cloud; });
     t.mock.method(globalThis, "fetch", async path => {
-      if (path === "/api/dashboard/profiles") return Response.json({
+      if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
         schemaVersion: 1, ingestEnabled: true,
         devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
           mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
@@ -177,5 +414,118 @@ for (const catalog of [true, false]) {
     await waitFor(dom, () => container.textContent.includes("최근 세션"), "recent sessions panel");
     assert.deepEqual(names(), [catalog ? "릴리스 노트" : "비공개 스킬 12345678", "비공개 스킬 87654321", "—"]);
     assert.doesNotMatch(container.textContent, /session-\d/);
+  });
+}
+
+test("popular skills add up a history-only device and a live device and keep the omission notice", async t => {
+  const sourceDomain = "source-a";
+  const ids = ["device-a", "device-b"];
+  const skill = n => `skill://private/00000000-0000-4000-8000-00000000000${n}/aaaa/skill.md`;
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } })),
+      profiles: ids.map(deviceId => ({ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null })),
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    if (path === "/api/dashboard/skill-usage") {
+      const history = JSON.parse(options.body).profile.deviceId === "device-a";
+      const rows = (history ? [[1, 2], [2, 3]] : [[1, 4]])
+        .map(([n, reads]) => ({ skillUri: skill(n), agent: "codex", reads, exposures: 0 }));
+      return Response.json({ schemaVersion: 1, coverage: "current", ...(history ? { omitted: true } : {}), rows });
+    }
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 403 });
+  });
+  const { container, dom } = await mount(t, ActivityOverview, {
+    signal: new AbortController().signal, onUnauthorized() {},
+  });
+  await waitFor(dom, () => byTag(container, "li").length === 2, "merged ranking");
+  assert.deepEqual(byTag(container, "li").map(node => byTag(node, "span").at(-1).textContent), ["6", "3"]);
+  assert.match(container.textContent, /확인할 수 없는 기록은 집계에서 빠져 있습니다\./);
+});
+
+const rankedSkill = n => `skill://private/00000000-0000-4000-8000-00000000000${n}/aaaa/skill.md`;
+/** Mounts the overview for device-a and device-b; usage(deviceId) answers each skill-usage read. */
+async function mountRanking(t, usage) {
+  const sourceDomain = "source-a", ids = ["device-a", "device-b"];
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 1, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+      schemaVersion: 1, ingestEnabled: true,
+      devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+        mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+      } })),
+      profiles: ids.map(deviceId => ({ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+        journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null })),
+    });
+    if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+      hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+    if (path === "/api/dashboard/skill-usage") return usage(JSON.parse(options.body).profile.deviceId);
+    if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+    return new Response(null, { status: 404 });
+  });
+  const { container } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+  return container;
+}
+const usageBody = (coverage, reads = {}) => Response.json({ schemaVersion: 1, coverage,
+  rows: Object.entries(reads).map(([n, count]) => ({ skillUri: rankedSkill(n), agent: "codex", reads: count, exposures: 0 })) });
+const rankedReads = container => byTag(container, "li").map(node => byTag(node, "span").at(-1).textContent);
+const changingNotice = "새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.";
+
+test("popular skills stay ranked while another device is still being counted, then settle without a reload", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let complete = false, requests = 0;
+  const container = await mountRanking(t, deviceId => {
+    requests++;
+    if (deviceId === "device-a") return usageBody("current", { 1: 5, 2: 3 });
+    return complete ? usageBody("current", { 2: 4 }) : usageBody("pending_backfill");
+  });
+  assert.deepEqual(rankedReads(container), ["5", "3"]);
+  assert.ok(container.textContent.includes(changingNotice));
+  complete = true;
+  await act(async () => { t.mock.timers.tick(29_999); });
+  assert.equal(requests, 2);
+  await act(async () => { t.mock.timers.tick(1); });
+  assert.deepEqual(rankedReads(container), ["7", "5"]);
+  assert.ok(!container.textContent.includes(changingNotice));
+});
+
+test("popular skills add the rows a pending device already has and keep the top three", async t => {
+  const container = await mountRanking(t, deviceId => deviceId === "device-a"
+    ? usageBody("current", { 1: 5, 2: 3, 3: 2 }) : usageBody("pending_backfill", { 3: 6, 4: 4 }));
+  assert.deepEqual(rankedReads(container), ["8", "5", "4"]);
+  assert.ok(container.textContent.includes(changingNotice));
+});
+
+test("popular skills stay in preparation while a pending device leaves no counted read", async t => {
+  const container = await mountRanking(t, deviceId => deviceId === "device-a"
+    ? usageBody("current", { 1: 0 }) : usageBody("pending_backfill"));
+  assert.ok(container.textContent.includes("스킬 읽기 집계 준비 중입니다."));
+  assert.ok(!container.textContent.includes("스킬 읽기 기록이 없습니다"));
+  assert.ok(!container.textContent.includes(changingNotice));
+});
+
+for (const [status, message] of [[403, "스킬 읽기 집계를 조회할 수 없습니다."], [500, "스킬 읽기 집계를 불러오지 못했습니다."]]) {
+  test(`popular skills report a ${status} skill-usage read as before`, async t => {
+    const container = await mountRanking(t, () => new Response(null, { status }));
+    assert.ok(container.textContent.includes(message));
+    assert.ok(!container.textContent.includes(changingNotice));
   });
 }

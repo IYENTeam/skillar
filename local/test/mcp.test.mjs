@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { call, metadata, modernClient, startDaemon, uriOf, wire, withDaemon } from "./helpers/mcp.mjs";
-import { writeFixtureSkill } from "./_helpers.mjs";
+import { distImport, makeTempDir, removeDir, writeFixtureSkill } from "./_helpers.mjs";
 
 useTestSearchProvider(beforeProvider, afterProvider);
 
@@ -17,13 +17,84 @@ test("modern discovery advertises only the Skills extension, resources and searc
   assert.deepEqual(result.capabilities, { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } });
   assert.equal(result._meta["io.modelcontextprotocol/serverInfo"].name, "skillar");
   assert.equal(typeof result.instructions, "string");
-  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
+  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["load_skill", "search_skills"]);
+}));
+
+test("load_skill returns what resources/read returns for clients without a resource reader", () => withDaemon(async (daemon) => {
+  const client = modernClient(daemon.port);
+  await client.request("server/discover");
+  for (const uri of [uriOf("pr-review"), uriOf("pr-review", "guide.md")]) {
+    const { contents } = await client.readResource({ uri });
+    const loaded = await client.callTool({ name: "load_skill", arguments: { uri, commit: "" } });
+    assert.deepEqual(loaded.content, [{ type: "text", text: contents[0].text }]);
+  }
+  for (const uri of [uriOf("missing"), "skill://local/agents/../secret", "file:///etc/hosts"]) {
+    assert.equal((await client.callTool({ name: "load_skill", arguments: { uri } })).isError, true);
+  }
+}));
+
+test("load_skill and resources/read take raw and encoded addresses of space and Korean supporting files", async () => {
+  const dir = makeTempDir("skillar-mcp-uri-");
+  const names = ["guide one.md", "설계.md", "a&b 100%.md"];
+  writeFixtureSkill(join(dir, "skills"), "pr-review", { files: Object.fromEntries(names.map((name) => [`references/${name}`, name])) });
+  writeFixtureSkill(join(dir, "skills"), "other", {});
+  const daemon = await startDaemon(dir);
+  try {
+    const client = modernClient(daemon.port);
+    await client.request("server/discover");
+    for (const name of names) {
+      const encoded = uriOf("pr-review", `references/${encodeURIComponent(name)}`);
+      const expected = await client.readResource({ uri: encoded });
+      assert.equal(expected.contents[0].text, name);
+      for (const uri of [encoded, uriOf("pr-review", `references/${name}`)]) {
+        assert.deepEqual((await client.readResource({ uri })).contents, expected.contents);
+        assert.deepEqual((await client.callTool({ name: "load_skill", arguments: { uri } })).content, [{ type: "text", text: name }]);
+      }
+    }
+    // Each of these would reach a served file if the dot segments or separators were resolved away.
+    for (const uri of [
+      "skill://local/agents/pr-review/../other/SKILL.md", "skill://local/agents/pr-review/%2e%2e/other/SKILL.md",
+      "skill://local/agents/pr-review/./SKILL.md", "skill://local/agents/pr-review%2FSKILL.md",
+      "skill://local/agents/pr-review\\SKILL.md", "references/설계.md",
+    ]) {
+      await assert.rejects(client.readResource({ uri }), /full URI starting with skill:\/\//, uri);
+      const loaded = await client.callTool({ name: "load_skill", arguments: { uri } });
+      assert.equal(loaded.isError, true, uri);
+      assert.match(loaded.content[0].text, /full URI starting with skill:\/\//);
+    }
+  } finally { await daemon.stop(); removeDir(dir); }
+});
+
+test("private pack addresses are encoded like local ones", async () => {
+  const { normalizeSkillUri } = await distImport("catalog/uri.js");
+  const base = `skill://private/skill/${"a".repeat(64)}/`;
+  assert.equal(normalizeSkillUri(`${base}references/guide one.md`), `${base}references/guide%20one.md`);
+  assert.equal(normalizeSkillUri(`${base}references/guide%20one.md`), `${base}references/guide%20one.md`);
+  assert.equal(normalizeSkillUri(`${base}../x.md`), `${base}../x.md`);
+});
+
+test("search lists only the context fields, keeps query callers, and prefers both fields over query", () => withDaemon(async (daemon) => {
+  const client = modernClient(daemon.port);
+  await client.request("server/discover");
+  const listed = (await client.listTools()).tools.find((t) => t.name === "search_skills");
+  assert.ok(!("query" in listed.inputSchema.properties));
+  assert.ok(!listed.inputSchema.required?.some((key) => ["current_task", "next_action"].includes(key)));
+  assert.match(listed.description, /current_task and next_action together/);
+  assert.equal((await call(client, "search_skills", { query: "pr-review pull request" })).body.candidates[0].uri, uriOf("pr-review"));
+  const context = { current_task: "Plan the next release", next_action: "Draft a plan" };
+  const only = (await call(client, "search_skills", context)).body;
+  const mixed = (await call(client, "search_skills", { ...context, query: "missing" })).body;
+  assert.ok(only.candidates.length > 0);
+  assert.deepEqual(mixed.candidates.map((c) => c.uri), only.candidates.map((c) => c.uri));
+  for (const args of [{ current_task: "task", query: "pr-review" }, { next_action: "action", query: "pr-review" }]) {
+    assert.equal((await call(client, "search_skills", args)).isError, true);
+  }
 }));
 
 test("modern search and resource reads record load/read_file observations and survive restart", () => withDaemon(async (daemon, dir) => {
   const client = modernClient(daemon.port);
   await client.request("server/discover");
-  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["search_skills"]);
+  assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["load_skill", "search_skills"]);
   const search = await call(client, "search_skills", { query: "pr-review pull request code changes" }, { threadId: "t1" });
   assert.equal(search.isError, false);
   assert.match(search.body.trace_id, /^[0-9a-f-]{36}$/);

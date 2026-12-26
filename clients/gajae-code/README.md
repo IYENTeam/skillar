@@ -15,7 +15,7 @@ bun clients/gajae-code/login.mjs
 gjc --mcp-config "$HOME/.gjc/agent/mcp.json"
 ```
 
-The login command opens OAuth for a GitHub account allowed by the configured deployment and checks the MCP connection. Complete it before starting the GJC session so browser interaction does not compete with its MCP startup deadline. The connection requests `skills:read` and stores its credentials privately under this profile's `skillar/auth`; no token is copied from Codex or embedded in configuration. The first login/start downloads the pinned `mcp-remote@0.14.3` package through bunx --bun.
+The login command opens OAuth for an account allowed by the configured deployment (Google for hosted `skillar.sh`, GitHub for a team server) and checks the MCP connection. Complete it before starting the GJC session so browser interaction does not compete with its MCP startup deadline. The connection requests `skills:read` and stores its credentials privately under this profile's `skillar/auth`; no token is copied from Codex or embedded in configuration. The first login/start downloads the pinned `mcp-remote@0.14.3` package through bunx --bun.
 
 The default destination is `~/.gjc/agent`. Both commands accept `--agent-dir PATH` and respect `GJC_CODING_AGENT_DIR` / `PI_CODING_AGENT_DIR`, as well as the home-relative `GJC_CONFIG_DIR` / `PI_CONFIG_DIR` default. Launch GJC with the same profile, for example `GJC_CODING_AGENT_DIR=/absolute/profile gjc`. An installer override does not change your shell's runtime profile.
 
@@ -29,6 +29,15 @@ Start an interview with:
 
 Ordinary tasks also receive discovery guidance through the system appendix. `--skillar` explicitly adds the detailed interview procedure; it does not activate all remote search results. Executors receive their own appendix automatically, including when the task did not start with an interview.
 
+## Use hosted skillar.sh
+
+Set `SKILLAR_MCP_URL` to `https://skillar.sh/mcp` and sign in with your Google account. Then, with the same account:
+
+1. Save a search model (OpenAI-compatible endpoint, model and API key) in the [search provider settings](https://skillar.sh/dashboard/#search-provider). Without it, search fails with `search_provider_not_configured`.
+2. Assign your private skills to this connection in [스킬 배정 관리](https://skillar.sh/connections/?assign=1). Signing in does not assign anything: an unassigned private skill is not returned by search, and a new version is not assigned automatically. Public catalog skills need no assignment.
+
+The hosted server has no `read_skill_file` tool and returns no `commit` or `load_id`. Skill bodies and supporting files are MCP resources. A client that cannot read resources calls `load_skill` with the `skill://` URI from search; Gajae Code 0.23.4 needs this.
+
 ## How skills help each stage
 
 | Stage | Skillar contribution | What remains authoritative |
@@ -40,7 +49,7 @@ Ordinary tasks also receive discovery guidance through the system appendix. `--s
 
 For example, a support workflow skill might suggest clarifying escalation ownership, history retention, or failure handling. Those become proposed interview questions, not automatically added requirements. Once the user agrees on scope, the executor receives those decisions and the complete relevant skill responses. Search hits alone do not constitute applied guidance or verification evidence.
 
-The coordinator owns discovery and selection. Each search uses `mode: discovery`, 2–5 subject/outcome terms, and at most one shorter retry pinned to the returned commit. Selection checks relevance and invocation independently: `invocation: explicit` requires the user to request that particular skill. Unchanged interview answers reuse prior discovery. The executor does not repeat discovery or the interview; new skill or scope needs return to the coordinator.
+The coordinator owns discovery and selection. Each search uses `mode: discovery`, `current_task` and `next_action`, and at most one more concise retry pinned to the returned commit. Selection checks relevance and invocation independently: `invocation: explicit` requires the user to request that particular skill. Unchanged interview answers reuse prior discovery. The executor does not repeat discovery or the interview; new skill or scope needs return to the coordinator.
 
 Each executor handoff contains the approved scope, exclusions, adopted constraints, required verification, and open questions; only that assignment's selected skills, their relevance and complete successful load responses (Markdown, URI, commit, digest, `load_id`); and any needed supporting-file responses. The coordinator reuses the already loaded pinned response, or reloads that exact version before dispatch if only a summary remains. An explicit `none relevant` selection proceeds normally; an unavailable required skill is reported separately and its dependent work remains with the coordinator. The spec/plan keeps compact references and decisions, while full responses travel only through the existing task context.
 

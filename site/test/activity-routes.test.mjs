@@ -162,6 +162,39 @@ test("foreign device revoke cannot modify another account and live revoked accou
   assert.equal(revoked.status, 401);
 });
 
+test("device revoke delegates the entire disconnect and can retry a failed RPC", async t => {
+  const f = await fixture(t);
+  const browser = await f.login("a");
+  const grant = await f.request("/api/devices/grants", { ...browser, method: "POST", origin, body: { scopes: ["activity:read"] } });
+  assert.equal(grant.status, 201);
+  const { deviceId } = await grant.json();
+  const revoked = () => f.db.prepare("SELECT revoked_at FROM devices WHERE device_id=?").get(deviceId).revoked_at;
+  let status, answer = Response.json({ error: "content_unavailable" }, { status: 503 });
+  f.env.ACTIVITY_SERVICE = { async fetch(request) {
+    assert.equal(new URL(request.url).pathname, "/v1/activity/historical-projection/disconnect");
+    assert.deepEqual(await request.json(), { deviceId });
+    assert.equal(revoked(), null, "authority is not revoked before the fence");
+    if (status === 200) f.db.prepare("UPDATE devices SET revoked_at=? WHERE device_id=?").run(now, deviceId);
+    return answer ?? Response.json({ revoked: status === 200, disconnect: status === 200 ? "completed" : "processing" }, { status });
+  } };
+  const revoke = () => f.request(`/api/devices/${deviceId}/revoke`, { ...browser, method: "POST", origin });
+  const unknown = await revoke();
+  assert.deepEqual([unknown.status, await unknown.json()], [503, { error: "activity_unavailable" }], "the outcome stays open");
+  answer = Response.json({ error: "disconnect_not_accepted" }, { status: 503 });
+  const refused = await revoke();
+  assert.deepEqual([refused.status, await refused.json()], [503, { error: "disconnect_not_accepted" }]);
+  assert.equal(revoked(), null);
+  answer = undefined;
+  status = 202;
+  const accepted = await revoke();
+  assert.equal(accepted.status, 202);
+  assert.deepEqual(await accepted.json(), { revoked: false, disconnect: "processing" });
+  assert.equal(revoked(), null);
+  status = 200;
+  assert.equal((await revoke()).status, 200);
+  assert.equal(revoked(), now);
+});
+
 test("strict routing bodies reject forged tenant identity and oversized JSON before credential mutation", async t => {
   // Given
   const f = await fixture(t);

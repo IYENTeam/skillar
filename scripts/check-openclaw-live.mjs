@@ -45,7 +45,7 @@ try {
     assert.ok(text, `${name} must return content`);
     return JSON.parse(text);
   };
-  const search = await call("search_skills", { mode: "discovery", query: "시안 비교", limit: 5 });
+  const search = await call("search_skills", { mode: "discovery", current_task: "시안 비교 작업에 맞는 스킬을 확인한다", next_action: "시안 비교 스킬 검색 결과를 읽는다", limit: 5 });
   assert.ok(search.commit && search.skills.length > 0);
   const chosen = search.skills.find(skill => skill.name === "dont-make-me-think");
   assert.ok(chosen, "Live test fixture must appear in discovery results");

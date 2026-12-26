@@ -30,7 +30,7 @@ import {
   rollbackMigration, stageMigrationPage, MigrationError,
 } from "./migrations.ts";
 import { MigrationContractError } from "../../../shared/activity-sync.ts";
-import { dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
+import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
 import { dashboardProfiles } from "./dashboard-profiles.ts";
 import { DashboardEvalError, storeDashboardEvalCase } from "./dashboard-eval.ts";
 import { sweepDashboardEvalCases } from "./dashboard-eval-cleanup.ts";
@@ -51,6 +51,9 @@ import { sweepDeletions } from "./deletion-cleanup.ts";
 import { sweepPendingCodes } from "./pending-cleanup.ts";
 import { sweepRuntimeContexts } from "./runtime-cleanup.ts";
 import { sweepPrivateSkills } from "../private-skills/retention.ts";
+import { disconnectHistoricalDevice, blockRevokedHistoricalDevices, retryHistoricalDisconnects } from "./historical-disconnect.ts";
+import { projectPendingHistoricalOverviews } from "./historical-overview.ts";
+import { projectPendingHistoricalSkillUsage } from "./historical-skill-usage.ts";
 import { sweepSourceContent } from "./content-retention.ts";
 
 const internalPrincipalSchema = z.strictObject({
@@ -130,13 +133,14 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     return await accountEventsRequest(request, { ...env, ACCOUNT_HUB: env.ACCOUNT_HUB }) ??
       Response.json({ error: "not_found" }, { status: 404, headers });
   }
+  const disconnectHistorical = url.pathname === dashboardServicePaths.disconnectHistoricalDevice;
   const readOnly = url.pathname === dashboardServicePaths.profiles || url.pathname === "/v1/activity/migrations/status" ||
     url.pathname === "/v1/activity/migrations/export" || url.pathname === "/v1/activity/export" ||
     url.pathname === "/v1/activity/query" || url.pathname === "/v1/activity/reports/status" ||
     url.pathname === "/v1/activity/reports/result" || url.pathname === "/v1/activity/context/read" ||
     url.pathname === "/v1/activity/skill-usage" ||
     url.pathname === acceleratorStatusPath;
-  if (!readOnly && env.ACTIVITY_INGEST_ENABLED !== "true") {
+  if (!readOnly && !disconnectHistorical && env.ACTIVITY_INGEST_ENABLED !== "true") {
     return Response.json({ error: "not_found" }, { status: 404, headers });
   }
   if (url.origin !== "https://activity.internal" || request.method !== "POST") {
@@ -145,8 +149,15 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
   try {
     const identity = request.headers.get("x-skillar-principal");
     if (identity === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+    if (disconnectHistorical) {
+      const outcome = await disconnectHistoricalDevice(env, JSON.parse(identity), await body(request));
+      if (outcome === "not_found") return Response.json({ error: "not_found" }, { status: 404, headers });
+      if (outcome === "not_accepted") return Response.json({ error: DISCONNECT_NOT_ACCEPTED }, { status: 503, headers });
+      const revoked = outcome === "completed";
+      return Response.json({ revoked, disconnect: outcome }, { status: revoked ? 200 : 202, headers });
+    }
     if (url.pathname === dashboardServicePaths.profiles) {
-      return Response.json(await dashboardProfiles(env, JSON.parse(identity)), { headers });
+      return Response.json(await dashboardProfiles(env, JSON.parse(identity), await body(request)), { headers });
     }
     const principal = internalPrincipalSchema.parse(JSON.parse(identity));
     if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
@@ -260,6 +271,12 @@ export default {
     return response;
   },
   scheduled(event: ScheduledController, env: ReportEnv, context: ExecutionContext) {
+    if (event.cron === "*/2 * * * *") {
+      context.waitUntil(Promise.all([retryHistoricalDisconnects(env),
+        blockRevokedHistoricalDevices(env).then(() => projectPendingHistoricalOverviews(env))
+          .then(() => projectPendingHistoricalSkillUsage(env))]));
+      return;
+    }
     if (event.cron === "* * * * *") {
       context.waitUntil(sweepDeletions(env));
       context.waitUntil(sweepPendingCodes(env));
