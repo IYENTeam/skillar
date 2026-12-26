@@ -104,6 +104,8 @@ follow your OpenClaw version's supported update commands.
 openclaw plugins uninstall skillar-openclaw
 ```
 
+`mcp-remote` stores a sign-in under the server URL and request headers. An update that adds the `Skillar-Discovery-Version: 1` header therefore needs one new sign-in: run the `--login` command again after updating the plugin.
+
 Use the same profile/state directory as installation. The OAuth cache is
 separate; delete only that profile's `skillar/auth` directory if you also intend
 to discard its login. Leave unrelated plugins, settings and workspace files.

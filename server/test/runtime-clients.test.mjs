@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -204,6 +206,19 @@ test("hosted installers refuse old provider names before creating a duplicate lo
   await assert.rejects(installGajae({ agentDir }), /legacy.*registration.*duplicate providers/);
   assert.equal(await readFile(path, "utf8"), before);
   await assert.rejects(access(join(agentDir, "extensions/skillar")), { code: "ENOENT" });
+});
+
+test("login stores its token under the same URL and headers the runtime reads", async t => {
+  const agentDir = await fixture(t);
+  for (const [runtime, transportFor] of [["oh-my-openagent", omoTransport], ["gajae-code", gajaeTransport]]) {
+    const script = fileURLToPath(new URL(`../../clients/${runtime}/login.mjs`, import.meta.url));
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script, "--agent-dir", agentDir, "--dry-run"],
+      { env: { ...process.env, SKILLAR_MCP_URL: "https://fixture.example/mcp" }, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+    const desired = transportFor(agentDir, { SKILLAR_MCP_URL: "https://fixture.example/mcp" });
+    assert.deepEqual(JSON.parse(stdout).command.slice(5), desired.args.slice(2));
+    assert.deepEqual(JSON.parse(stdout).env, desired.env);
+  }
 });
 
 test("a registration from an earlier installer gains version negotiation; other edits stay refused", async t => {

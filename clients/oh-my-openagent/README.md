@@ -54,6 +54,8 @@ Dry runs write nothing. The installer preserves other MCP registrations/settings
 
 To update an older copy or a file you edited, run the installer. If it stops with `A different file exists at …`, move the named file out of the extension or skill folder and run the installer again. It names one file at a time, so repeat until it succeeds. If you had edited the file, copy your changes into the new one.
 
+`mcp-remote` stores a sign-in under the server URL and request headers. An update that adds the `Skillar-Discovery-Version: 1` header therefore needs one new sign-in: run the login command again after updating.
+
 To remove this integration, remove only `mcpServers.skillar` from this profile's `mcp.json` and the installed `skills/skillar` and `extensions/skillar` files listed above. Remove `skillar/auth` only if you also intend to discard its sign-in. Keep any other files you placed in those directories. Restart the session after installation/removal. Project MCP overrides and runtime options disabling extensions/skills still apply.
 
 Compatibility evidence and reproducible checks: [runtime client verification](../../docs/runtime-clients-2026-09-29.md).

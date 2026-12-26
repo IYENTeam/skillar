@@ -71,6 +71,8 @@ There are no custom execution hooks, top-level workflow replacements, or vendore
 
 Use `gjc plugin list --json --user` to inspect the prompt bundle, and `gjc mcp list` to inspect the native registration. GJC has no supported `/mcp auth` command; rerun this client's login command for its connection. If a project overrides or disables `skillar`, or disables project/user configuration, that runtime policy still applies. Missing tools are a connection/configuration problem, not evidence that the skill catalog is empty.
 
+`mcp-remote` stores a sign-in under the server URL and request headers. An update that adds the `Skillar-Discovery-Version: 1` header therefore needs one new sign-in: rerun this client's login command after the installer.
+
 Dry runs write nothing and need no GJC executable. Existing unrelated MCP settings are preserved and backed up before merging; conflicting Skillar registrations fail before plugin installation. Identical prompt bundles and MCP registrations can be reinstalled without replacement. A different, disabled, or quarantined bundle is not silently overwritten. For a reviewed update, use `gjc plugin upgrade skillar --user` with the same profile and original checkout, then rerun this installer. If GJC rejects a sub-skill parent/phase collision with another plugin, the installer leaves MCP configuration untouched.
 
 If plugin installation succeeds but a concurrent MCP edit prevents the config write, the error reports that partial state. Correct the conflict and rerun; the already installed identical bundle is reused.
