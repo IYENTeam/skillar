@@ -154,7 +154,7 @@ test("omo pack plan: mcp.json + extension files, merges existing, disables remot
     assert.deepEqual(plan.conflicts, []);
     const mcp = plan.files.find(f => f.path === join(agent, "mcp.json"));
     const cfg = JSON.parse(mcp.after);
-    assert.deepEqual(cfg.mcpServers.skillar, { type: "http", url: "http://127.0.0.1:8799/mcp", headers: { Authorization: `Bearer ${TOKEN}` } });
+    assert.deepEqual(cfg.mcpServers.skillar, { type: "http", url: "http://127.0.0.1:8799/mcp", headers: { Authorization: `Bearer ${TOKEN}`, "Skillar-Discovery-Version": "1" } });
     assert.equal(cfg.mcpServers.gisul.enabled, false);
     assert.equal(cfg.mcpServers.gisul.command, "npx");
     assert.deepEqual(cfg.mcpServers.other, { command: "x" });

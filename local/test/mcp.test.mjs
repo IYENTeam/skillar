@@ -17,6 +17,8 @@ test("modern discovery advertises only the Skills extension, resources and searc
   assert.deepEqual(result.capabilities, { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } });
   assert.equal(result._meta["io.modelcontextprotocol/serverInfo"].name, "skillar");
   assert.equal(typeof result.instructions, "string");
+  // Models copy `_meta` into tool arguments when the instructions mention it.
+  assert.doesNotMatch(result.instructions, /_meta|trace_id/);
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["load_skill", "search_skills"]);
 }));
 

@@ -80,8 +80,9 @@ test("bundle declares only its loader, bootstrap hook and read-only OAuth bridge
   const login = bridgePlan({ stateDir: "/profile with spaces", login: true }, { SKILLAR_MCP_URL: "https://fixture.example/mcp" });
   assert.equal(normal.env.MCP_REMOTE_CONFIG_DIR, "/profile with spaces/skillar/auth");
   assert.deepEqual(normal.env, login.env);
-  assert.deepEqual(normal.args.slice(2), login.args.slice(4));
-  assert.equal(JSON.parse(normal.args.at(-1)).scope, "skills:read");
+  assert.deepEqual(normal.args.slice(-2), ["--header", "Skillar-Discovery-Version:1"]);
+  assert.deepEqual(normal.args.slice(2, -2), login.args.slice(4));
+  assert.equal(JSON.parse(login.args.at(-1)).scope, "skills:read");
   assert.ok(normal.args.includes("mcp-remote@0.14.3"));
   assert.equal(parseArgs(["--login", "--dry-run"]).login, true);
   assert.throws(() => parseArgs(["--state-dir"]), /incomplete/);

@@ -14,11 +14,11 @@ test("Activity timing omits unobserved milestones and does not report unactivate
   timing.mark("doEnteredAtMs");
   timing.report();
   assert.equal(info.mock.callCount(), 0);
-  timing.activate();
+  timing.activate(false);
   now += 7;
   timing.report();
   assert.deepEqual(info.mock.calls.map(call => call.arguments), [[{
-    event: "mcp_search_activity_timing", requestId, activityReceivedAtMs: start,
+    event: "mcp_search_activity_timing", requestId, discoveryV1: false, activityReceivedAtMs: start,
     doDispatchedAtMs: start + 1, doFetchAtMs: start + 3, doEnteredAtMs: start + 4, doFinishedAtMs: start + 11,
   }]]);
 });

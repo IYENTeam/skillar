@@ -113,3 +113,5 @@ runtime. The bridge avoids depending on the host's native HTTP OAuth behavior.
 See OpenClaw's [bundle contract](https://docs.openclaw.ai/plugins/bundles),
 [internal hooks](https://docs.openclaw.ai/automation/hooks) and
 [skills](https://docs.openclaw.ai/tools/skills).
+
+To receive ordered multi-skill read plans over an existing connection, add the request header Skillar-Discovery-Version: 1 to that mcp.servers.skillar registration.

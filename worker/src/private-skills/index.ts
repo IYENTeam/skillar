@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { dashboardProviderHint, hasSearchProvider, selectPrivateSkills, SearchProviderError, type ProviderDiagnostic } from "../../../shared/search/agent.ts";
+import { composeDiscovery, mapDiscoveryRefs } from "../../../shared/search/discovery.ts";
 import { packSearchEntries } from "../../../shared/search/pack-recommendation.ts";
-import { searchPrivatePacks } from "../activity/private-packs-read.ts";
+import { loadPrivatePacks, searchPrivatePacks } from "../activity/private-packs-read.ts";
 import { PrivatePackStore } from "../activity/private-packs-store.ts";
 import { accountSearchProvider } from "./search-provider.ts";
 import { DurableObject } from "cloudflare:workers";
@@ -117,7 +118,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const mcpInput = mcpSearch ? mcpSearchSchema.parse(body) : undefined;
       const contextual = mcpInput?.current_task !== undefined;
       const timing = contextual && principal.kind === "mcp" ? pendingTiming : undefined;
-      timing?.activate();
+      const discoveryEnabled = principal.kind === "mcp" && contextual && request.headers.get("x-skillar-discovery-version") === "1";
+      timing?.activate(discoveryEnabled);
       const input = mcpInput === undefined ? { ...searchSchema.parse(body), offset: 0 } : {
         ...mcpInput, ...(contextual ? { query: `Current task: ${mcpInput.current_task}\nNext action: ${mcpInput.next_action}` } : {}),
       };
@@ -138,26 +140,35 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
       timing?.mark("assignmentsReadAtMs");
       const approved = assignments === null ? null : new Map(assignments);
+      const checkAssignments = async () => {
+          if (assignments !== null && JSON.stringify(assignments) !== JSON.stringify(await mcpSearchAssignments(store))) {
+            throw new PrivateSkillError(409, "assignments_changed");
+          }
+        };
       const observed = mcpSearch && principal.kind === "mcp";
-      const correlation = timing ? { requestId: timing.requestId } : {};
+      const correlation = timing ? { requestId: timing.requestId, discoveryV1: discoveryEnabled } : {};
       let failure: Omit<Extract<ProviderDiagnostic, { outcome: "failure" }>, "outcome"> | undefined;
       try {
-        const { total, restrictedMatch, ...result } = await selectPrivateSkills({ settings,
+        const { total, restrictedMatch, discovery, planDetail, ...result } = await selectPrivateSkills({ settings,
           input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
-          signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch,
+          signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch, discovery: discoveryEnabled,
           ...(observed ? {
             onProviderDiagnostic: diagnostic => {
               const { outcome, ...fields } = diagnostic;
               if (diagnostic.outcome === "failure") failure = { ...fields, stage: diagnostic.stage };
-              else if (contextual && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
-                console.info({ event: "mcp_search_provider_success", ...correlation, ...fields });
+              else {
+                // Always counted; carries no query or model answer.
+                if (diagnostic.discoveryFallback) console.info({ event: "mcp_search_discovery_fallback", ...correlation });
+                if (contextual && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
+                  console.info({ event: "mcp_search_provider_success", ...correlation, ...fields });
+                }
               }
             },
           } : {}),
           resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
             : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
           candidates: async () => {
-            const entries = await store.projection();
+            const entries = discoveryEnabled && assignments !== null ? assignments.map(([, entry]) => entry) : await store.projection();
             timing?.mark("privateCandidatesReadAtMs");
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
@@ -173,9 +184,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             return [...entries, ...publicEntries, ...offeredPacks];
           },
         });
-        if (assignments !== null && JSON.stringify(assignments) !== JSON.stringify(await mcpSearchAssignments(store))) {
-          throw new PrivateSkillError(409, "assignments_changed");
-        }
+        timing?.mark("selectionReadyAtMs");
+        if (!discoveryEnabled) await checkAssignments();
         const best = result.candidates[0];
         const chosenPack = best?.uri.startsWith("pack://private/") ? best : undefined;
         if (offeredPacks.length && JSON.stringify(offeredPacks) !== JSON.stringify(await packEntries())) {
@@ -184,13 +194,39 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         const packRecommendation = chosenPack?.reason ? {
           kind: "pack", packs: [{ uri: chosenPack.uri, digest: chosenPack.digest }], reason: chosenPack.reason,
         } : undefined;
+        const publicBucket = this.env.PUBLIC_SKILLS_BUCKET;
+        const hasPublicRefs = discovery?.axes.some(axis => axis.candidates.some(ref => ref.uri.startsWith(publicSkillPrefix)));
+        const currentPublic = new Map(hasPublicRefs && publicBucket ?
+          (await publicSearchEntries(publicBucket)).map(ref => [ref.uri, ref.digest]) : []);
+        const packRef = packRecommendation?.packs[0];
+        const loadedPack = discovery && packRef && packStore ?
+          await loadPrivatePacks(packStore, { packs: [packRef] }) : undefined;
+        if (discoveryEnabled) {
+          await store.live();
+          await checkAssignments();
+        }
+        timing?.mark("referencesCheckedAtMs");
+        const checkedDiscovery = discovery && mapDiscoveryRefs(discovery, ref =>
+          !ref.uri.startsWith(publicSkillPrefix) || currentPublic.get(ref.uri) === ref.digest ? ref : null);
+        const composed = checkedDiscovery && composeDiscovery(checkedDiscovery, ref => planDetail?.(ref),
+          loadedPack && packRef && chosenPack?.reason ? { ref: packRef, reason: chosenPack.reason, members: loadedPack.members } : undefined);
+        // IYEN-114 temporary dev diagnostic; remove before merge. Pinned digests only, axes by position.
+        if (checkedDiscovery && composed && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
+          console.info({ event: "mcp_search_discovery_plan", ...correlation, traceId: result.traceId,
+            axes: JSON.stringify(checkedDiscovery.axes.map(axis => axis.candidates.map(ref => ref.digest))),
+            readPlan: JSON.stringify(composed.discovery.read_plan.flatMap(step => step.required.map(ref => ref.digest))) });
+        }
         // Do not put task context into the consented search observation.
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
           candidates: result.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/")),
+          ...(composed === undefined ? {} : { discovery: composed.discovery,
+            ...(composed.recommendation ? { discoveryRecommendation: composed.recommendation } : {}) }),
           ...(packRecommendation === undefined ? {} : { packRecommendation }),
           ...(restrictedMatch ? { abstained: { reason: "permission_denied",
             hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
         } : result;
+        timing?.mark("responseAssembledAtMs");
+        timing?.correlate(result.traceId);
       } catch (error) {
         if (error instanceof SearchProviderError) {
           if (observed) {
@@ -230,6 +266,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     if (!read) await dispatchAccountControls(this.env);
     // Revocation during R2 IO, projection work, or relay must never leak an output.
     await store.live();
+    pendingTiming?.mark("finalAuthorityCheckedAtMs");
     return Response.json(deleted ? { deleted: true } : output, { headers: privateHeaders });
   }
 }
