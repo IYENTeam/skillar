@@ -133,7 +133,11 @@ export class SkillarAgent extends Agent<Env> {
           ...headers, location: `${origin}/`, "set-cookie": `${cookie}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`,
         } });
       }
-      if (server?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
+      // A request that wakes the Durable Object arrives while the SDK is still restoring the connection.
+      if (server && server.state !== "ready") {
+        await this.mcp.waitForConnections({ timeout: readinessWaitMs });
+      }
+      if (this.getMcpServers().servers[serverId]?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
       const form = new URLSearchParams(await request.text());
       if (pathname === "/retry-pack") {
         const pending = this.ctx.storage.kv.get<PackRetry>(retryKey);

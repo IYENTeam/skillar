@@ -21,10 +21,13 @@ export const dashboardProviderHint = `Configure your search agent provider at ht
 export const localProviderHint = "Configure with skillar search-provider set --base-url <url> --model <model> (pipe the API key on stdin).";
 export class SearchProviderError extends Error {
   readonly timedOut: boolean;
+  /** Where the provider call or its settings failed; absent for limits on our own request. */
+  readonly failure: { stage: ProviderStage | "url"; httpStatus?: number | undefined } | undefined;
 
-  constructor(message: string, timedOut = false) {
+  constructor(message: string, timedOut = false, failure?: SearchProviderError["failure"]) {
     super(message);
     this.timedOut = timedOut;
+    this.failure = failure;
   }
 }
 
@@ -48,14 +51,14 @@ type Metadata = { name: string; description: string; automatic: boolean };
 export function searchEndpoint(baseURL: string, publicOnly = false): string {
   let url: URL;
   try { url = new URL(baseURL); }
-  catch { throw new SearchProviderError("Invalid search provider URL"); }
+  catch { throw new SearchProviderError("Invalid search provider URL", false, { stage: "url" }); }
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
   if (url.username || url.password || url.search || url.hash ||
       (url.protocol !== "https:" && !(url.protocol === "http:" && !publicOnly &&
         ["localhost", "127.0.0.1", "[::1]"].includes(host))) ||
       (publicOnly && (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(host) ||
         /\.(localhost|local|internal|test|invalid|onion|home|lan)$/.test(host) || url.port))) {
-    throw new SearchProviderError("Invalid search provider URL");
+    throw new SearchProviderError("Invalid search provider URL", false, { stage: "url" });
   }
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/chat/completions`;
   return url.href;
@@ -225,7 +228,7 @@ export async function selectSkills<T extends Metadata>(options: {
     const timedOut = error instanceof SearchProviderError ? error.timedOut : timeout.aborted;
     report?.({ ...diagnostics(), outcome: "failure", stage: timedOut ? "timeout" : stage });
     if (error instanceof SearchProviderError) throw error;
-    throw new SearchProviderError("Search agent provider request failed", timedOut);
+    throw new SearchProviderError("Search agent provider request failed", timedOut, { stage, httpStatus });
   }
   report?.({ ...diagnostics(), outcome: "success", ...(answer === undefined ? {} : { answer }) });
   return result;
