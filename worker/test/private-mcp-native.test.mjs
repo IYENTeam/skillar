@@ -18,7 +18,7 @@ function completed(response) {
   return response.body.result;
 }
 
-const recovery = "If this was for a skill set, pack or read plan: apply none of it, including skills already read, and tell the user it failed. " +
+const recovery = "If this was for a skill set, pack or read plan: apply none of it, including skills already read, tell the user it failed and ask them to check access, connection and pinned versions. " +
   "Do not retry, search again or substitute on your own; you may continue the task without it. " +
   "Retry only when the user asks, with the same pinned references and without searching; for a pack, call load_pack first.";
 
@@ -272,7 +272,7 @@ test("the actual OAuth resource wrapper supports the SDK legacy transport", asyn
   assert.match(initialized.instructions, /one search returns a read plan.*before applying any of them/);
   assert.match(initialized.instructions, /full project-specific skill before starting project behavior analysis/);
   assert.match(initialized.instructions, /full uml-modeling skill before choosing a UML diagram type/);
-  assert.match(initialized.instructions, /apply none of it.*on your own.*Retry only when the user asks.*a pack retry begins with load_pack/);
+  assert.match(initialized.instructions, /apply none of it.*ask them to check access, connection and pinned versions.*on your own.*Retry only when the user asks.*a pack retry begins with load_pack/);
   const result = completed(await f.mcp(issued.token, "skills/list", {}, { legacy: true }));
   assert.equal(result.skills[0].uri, wire(value));
 });
