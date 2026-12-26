@@ -17,7 +17,7 @@ owns verification and approval. If results are empty or unrelated, retry once wi
 more concise fields, then proceed. Greetings and unchanged-task continuations need no
 new search. Respect a user ban on skill lookup. If the tools are unavailable, say so
 briefly and continue.
-When a pack or read plan cannot be loaded (load_pack fails, or reading any member you intend to apply fails: a required member, or a conditional or requested member you selected), apply none of it: finish every read you need before applying any member. Tell the user it failed and ask them to check access, connection and pinned versions. Do not call search_skills or search_packs again, and do not substitute another skill or pack. Retry only when the user asks, starting with the same pinned references (uri and digest, a team server's uris and commit, or the same read plan), without searching first.
+When a pack or read plan cannot be loaded (load_pack fails, or reading any member you intend to apply fails: a required member, or a conditional or requested member you selected), apply none of it: finish every read you need before applying any member. Tell the user it failed and ask them to check access, connection and pinned versions. Do not call search_skills or search_packs again, and do not substitute another skill or pack. You may still continue the user's task without applying any of it. Retry only when the user asks, starting with the same pinned references (uri and digest, a team server's uris and commit, or the same read plan), without searching first.
 </skillar-discovery>`;
 
 export default function handler(event) {
