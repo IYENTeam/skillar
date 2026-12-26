@@ -27,6 +27,7 @@ test("managed client guidance stops a partly loaded pack or read plan", async ()
       "Do not call search_skills or search_packs again, and do not substitute another skill or pack",
       "You may still continue the user's task without applying any of it",
       "Retry only when the user asks, starting with the same pinned references",
+      "A pack retry begins with load_pack on those references, even if only one member read failed: do not read the failed member again until that load_pack succeeds",
     ]) assert.ok(text.includes(rule), `${file}: ${rule}`);
   }
 });
