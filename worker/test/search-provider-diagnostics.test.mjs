@@ -157,16 +157,34 @@ test("no eligible candidates skips provider diagnostics", async () => {
 });
 
 const plan = '{"ranked":[{"id":0,"reason":"private-reason"}],"axes":[],"read_plan":[]}';
-for (const [detail, stage, content] of [
-  ["fenced_object", "content_json", "```json\n" + plan + "\n```"],
-  ["text_before_object", "content_json", "private-preface " + plan],
-  ["text_after_object", "content_json", plan + " private-epilogue"],
-  ["cut_object", "content_json", plan.slice(0, -1)],
-  ["invalid_json", "content_json", plan.replace("[]}", "[],}")],
-  ["selection", "content_shape", '{"ranked":[]}'],
-  ["axis", "content_shape", '{"ranked":[],"axes":[{"id":"Private Axis","candidates":[]}],"read_plan":[]}'],
+for (const [name, answer, content] of [
+  ["a code fence", "fence", "```json\n" + plan + "\n```"],
+  ["a preface", "prose", "private-preface " + plan],
+  ["an epilogue", "prose", plan + " private-epilogue"],
+  ["ordinary brackets around it", "prose", "Picked [0] for {this task}: " + plan],
 ]) {
-  test(`unreadable discovery answer reports the fixed detail ${detail}`, async () => {
+  test(`a discovery answer with ${name} is accepted`, async () => {
+    const reports = [];
+    const result = await selectSkills({ ...options, discovery: true, fetcher: async () => response(content),
+      onProviderDiagnostic: diagnostic => reports.push(diagnostic) });
+    assert.equal(result.matches.length, 1);
+    assert.ok(result.plan);
+    assert.deepEqual([reports[0].outcome, reports[0].answer], ["success", answer]);
+    assert.ok(!JSON.stringify(reports).includes("private-"));
+  });
+}
+
+for (const [name, detail, stage, content] of [
+  ["a cut object", "cut_object", "content_cut", "private-preface " + plan.slice(0, -1)],
+  ["two objects", "multiple_objects", "content_multiple", plan + "\n" + plan],
+  ["a second unrelated object", "multiple_objects", "content_multiple", plan + ' {"private-note":1}'],
+  ["a broken object", "invalid_json", "content_json", plan.replace("[]}", "[],}")],
+  ["an object inside an array", "no_object", "content_json", "private-preface [" + plan + "]"],
+  ["no axes in a fence", "selection", "content_shape", '```json\n{"ranked":[]}\n```'],
+  ["no axes", "selection", "content_shape", '{"ranked":[]}'],
+  ["a bad axis", "axis", "content_shape", '{"ranked":[],"axes":[{"id":"Private Axis","candidates":[]}],"read_plan":[]}'],
+]) {
+  test(`a discovery answer with ${name} is refused with the fixed detail ${detail}`, async () => {
     const reports = [];
     await assert.rejects(selectSkills({ ...options, discovery: true, fetcher: async () => response(content),
       onProviderDiagnostic: diagnostic => reports.push(diagnostic) }), SearchProviderError);
@@ -174,3 +192,15 @@ for (const [detail, stage, content] of [
     assert.ok(!JSON.stringify(reports).includes("private-"));
   });
 }
+
+test("only a discovery request is told to answer with one raw object", async () => {
+  const prompts = [];
+  for (const discovery of [true, false]) {
+    await selectSkills({ ...options, discovery, fetcher: async (_url, init) => {
+      prompts.push(JSON.parse(init.body).messages[0].content);
+      return response(discovery ? plan : "[0]");
+    } });
+  }
+  assert.ok(prompts[0].includes("one raw JSON object") && prompts[0].includes("no code fence"));
+  assert.ok(!prompts[1].includes("one raw JSON object"));
+});
