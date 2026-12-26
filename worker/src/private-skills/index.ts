@@ -206,6 +206,12 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           !ref.uri.startsWith(publicSkillPrefix) || currentPublic.get(ref.uri) === ref.digest ? ref : null);
         const composed = checkedDiscovery && composeDiscovery(checkedDiscovery, ref => planDetail?.(ref),
           loadedPack && packRef && chosenPack?.reason ? { ref: packRef, reason: chosenPack.reason, members: loadedPack.members } : undefined);
+        // IYEN-114 temporary dev diagnostic; remove before merge. Pinned digests only, axes by position.
+        if (checkedDiscovery && composed && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
+          console.info({ event: "mcp_search_discovery_plan", ...correlation, traceId: result.traceId,
+            axes: JSON.stringify(checkedDiscovery.axes.map(axis => axis.candidates.map(ref => ref.digest))),
+            readPlan: JSON.stringify(composed.discovery.read_plan.flatMap(step => step.required.map(ref => ref.digest))) });
+        }
         // Do not put task context into the consented search observation.
         output = mcpSearch ? { ...result, ...(contextual ? { query: "" } : {}), total,
           candidates: result.candidates.filter(candidate => !candidate.uri.startsWith("pack://private/")),

@@ -157,6 +157,14 @@ test("native MCP recommends only one authorized pinned pack and reads its member
     const read = await rpc("resources/read", { uri: member.uri });
     assert.match(read.body.result.contents[0].text, /Synthetic body/);
   }
+  const plans = logs.filter(message => message.includes("event: 'mcp_search_discovery_plan'"));
+  assert.equal(plans.length, 1, "only the discovery request emits a plan");
+  assert.deepEqual([...plans[0].matchAll(/^  (\w+):/gm)].map(match => match[1]).sort(),
+    ["axes", "discoveryV1", "event", "readPlan", "requestId", "traceId"]);
+  assert.ok(plans[0].includes(`traceId: '${extended.structuredContent.trace_id}'`));
+  assert.ok(plans[0].includes("axes: '[[]]'"), "axis names are not logged");
+  const planned = extended.structuredContent.discovery.read_plan.flatMap(step => step.required.map(ref => ref.digest));
+  assert.ok(plans[0].replace(/'\s*\+\s*'/g, "").includes(JSON.stringify(planned)));
   const timings = logs.filter(message => message.includes("event: 'mcp_search_activity_timing'"));
   const providers = logs.filter(message => message.includes("event: 'mcp_search_provider_success'"));
   assert.equal(timings.length, 3, "only contextual searches emit timings");
@@ -186,7 +194,8 @@ test("native MCP recommends only one authorized pinned pack and reads its member
 
 test("native MCP preserves earlier task deadlines without promoting conditional pack members", async t => {
   const before = "Analyze the project";
-  const f = await fixture(t, { includeConditional: true, packRecommendationPreview: true, outboundService: async request => {
+  const logs = [];
+  const f = await fixture(t, { includeConditional: true, diagnostics: true, handleStructuredLogs: log => logs.push(log.message), packRecommendationPreview: true, outboundService: async request => {
     const { messages } = await request.json();
     const { candidates } = JSON.parse(messages[1].content);
     const pack = candidates.find(candidate => candidate.name === "Native pack");
@@ -229,6 +238,11 @@ test("native MCP preserves earlier task deadlines without promoting conditional 
       required: [], pack_rules: [rule(verify, before)] },
     { step_id: "step-1", before_action: before, required: [ref(verify)] },
   ]);
+  const [plan] = logs.filter(message => message.includes("event: 'mcp_search_discovery_plan'"));
+  const logged = plan.replace(/'\s*\+\s*'/g, "");
+  assert.ok(logged.includes(JSON.stringify([[verify, browser, handoff].map(member => member.digest)])));
+  assert.ok(logged.includes(JSON.stringify(discovery.read_plan.flatMap(step => step.required.map(item => item.digest)))));
+  assert.equal(logged.includes("project"), false, "axis names and input are not logged");
 });
 
 for (const change of ["assignment revoked", "pack updated"]) {
