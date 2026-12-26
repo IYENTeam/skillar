@@ -3,8 +3,8 @@
 This example uses the Agents SDK `addMcpServer` method to connect to
 `https://skillar.sh/mcp` with OAuth. It uses no shared Skillar credentials.
 Each browser gets a fresh, secure, HTTP-only session cookie. The Worker uses
-that cookie to select a Durable Object, where the SDK stores that session's
-OAuth state and tokens. The redirect URI contains no session identifier.
+a SHA-256 hash of that cookie to select a Durable Object, where the SDK stores
+that session's OAuth state and tokens. The redirect URI contains no session identifier.
 
 ## Run the example
 

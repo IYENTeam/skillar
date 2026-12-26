@@ -21,7 +21,7 @@ function contentSecurityPolicy(targetOrigin?: string) {
   return `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'${targetOrigin ? ` ${targetOrigin}` : ""}`;
 }
 const callback = "/oauth/callback";
-const cookie = "__Host-skillar-example";
+const cookie = "__Host-skillar-example-v2";
 const headers = {
   "cache-control": "no-store",
   "referrer-policy": "same-origin",
@@ -49,6 +49,12 @@ ${ready ? `<form method="post" action="/search"><label>Current task <input name=
 
 function back(origin: string, result = "") {
   return new Response(null, { status: 303, headers: { ...headers, location: `${origin}/${result}` } });
+}
+
+// Name the Durable Object with a digest so the session value stays in the cookie.
+async function agentName(session: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(session));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export class SkillarAgent extends Agent<Env> {
@@ -220,7 +226,7 @@ export default {
     }
     const policy = contentSecurityPolicy(skillarOrigin(env));
     // The browser cookie is the only routing key, including on the callback.
-    const session = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-skillar-example=([a-f0-9]{64})(?:;|$)/)?.[1];
+    const session = request.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${cookie}=([a-f0-9]{64})(?:;|$)`))?.[1];
     if (!session) {
       if (pathname !== "/") return json({ error: "Open the example in the same browser that started the connection." }, 403);
       const id = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
@@ -229,7 +235,7 @@ export default {
       response.headers.set("set-cookie", `${cookie}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`);
       return response;
     }
-    const stub = await getAgentByName<Env, SkillarAgent>(env.SKILLAR_AGENT, session);
+    const stub = await getAgentByName<Env, SkillarAgent>(env.SKILLAR_AGENT, await agentName(session));
     const response = await stub.fetch(request);
     const secured = new Response(response.body, response);
     for (const [name, value] of Object.entries(headers)) secured.headers.set(name, value);
