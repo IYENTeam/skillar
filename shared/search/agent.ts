@@ -44,7 +44,8 @@ export type ProviderDiagnostic = {
   elapsedMs: number;
   httpStatus?: number;
   completionId?: string;
-} & ({ outcome: "success"; answer?: "fence" | "prose"; discoveryFallback?: true } | { outcome: "failure"; stage: ProviderStage });
+} & ({ outcome: "success"; answer?: "fence" | "prose"; discoveryFallback?: true } |
+  { outcome: "failure"; stage: ProviderStage; detail?: string });
 
 type Metadata = { name: string; description: string; automatic: boolean };
 
@@ -133,6 +134,8 @@ export async function selectSkills<T extends Metadata>(options: {
   let completionId: string | undefined;
   let answer: "fence" | "prose" | undefined;
   let discoveryFallback: true | undefined;
+  /** Fixed code saying why a discovery answer was unreadable; never taken from the answer. */
+  let detail: string | undefined;
   const timeout = AbortSignal.timeout(providerTimeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const diagnostics = () => ({
@@ -195,7 +198,13 @@ export async function selectSkills<T extends Metadata>(options: {
     try { parsed = JSON.parse(content); }
     catch (error) {
       // Recovery looks for the ranked array only; a wrapped discovery object stays unreadable.
-      if (options.discovery && /"(?:ranked|read_plan)"\s*:/.test(content)) throw error;
+      if (options.discovery && /"(?:ranked|read_plan)"\s*:/.test(content)) {
+        const text = content.trim();
+        const end = text.startsWith("{") ? groupEnd(text, 0) : 0;
+        detail = content.includes("```") ? "fenced_object" : end === 0 ? "text_before_object" :
+          end < 0 ? "cut_object" : end < text.length ? "text_after_object" : "invalid_json";
+        throw error;
+      }
       const embedded = embeddedSelection(content, options.explain === true);
       if ("stage" in embedded) {
         if (stage !== "content_empty") stage = embedded.stage;
@@ -207,7 +216,13 @@ export async function selectSkills<T extends Metadata>(options: {
     stage = "content_shape";
     // A discovery request answered with the plain ranked array is served like a request without a version.
     if (options.discovery && Array.isArray(parsed)) discoveryFallback = true;
-    const selection = options.discovery && !discoveryFallback ? parseDiscoverySelection(parsed) : undefined;
+    let selection: ReturnType<typeof parseDiscoverySelection> | undefined;
+    try { selection = options.discovery && !discoveryFallback ? parseDiscoverySelection(parsed) : undefined; }
+    catch (error) {
+      // The parser throws only its own fixed messages.
+      detail = (error as Error).message.replace("Invalid discovery ", "").replaceAll(" ", "_").toLowerCase();
+      throw error;
+    }
     const ids: unknown = selection ? parsed.ranked : parsed;
     if (!Array.isArray(ids)) throw new Error();
     stage = "candidate_ids";
@@ -229,7 +244,8 @@ export async function selectSkills<T extends Metadata>(options: {
   } catch (error) {
     options.signal?.throwIfAborted();
     const timedOut = error instanceof SearchProviderError ? error.timedOut : timeout.aborted;
-    report?.({ ...diagnostics(), outcome: "failure", stage: timedOut ? "timeout" : stage });
+    report?.({ ...diagnostics(), outcome: "failure", stage: timedOut ? "timeout" : stage,
+      ...(timedOut || detail === undefined ? {} : { detail }) });
     if (error instanceof SearchProviderError) throw error;
     throw new SearchProviderError("Search agent provider request failed", timedOut, { stage, httpStatus });
   }

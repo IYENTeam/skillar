@@ -155,3 +155,22 @@ test("no eligible candidates skips provider diagnostics", async () => {
   });
   assert.deepEqual(result.matches, []);
 });
+
+const plan = '{"ranked":[{"id":0,"reason":"private-reason"}],"axes":[],"read_plan":[]}';
+for (const [detail, stage, content] of [
+  ["fenced_object", "content_json", "```json\n" + plan + "\n```"],
+  ["text_before_object", "content_json", "private-preface " + plan],
+  ["text_after_object", "content_json", plan + " private-epilogue"],
+  ["cut_object", "content_json", plan.slice(0, -1)],
+  ["invalid_json", "content_json", plan.replace("[]}", "[],}")],
+  ["selection", "content_shape", '{"ranked":[]}'],
+  ["axis", "content_shape", '{"ranked":[],"axes":[{"id":"Private Axis","candidates":[]}],"read_plan":[]}'],
+]) {
+  test(`unreadable discovery answer reports the fixed detail ${detail}`, async () => {
+    const reports = [];
+    await assert.rejects(selectSkills({ ...options, discovery: true, fetcher: async () => response(content),
+      onProviderDiagnostic: diagnostic => reports.push(diagnostic) }), SearchProviderError);
+    assert.deepEqual([reports[0].stage, reports[0].detail], [stage, detail]);
+    assert.ok(!JSON.stringify(reports).includes("private-"));
+  });
+}
