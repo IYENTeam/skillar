@@ -58,6 +58,10 @@ test("local MCP serves one pinned pack recommendation, loads it once and reads i
       const search = await client.callTool({ name: "search_skills", arguments: { current_task: "Review the Worker routing change", next_action: "Run the Native pack" } });
       const { recommendation } = search.structuredContent;
       assert.deepEqual(recommendation, { kind: "pack", packs: [{ uri, digest }], reason: "Covers all review phases." });
+      // Codex registered over `skillar mcp-stdio` has no guidance file: the failure rules must come from the server.
+      const { instructions } = await client.request("server/discover");
+      for (const rule of ["apply none of it", "Do not call load_pack, search_skills or search_packs again on your own",
+        "Retry only when the user asks", "A pack retry begins with load_pack"]) assert.ok(instructions.includes(rule), rule);
       requests.length = 0;
       const load = () => client.callTool({ name: "load_pack", arguments: { packs: recommendation.packs } });
       const loaded = (await load()).structuredContent;
@@ -76,6 +80,7 @@ test("local MCP serves one pinned pack recommendation, loads it once and reads i
       const denied = await load();
       assert.equal(denied.isError, true);
       assert.match(denied.content[0].text, /connection.*pinned/);
+      assert.match(denied.content[0].text, /apply none of it.*Do not retry.*call load_pack first/);
       failure = "read";
       await assert.rejects(client.readResource({ uri: loaded.members[1].uri }), /connection.*pinned/);
       const revoked = await client.callTool({ name: "load_skill", arguments: { uri: loaded.members[1].uri } });
