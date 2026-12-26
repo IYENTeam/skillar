@@ -14,7 +14,8 @@ read_skill_file (hosted or local) returns no commit: read the URI with
 resources/read, or load_skill with only the uri if you cannot read resources. If results are empty or
 unrelated, retry once with more concise fields, retaining the commit, then proceed.
 For a requested pack or a combined workflow, discover with search_packs and use
-load_pack on selected URIs at the returned commit. This resolves definitions,
+load_pack. A team server takes uris plus the returned commit; hosted skillar.sh
+and the local daemon take packs: [{uri, digest}] and no commit. This resolves definitions,
 not skill bodies or execution. Follow the loader for member selection; explicit
 skills still require the user request.
 Greetings, status replies and unchanged-task continuations need no new search.
