@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
@@ -45,7 +46,7 @@ async function browser(initialState, waitForConnections, overrides = {}, { targe
   };
   let session;
   const env = { SKILLAR_TARGET: target, SKILLAR_AGENT: { get(name) {
-    assert.equal(name, session);
+    assert.equal(name, createHash("sha256").update(session).digest("hex"));
     return { fetch: (request) => agent.onRequest(request) };
   } } };
   agent.env = env;
