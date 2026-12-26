@@ -16,6 +16,8 @@ export const remotePackage = "mcp-remote@0.14.3";
 export const oauthMetadata = JSON.stringify({ client_name: "Skillar for Gajae Code", scope: "skills:read" });
 export const omoOauthMetadata = JSON.stringify({ client_name: "Skillar for OmO", scope: "skills:read" });
 
+export const discoveryHeader = "Skillar-Discovery-Version:1";
+
 export function parseArgs(args, { hosted = false, piDiscovery = false } = {}) {
   const options = {};
   for (let i = 0; i < args.length; i++) {
@@ -63,20 +65,18 @@ export function omoTransport(agentDir, env = process.env) {
 export function hostedTransport(runtime, store = "file", env = process.env) {
   if (!["file", "keychain"].includes(store)) throw new Error("Choose --store file or --store keychain");
   const url = endpoint({ SKILLAR_MCP_URL: env.SKILLAR_MCP_URL ?? "https://skillar.sh/mcp" });
-  return { command: "bun", args: ["--no-env-file", fileURLToPath(new URL("./hosted/bridge.mjs", import.meta.url)), runtime, url, store] };
+  return { command: "bun", args: ["--no-env-file", fileURLToPath(new URL("./hosted/bridge.mjs", import.meta.url)), runtime, url, store, "--discovery-v1"] };
 }
 
-export function piTransport(store, env = process.env, { discovery = false } = {}) {
-  const transport = hostedTransport("pi", store, env);
-  if (discovery) transport.args.push("--discovery-v1");
-  return { type: "stdio", ...transport, exposure: "direct" };
+export function piTransport(store, env = process.env) {
+  return { type: "stdio", ...hostedTransport("pi", store, env), exposure: "direct" };
 }
 
 function oauthBridgeTransport(agentDir, metadata, env) {
   return {
     type: "stdio",
     command: "bunx",
-    args: ["--bun", remotePackage, endpoint(env), "--transport", "http-only", "--static-oauth-client-metadata", metadata],
+    args: ["--bun", remotePackage, endpoint(env), "--transport", "http-only", "--static-oauth-client-metadata", metadata, "--header", discoveryHeader],
     env: { MCP_REMOTE_CONFIG_DIR: join(agentDir, existsSync(join(agentDir, "gisul", "auth")) ? "gisul" : "skillar", "auth") },
     // GJC's ordinary startup only keeps slow registrations connecting in the
     // background when they declare a positive timeout. Login is done beforehand.
@@ -100,6 +100,13 @@ export async function readTarget(path) {
   }
 }
 
+// The registration an earlier installer wrote, before version negotiation became the default.
+function withoutDiscovery(transport) {
+  const args = transport.args.filter((arg, i) => arg !== "--discovery-v1" && arg !== discoveryHeader &&
+    !(arg === "--header" && transport.args[i + 1] === discoveryHeader));
+  return { ...transport, args };
+}
+
 export async function planMcp(path, desired) {
   const before = await readTarget(path);
   let config;
@@ -114,8 +121,8 @@ export async function planMcp(path, desired) {
     throw new Error(`A legacy gisul/gisool MCP registration exists at ${path}; preserve and migrate that registration before installing Skillar to avoid duplicate providers`);
   }
   if (Object.hasOwn(servers, "skillar")) {
-    if (!equal(servers.skillar, desired)) throw new Error(`A different skillar registration exists at ${path}; refusing to overwrite it`);
-    return { path, before, after: before };
+    if (equal(servers.skillar, desired)) return { path, before, after: before };
+    if (!equal(servers.skillar, withoutDiscovery(desired))) throw new Error(`A different skillar registration exists at ${path}; refusing to overwrite it`);
   }
   return { path, before, after: JSON.stringify({ ...config, mcpServers: { ...servers, skillar: desired } }, null, 2) + "\n" };
 }

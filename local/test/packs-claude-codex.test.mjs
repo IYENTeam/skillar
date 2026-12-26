@@ -122,7 +122,7 @@ test("codex detect, plan block, idempotent, preserves content", async () => {
     assert.deepEqual(plan.conflicts, []);
     const after = plan.files[0].after;
     assert.ok(after.startsWith(orig));
-    assert.ok(after.includes('[mcp_servers.skillar]\nurl = "http://127.0.0.1:47123/mcp"\nhttp_headers = { Authorization = "Bearer tok123" }'));
+    assert.ok(after.includes('[mcp_servers.skillar]\nurl = "http://127.0.0.1:47123/mcp"\nhttp_headers = { Authorization = "Bearer tok123", "Skillar-Discovery-Version" = "1" }'));
     assert.ok(after.includes('[otel]\nlog_user_prompt = true\nexporter = { otlp-http = { endpoint = "http://127.0.0.1:47123/ingest/otlp/v1/logs", protocol = "json", headers = { Authorization = "Bearer tok123" } } }'));
     assert.ok(after.includes('metrics_exporter = "none"'));
     assert.ok(after.includes('trace_exporter = { otlp-http = { endpoint = "http://127.0.0.1:47123/ingest/otlp/v1/traces", protocol = "json", headers = { Authorization = "Bearer tok123" } } }'));

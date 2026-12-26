@@ -50,7 +50,8 @@ export function bridgePlan(options = {}, env = process.env) {
     : ["--bun", remotePackage];
   return {
     command: "bunx",
-    args: [...prefix, target, "--transport", "http-only", "--static-oauth-client-metadata", metadata],
+    args: [...prefix, target, "--transport", "http-only", "--static-oauth-client-metadata", metadata,
+      ...(options.login ? [] : ["--header", "Skillar-Discovery-Version:1"])],
     env: { MCP_REMOTE_CONFIG_DIR: authDir },
   };
 }

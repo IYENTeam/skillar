@@ -37,11 +37,11 @@ extension replaces pi's built-in MCP for the whole session. Check how any other
 servers are configured before removing it; the Skillar installer does not
 change your package settings.
 
-### Discovery contract preview
+### Discovery contract
 
-Use `bun clients/pi/install.mjs --agent-dir PATH --discovery-v1` in a new
-isolated profile to opt in. Only `search_skills` requests from that bridge
-advertise version 1. An unflagged profile retains the legacy contract. A
+New installs negotiate version 1: only `search_skills` requests from the bridge
+advertise it. `--discovery-v1` is still accepted and changes nothing. Reinstalling
+upgrades a registration that an earlier installer wrote without the flag. A
 version 1 answer has no candidate list: `recommendation` is the one set to use
 (`skill`, `pack`, or `set` when two or more skills are needed) and
 `discovery.read_plan` gives the reading order. Each entry in `discovery.axes`

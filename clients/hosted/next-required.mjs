@@ -1,7 +1,7 @@
 const marker = '\n\n[next_required] ';
 
 export function nextRequiredText(ref) {
-  return `${marker}${JSON.stringify(ref)}\nRead this pinned skill with mcp_read_resource before the listed action. Apply an explicit-invocation skill only if the user asked for it; otherwise say its need is not covered. Preserve any pack rules from read_plan.`;
+  return `${marker}${JSON.stringify(ref)}\nRead this pinned skill with mcp_read_resource before applying any skill from read_plan. Apply an explicit-invocation skill only if the user asked for it; otherwise say its need is not covered. Preserve any pack rules from read_plan.`;
 }
 
 // Only the exact bridge trailer may follow the verified skill body.

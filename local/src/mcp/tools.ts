@@ -93,6 +93,9 @@ export function createSearchTool(deps: ToolDeps) {
       const queryPacks = () => packAccess!.search({ query: next_action!, mode: "discovery", offset: 0, limit: 8 }, ctx.signal);
       let offeredPacks: ReturnType<typeof packSearchEntries> = [];
       const { discovery, planDetail, ...all } = await selectPrivateSkills({ settings: localSearchProvider(process.env), setupHint: localProviderHint, input: contextual && deps.packs ? { ...input, offset: 0, limit: 1 } : input, explain: contextual, discovery: extended, requireQuery: true,
+        onProviderDiagnostic: diagnostic => {
+          if (diagnostic.outcome === "success" && diagnostic.discoveryFallback) console.error(JSON.stringify({ event: "mcp_search_discovery_fallback" }));
+        },
         candidates: async () => {
           if (connection) offeredPacks = packSearchEntries(await queryPacks());
           return [...deps.catalog.list(), ...offeredPacks];
