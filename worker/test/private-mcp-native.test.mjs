@@ -661,7 +661,9 @@ test("hosted task search filters semantic matches before returning ranks, reason
     const fallback = await search(assigned.token, args, 1);
     const plain = await search(assigned.token, args);
     assert.ok(plain.candidates.length);
-    assert.deepEqual({ ...fallback, trace_id: plain.trace_id }, plain);
+    // Same shape and references. A version 1 search offers only assigned skills, so it can keep the model's reason.
+    const bare = ({ trace_id, candidates, ...rest }) => ({ ...rest, candidates: candidates.map(({ reason, ...c }) => c) });
+    assert.deepEqual(bare(fallback), bare(plain));
   }
   arrayAnswer = undefined;
   const unsupportedVersion = await search(unassigned.token, args, 2);

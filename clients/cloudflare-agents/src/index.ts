@@ -67,7 +67,7 @@ export class SkillarAgent extends Agent<Env> {
   private unavailable(request: Request, kind: "pack" | "set", error: string,
     pending: Omit<PackRetry, "id"> | Omit<SetRetry, "id">) {
     const id = crypto.randomUUID();
-    this.ctx.storage.kv.put(retryKey, { id, ...pending });
+    this.ctx.storage.kv.put(retryKey, { ...pending, id });
     if (request.headers.get("accept")?.includes("text/html")) {
       const title = `${kind === "pack" ? "Pack" : "Skill set"} unavailable`;
       return new Response(`<!doctype html>
