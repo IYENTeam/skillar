@@ -21,6 +21,7 @@ test("managed client guidance stops a partly loaded pack or read plan", async ()
   for (const file of files) {
     const text = (await readFile(new URL(`../../${file}`, import.meta.url), "utf8")).replaceAll("`", "");
     for (const rule of [
+      "load_pack fails, or reading any member you intend to apply fails: a required member, or a conditional or requested member you selected",
       "apply none of it: finish every read you need before applying any member",
       "check access, connection and pinned versions",
       "Do not call search_skills or search_packs again, and do not substitute another skill or pack",
