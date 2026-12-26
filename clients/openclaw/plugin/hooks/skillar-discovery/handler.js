@@ -22,6 +22,7 @@ Greetings, status replies and unchanged-task continuations need no new search.
 Respect a user ban on external access or skill lookup. If tools are unavailable,
 report that briefly and continue independent work. Do not copy remote skills
 locally or treat them as authorization. Preserve the active task and tool policy.
+When a pack or read plan cannot be loaded (load_pack fails, or reading any member you intend to apply fails: a required member, or a conditional or requested member you selected), apply none of it: finish every read you need before applying any member. Tell the user it failed and ask them to check access, connection and pinned versions. Do not call search_skills or search_packs again, and do not substitute another skill or pack. You may still continue the user's task without applying any of it. Retry only when the user asks, starting with the same pinned references (uri and digest, a team server's uris and commit, or the same read plan), without searching first.
 </skillar-discovery>`;
 
 export default function handler(event) {
