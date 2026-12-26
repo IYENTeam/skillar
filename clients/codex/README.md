@@ -184,6 +184,9 @@ The installer registers a local adapter with `codex mcp add` and installs only t
 loader in `${CODEX_HOME:-$HOME/.codex}/skills/skillar`. It uses the absolute paths of
 the current Node executable and checkout: keep both available after installation.
 An existing `skillar` registration or different local skill is never overwritten.
+To update an older or edited loader, move the file named in the
+`A different skill exists at …` error out of the `skills` folder and run the
+installer again. If you had edited it, copy your changes into the new one.
 The user-level `.codex/skills` path keeps this loader scoped to Codex's existing
 skill setup rather than the cross-client `.agents/skills` directory.
 

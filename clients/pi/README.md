@@ -27,9 +27,12 @@ contain.
 
 To remove the integration, delete `extensions/skillar/index.js` and
 `extensions/skillar/discovery.md`, and remove only `mcpServers.skillar` from the
-profile's `mcp.json`. Keep other files you placed there, then restart pi. To
-update a file you edited or an older copy, move it aside and run the installer
-again.
+profile's `mcp.json`. Keep other files you placed there, then restart pi.
+
+To update an older copy or a file you edited, run the installer. If it stops with
+`A different file exists at …`, move the named file out of the extension folder
+and run the installer again. It names one file at a time, so repeat until it
+succeeds. If you had edited the file, copy your changes into the new one.
 
 If the profile already loads `pi-mcp-adapter` (for example, from an earlier
 installer), disable or remove it in that profile before launching pi. The
