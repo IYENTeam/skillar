@@ -23,7 +23,7 @@ export async function install(options = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2), { hosted: true });
-    if (options.help) console.log("Usage: bun clients/pi/install.mjs [--agent-dir PATH] [--store file|keychain] [--dry-run]\nRegisters Skillar for pi 1.7.x built-in MCP and installs its discovery extension. Existing conflicting files are preserved. Requires Bun.");
+    if (options.help) console.log("Usage: bun clients/pi/install.mjs [--agent-dir PATH] [--store file|keychain] [--dry-run]\nRegisters Skillar for pi built-in MCP (checked with pi 1.11.0) and installs its discovery extension. Existing conflicting files are preserved. Requires Bun.");
     else console.log(JSON.stringify(await install(options), null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -11,7 +11,8 @@ check relevance and invocation, then read a chosen SKILL.md URI using the host's
 resource reader (resources/read) on this server, or, if you cannot read MCP
 resources, call load_skill with that uri. Resolve relative references
 against the skill root, the directory containing SKILL.md, and read supporting
-files only as needed. Reads do not activate skills or grant permissions; the host
+files only as needed. If you cannot read MCP resources, read supporting files
+with load_skill too. Reads do not activate skills or grant permissions; the host
 owns verification and approval. If results are empty or unrelated, retry once with
 more concise fields, then proceed. Greetings and unchanged-task continuations need no
 new search. Respect a user ban on skill lookup. If the tools are unavailable, say so

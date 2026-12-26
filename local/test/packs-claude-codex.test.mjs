@@ -178,6 +178,24 @@ test("codex doctor: project-local otel check ignores the user config read via cw
   }
 });
 
+test("codex doctor: a skillar mcp-stdio registration counts as present", async () => {
+  const sb = makeSandbox();
+  try {
+    const ctx = mkCtx(sb);
+    const p = join(sb.home, ".codex", "config.toml");
+    const present = async () => (await codexPack.doctorChecks({ home: sb.home, env: ctx.env, port: 47123 })).find(c => c.name === "codex MCP entry present").ok;
+    const managed = (await codexPack.plan(ctx)).files[0].after;
+    put(p, managed.replace(/url = .*\nhttp_headers = .*\n/, 'command = "skillar"\nargs = ["mcp-stdio"]\n'));
+    assert.equal(await present(), true, "the two lines replaced inside the managed block, as the README says");
+    put(p, '[mcp_servers.skillar]\ncommand = "/usr/local/bin/skillar"\nargs = [\n  "mcp-stdio",\n]\n');
+    assert.equal(await present(), true, "codex mcp add");
+    put(p, '[mcp_servers.skillar]\ncommand = "skillar"\nargs = ["serve"]\n');
+    assert.equal(await present(), false);
+    put(p, '[mcp_servers.other]\ncommand = "skillar"\nargs = ["mcp-stdio"]\n');
+    assert.equal(await present(), false);
+  } finally { sb.cleanup(); }
+});
+
 test("codex respects CODEX_HOME; unmanaged otel forms are conflicts with no file change", async () => {
   const sb = makeSandbox();
   try {

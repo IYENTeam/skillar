@@ -61,6 +61,11 @@ function skillarTableRemoteUrl(body: string): string | null {
   return url.replace(/\/+$/, "");
 }
 
+/** A skillar table that starts this package's stdio proxy (`codex mcp add skillar -- skillar mcp-stdio`). */
+function skillarTableIsStdio(body: string): boolean {
+  return /^\s*command\s*=\s*["'](?:[^"'\n]*[/\\])?(?:skillar|gisool)["']/m.test(body) && /^\s*args\s*=\s*\[\s*["']mcp-stdio["']/m.test(body);
+}
+
 /** Returns the retired hosted [mcp_servers.gisul] table, distinct from the local daemon. */
 function legacyRemoteTable(text: string): { start: number; end: number; body: string } | null {
   const m = /^\[\s*mcp_servers\.gisul\s*\][^\n]*\n?/m.exec(text);
@@ -219,7 +224,8 @@ export const codexPack: RuntimePack = {
     return [
       { name: "codex OTel block present", ok: inner.includes("[otel]") && inner.includes(endpoint), detail: managed ? path : `no managed block in ${path}` },
       { name: "codex MCP entry present", ok: ((inner.includes("[mcp_servers.skillar]") || inner.includes("[mcp_servers.gisool]")) && inner.includes(`http://127.0.0.1:${ctx.port}/mcp`))
-        || (text !== null && (() => { const t = skillarTable(splitManaged(text)?.outside ?? text); return t !== null && skillarTableRemoteUrl(t.body) === SKILLAR_REMOTE_MCP_URL; })()), detail: path },
+        || (text !== null && (() => { const t = skillarTable(splitManaged(text)?.outside ?? text); return t !== null && skillarTableRemoteUrl(t.body) === SKILLAR_REMOTE_MCP_URL; })())
+        || (text !== null && (() => { const t = skillarTable(text); return t !== null && skillarTableIsStdio(t.body); })()), detail: path },
       { name: "codex [otel] not in project-local config", ok: localOutside === null || !OTEL_RE.test(localOutside),
         detail: local === null ? "no project-local config" : "project-local .codex/config.toml defines otel" },
       { name: "codex app-server daemon loaded the OTel block", ok: !staleDaemon, detail: daemonDetail },
