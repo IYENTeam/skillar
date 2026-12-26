@@ -3,7 +3,8 @@
 For hosted MCP or the local daemon, send `current_task` and `next_action` to `search_skills`. See the [search migration guide](../../docs/search-context-migration.md) for setup and verification.
 
 Use the [hosted runtime guide](../hosted/README.md) to register the Skillar MCP
-bridge with pi 1.7.x's built-in MCP and authenticate. The Bun installer writes
+bridge with pi's built-in MCP and authenticate. This setup was checked with pi
+1.11.0. The Bun installer writes
 the selected profile's configuration and a small discovery extension without
 installing pi packages. It preserves unrelated MCP registrations and refuses to
 overwrite a different Skillar registration or extension file. `--dry-run` lists

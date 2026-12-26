@@ -51,6 +51,9 @@ skillar doctor  # the search_provider check should be ok
 ```
 
 The settings are stored in `search-provider.json` (mode 0600) in the skillar home and apply from the next search.
+Every search waits for the model's answer, so choose a fast model: a search that
+takes longer than 20 seconds fails.
+
 Use the same `SKILLAR_HOME` as the daemon. `skillar search-provider clear` removes them.
 
 Alternatively set all of `SKILLAR_SEARCH_BASE_URL`, `SKILLAR_SEARCH_MODEL` and `SKILLAR_SEARCH_API_KEY` in the

@@ -17,7 +17,7 @@ bridge binds credentials to the configured endpoint and runtime.
   the existing `[mcp_servers.skillar]` table. If a plugin already provides
   Skillar, disable that registration before adding this one. Leave
   `mcp_oauth_credentials_store` and all other MCP settings unchanged.
-- **pi 1.7.x:** Run `bun clients/pi/install.mjs` to register with built-in MCP.
+- **pi (checked with 1.11.0):** Run `bun clients/pi/install.mjs` to register with built-in MCP.
   See the [pi guide](../pi/README.md) if the profile already loads an external
   MCP extension. Use `--agent-dir PATH` to select a
   profile. If the installer finds a different Skillar entry, back up that
