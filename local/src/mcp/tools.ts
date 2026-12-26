@@ -4,7 +4,7 @@ import { z } from "zod";
 import { errorEvent, searchEvent, type McpCallContext } from "../ingest/mcp-recorder.js";
 import { ingest, type IngestDeps } from "../ingest/pipeline.js";
 import { localProviderHint, selectPrivateSkills } from "../search/agent.js";
-import { localSearchProvider } from "../search/provider.js";
+import { localSearchProvider, providerFailure } from "../search/provider.js";
 import type { PrivatePackAccess } from "./private-packs.js";
 import { packSearchEntries } from "./pack-wire.js";
 import type { Catalog, SearchIndex, Store } from "../types.js";
@@ -123,8 +123,10 @@ export function createSearchTool(deps: ToolDeps) {
       };
       return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
     } catch (error) {
-      attempt.finish("failed", { errorCode: "internal_error" });
-      throw error;
+      const provider = ctx.signal?.aborted ? undefined : providerFailure(error);
+      attempt.finish("failed", { errorCode: provider?.code ?? "internal_error" });
+      if (!provider) throw error;
+      return { content: [{ type: "text", text: JSON.stringify({ error: provider }) }], isError: true };
     }
   };
 }
