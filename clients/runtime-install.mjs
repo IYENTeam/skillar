@@ -86,7 +86,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical) : object(
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-async function readTarget(path) {
+export async function readTarget(path) {
   try {
     const stat = await lstat(path);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Expected a regular file: ${path}`);
@@ -143,12 +143,13 @@ export async function applyFiles(files) {
   try {
     for (const file of changed) {
       if (await readTarget(file.path) !== file.before) throw new Error(`File changed during installation: ${file.path}`);
-      if (file.before !== null) {
+      if (file.before !== null && file.after !== null) {
         const backup = `${file.path}.skillar-backup-${randomUUID()}`;
         await writeFile(backup, file.before, { flag: "wx", mode: 0o600 });
         backups.push(backup);
       }
-      await atomicWrite(file.path, file.after);
+      if (file.after === null) await rm(file.path);
+      else await atomicWrite(file.path, file.after);
       applied.push(file);
     }
   } catch (error) {
@@ -166,5 +167,5 @@ export async function applyFiles(files) {
 export function planSummary(runtime, agentDir, files, extra = {}) {
   // Existing MCP configs may contain secrets. Summaries contain paths/status
   // only, never previous bytes or unrelated server definitions.
-  return { runtime, agentDir, files: files.map(file => ({ path: file.path, action: file.before === file.after ? "unchanged" : file.before === null ? "create" : "merge" })), ...extra };
+  return { runtime, agentDir, files: files.map(file => ({ path: file.path, action: file.before === file.after ? "unchanged" : file.before === null ? "create" : file.after === null ? "delete" : "merge" })), ...extra };
 }
