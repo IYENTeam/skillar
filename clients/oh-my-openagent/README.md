@@ -52,6 +52,8 @@ OmO 5's current engine no longer discovers `APPEND_SYSTEM.md` automatically; the
 
 Dry runs write nothing. The installer preserves other MCP registrations/settings, creates a private backup before merging an existing config, and does not print its existing contents. Identical installation is a no-op. Conflicting Skillar files or registrations cause an error before any files are changed. Review and preserve a customized loader before replacing it; there is no blind force option.
 
+To update an older copy or a file you edited, run the installer. If it stops with `A different file exists at …`, move the named file out of the extension or skill folder and run the installer again. It names one file at a time, so repeat until it succeeds. If you had edited the file, copy your changes into the new one.
+
 To remove this integration, remove only `mcpServers.skillar` from this profile's `mcp.json` and the installed `skills/skillar` and `extensions/skillar` files listed above. Remove `skillar/auth` only if you also intend to discard its sign-in. Keep any other files you placed in those directories. Restart the session after installation/removal. Project MCP overrides and runtime options disabling extensions/skills still apply.
 
 Compatibility evidence and reproducible checks: [runtime client verification](../../docs/runtime-clients-2026-09-29.md).

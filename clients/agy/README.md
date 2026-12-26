@@ -29,6 +29,10 @@ original had; delete it when you no longer need it. A different `skillar` entry,
 a different file at the rule path, or invalid JSON stops the installer before it
 writes anything.
 
+To update an older rule file or one you edited, run the installer. If it stops
+with `A different file exists at …`, move that file out of the `rules` folder and
+run the installer again. If you had edited it, copy your changes into the new one.
+
 The Antigravity app and IDE read the same `~/.gemini/config`, so they see this
 server and rule too. They have not been tested with Skillar.
 
