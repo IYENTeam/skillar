@@ -63,6 +63,7 @@ async function browser(initialState, waitForConnections, overrides = {}, { targe
     post,
     setState: (next) => { state = next; },
     get: (path) => worker.fetch(new Request(`${origin}${path}`, { headers: { cookie } }), env),
+    read: (uri) => post("/read", new URLSearchParams({ uri }).toString()),
     search: (accept) => post("/search", "current_task=Review+a+pull+request&next_action=Inspect+the+diff", accept),
     retry: (id) => post("/retry-pack", new URLSearchParams({ id }).toString()),
   };
@@ -177,6 +178,80 @@ for (const failure of [null, "load", "second read", "condition"]) {
         members.map(({ uri, phase, requirements }) => ({ uri, phase, requirements })));
     }
     assert.deepEqual(reads, members.slice(0, failure === "second read" ? 2 : failure ? 0 : members.length).map(member => member.uri));
+  });
+}
+
+for (const path of ["/search", "/read", "/retry-pack"]) {
+  test(`${path} waits for a restoring connection and runs once`, async () => {
+    const digest = "a".repeat(64);
+    const packs = [{ uri: "pack://private/review", digest }];
+    const uri = `skill://private/member-0/${digest}/SKILL.md`;
+    const members = ["scope", "investigate", "verify"].map((phase, index) => ({
+      uri: `skill://private/member-${index}/${digest}/SKILL.md`, phase, required: true, invocation: "automatic",
+      requirements: [{ selection: "required", when: "Review", phase }],
+    }));
+    const calls = [];
+    let restoring = false;
+    let failing = path === "/retry-pack";
+    const waiting = Promise.withResolvers();
+    const restored = Promise.withResolvers();
+    const session = await browser("ready", async ({ timeout }) => {
+      assert.equal(timeout, 60_000);
+      waiting.resolve();
+      await restored.promise;
+    }, {
+      callTool: async ({ name, arguments: args }) => {
+        calls.push([name, args]);
+        if (name === "search_skills") return { structuredContent: { recommendation: {
+          kind: "pack", packs, reason: "Review in phases." } } };
+        return failing ? { isError: true } : { structuredContent: { packs, members } };
+      },
+      readResource: async (request) => {
+        if (restoring) calls.push(["read", request.uri]);
+        return { contents: [{ uri: request.uri, text: "Guidance" }] };
+      },
+    });
+    let id;
+    if (path === "/retry-pack") {
+      id = (await (await session.search()).json()).retry_id;
+      failing = false;
+      calls.length = 0;
+    }
+    restoring = true;
+    session.setState("connecting");
+    const response = path === "/search" ? session.search() : path === "/read" ? session.read(uri) : session.retry(id);
+    assert.equal(await Promise.race([response, waiting.promise.then(() => "waiting")]), "waiting");
+    assert.deepEqual(calls, []);
+    session.setState("ready");
+    restored.resolve();
+    assert.equal((await response).status, 200);
+    const reads = members.map(() => "read");
+    assert.deepEqual(calls.map(([name]) => name), path === "/search" ? ["search_skills", "load_pack", ...reads]
+      : path === "/read" ? ["read"] : ["load_pack", ...reads]);
+    if (path === "/retry-pack") {
+      assert.deepEqual(calls[0][1], { packs });
+      assert.equal((await session.retry(id)).status, 409);
+    }
+  });
+}
+
+for (const [label, initialState, settled, waits] of [
+  ["never connected or disconnected", undefined, undefined, 0],
+  ["still connecting after the limit", "connecting", "connecting", 3],
+  ["failed", "failed", "failed", 3],
+  ["waiting for authorization", "authenticating", "authenticating", 3],
+]) {
+  test(`POST returns 409 without MCP calls when ${label}`, async () => {
+    let waited = 0;
+    const session = await browser(initialState, async () => { waited++; session.setState(settled); }, {
+      callTool: () => assert.fail("unexpected MCP call"),
+      readResource: () => assert.fail("unexpected MCP read"),
+    });
+    for (const response of [await session.search(), await session.read("skill://private/a/b/SKILL.md"), await session.retry("id")]) {
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), { error: "Connect Skillar first." });
+    }
+    assert.equal(waited, waits);
   });
 }
 
