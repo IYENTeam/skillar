@@ -53,7 +53,7 @@ export function privatePackAccess(home: string, fetcher: typeof fetch = fetch) {
 
 export type PrivatePackAccess = ReturnType<typeof privatePackAccess>;
 export const toPackMemberUri = (uri: string) => uri.replace(/^skillar:/, "skill:");
-export const PACK_RECOVERY = "Check the daemon's cloud connection, skills:read permission and the pinned pack/member versions. Retry the same references only when requested; do not apply a partial pack.";
+export const PACK_RECOVERY = "Check the daemon's cloud connection, skills:read permission and the pinned pack/member versions. If this was for a pack or read plan, apply none of it, including members already read, and tell the user it failed. Do not retry, search again or substitute on your own. When the user asks to retry, start with the same pinned references; for a pack, call load_pack first.";
 
 export async function callPackTool(access: PrivatePackAccess, name: string, args: unknown, signal?: AbortSignal) {
   const input = name === "search_packs" ? privatePackSearchSchema.safeParse(args ?? {}) : privatePackLoadSchema.safeParse(args ?? {});
