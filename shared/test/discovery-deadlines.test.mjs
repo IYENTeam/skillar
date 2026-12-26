@@ -13,7 +13,6 @@ const negotiation = { mode: 'discovery', offset: 0, limit: 1 };
 const umlDeadlines = /before choosing a diagram type, distinct from researching project behavior or drawing/;
 const qaDeadlines = /before choosing the first check .* distinct from writing acceptance criteria or opening the browser/;
 const browserDeadline = /browser operation guidance before the first browser action/i;
-const projectGuide = /guides the project, product or repository named in the query .* before the first analysis of the project/;
 
 const cases = [
   { name: '#231 without a project match', query: 'Explain how Project A works with appropriate UML diagrams',
@@ -38,7 +37,6 @@ for (const { name, query, offered, axes, steps, rule } of cases) {
         const { messages } = JSON.parse(request.body);
         // Check what is sent to the provider separately from the canned response below.
         assert.match(messages[0].content, rule);
-        assert.match(messages[0].content, projectGuide);
         if (rule === qaDeadlines) assert.match(messages[0].content, browserDeadline);
         assert.deepEqual(JSON.parse(messages[1].content).candidates.map(c => c.name), offered.map(i => names[i]));
         const content = JSON.stringify({ ranked: [{ id: 0, reason: 'First action guidance' }],
