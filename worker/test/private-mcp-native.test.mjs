@@ -59,6 +59,8 @@ test("native MCP preserves complete Unicode frontmatter and exact BOM text and b
     assert.equal((await load(uri)).isError, true);
   }
   const discovery = completed(await f.mcp(issued.token, "server/discover"));
+  // Models copy `_meta` into tool arguments when the instructions mention it.
+  assert.doesNotMatch(discovery.instructions, /_meta|trace_id/);
   assert.deepEqual(discovery.capabilities.extensions["io.modelcontextprotocol/skills"], {});
   assert.equal(discovery.capabilities.tools.listChanged, false);
   assert.equal(discovery.capabilities.resources.listChanged, false);
