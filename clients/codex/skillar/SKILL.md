@@ -33,4 +33,4 @@ Apply required members within the user's scope; select conditional members by th
 
 For requested pack writes, use `create_pack` or `update_pack` with the complete definition. Updates require the loaded pack's `digest` as `expected_digest`. Check `get_pack_write_status`, then reload definitions and references from the active release. Never report accepted Git writes as published.
 
-When a search returns a read plan (`discovery.read_plan`), follow it in order: if the recommendation lists pinned packs, call load_pack once with them; read each required SKILL.md in full before starting the corresponding step; do not search again for the next step. An explicit-invocation skill applies only if the user asked for it; otherwise say its need is not covered.
+When a search returns a read plan (`discovery.read_plan`), follow it in order: if the recommendation lists pinned packs, call load_pack once with them; read every applicable SKILL.md in read_plan in full before applying any of them, then apply them in plan order; do not search again for the next step. An explicit-invocation skill applies only if the user asked for it; otherwise say its need is not covered.

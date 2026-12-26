@@ -156,8 +156,12 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             onProviderDiagnostic: diagnostic => {
               const { outcome, ...fields } = diagnostic;
               if (diagnostic.outcome === "failure") failure = { ...fields, stage: diagnostic.stage };
-              else if (contextual && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
-                console.info({ event: "mcp_search_provider_success", ...correlation, ...fields });
+              else {
+                // Always counted; carries no query or model answer.
+                if (diagnostic.discoveryFallback) console.info({ event: "mcp_search_discovery_fallback", ...correlation });
+                if (contextual && this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1") {
+                  console.info({ event: "mcp_search_provider_success", ...correlation, ...fields });
+                }
               }
             },
           } : {}),

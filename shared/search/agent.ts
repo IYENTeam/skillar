@@ -44,7 +44,7 @@ export type ProviderDiagnostic = {
   elapsedMs: number;
   httpStatus?: number;
   completionId?: string;
-} & ({ outcome: "success"; answer?: "fence" | "prose" } | { outcome: "failure"; stage: ProviderStage });
+} & ({ outcome: "success"; answer?: "fence" | "prose"; discoveryFallback?: true } | { outcome: "failure"; stage: ProviderStage });
 
 type Metadata = { name: string; description: string; automatic: boolean };
 
@@ -132,6 +132,7 @@ export async function selectSkills<T extends Metadata>(options: {
   let httpStatus: number | undefined;
   let completionId: string | undefined;
   let answer: "fence" | "prose" | undefined;
+  let discoveryFallback: true | undefined;
   const timeout = AbortSignal.timeout(providerTimeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const diagnostics = () => ({
@@ -193,8 +194,8 @@ export async function selectSkills<T extends Metadata>(options: {
     let parsed: any;
     try { parsed = JSON.parse(content); }
     catch (error) {
-      // Recovery looks for the ranked array only; a discovery answer is one object.
-      if (options.discovery) throw error;
+      // Recovery looks for the ranked array only; a wrapped discovery object stays unreadable.
+      if (options.discovery && /"(?:ranked|read_plan)"\s*:/.test(content)) throw error;
       const embedded = embeddedSelection(content, options.explain === true);
       if ("stage" in embedded) {
         if (stage !== "content_empty") stage = embedded.stage;
@@ -204,7 +205,9 @@ export async function selectSkills<T extends Metadata>(options: {
       answer = content.includes("```") ? "fence" : "prose";
     }
     stage = "content_shape";
-    const selection = options.discovery ? parseDiscoverySelection(parsed) : undefined;
+    // A discovery request answered with the plain ranked array is served like a request without a version.
+    if (options.discovery && Array.isArray(parsed)) discoveryFallback = true;
+    const selection = options.discovery && !discoveryFallback ? parseDiscoverySelection(parsed) : undefined;
     const ids: unknown = selection ? parsed.ranked : parsed;
     if (!Array.isArray(ids)) throw new Error();
     stage = "candidate_ids";
@@ -230,7 +233,8 @@ export async function selectSkills<T extends Metadata>(options: {
     if (error instanceof SearchProviderError) throw error;
     throw new SearchProviderError("Search agent provider request failed", timedOut, { stage, httpStatus });
   }
-  report?.({ ...diagnostics(), outcome: "success", ...(answer === undefined ? {} : { answer }) });
+  report?.({ ...diagnostics(), outcome: "success", ...(answer === undefined ? {} : { answer }),
+    ...(discoveryFallback ? { discoveryFallback } : {}) });
   return result;
 }
 

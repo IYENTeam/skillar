@@ -263,7 +263,7 @@ test("the actual OAuth resource wrapper supports the SDK legacy transport", asyn
     protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "legacy", version: "1" },
   }, { legacy: true }));
   assert.equal(initialized.protocolVersion, "2025-11-25");
-  assert.match(initialized.instructions, /one search returns a read plan.*corresponding step/);
+  assert.match(initialized.instructions, /one search returns a read plan.*before applying any of them/);
   assert.match(initialized.instructions, /full project-specific skill before starting project behavior analysis/);
   assert.match(initialized.instructions, /full uml-modeling skill before choosing a UML diagram type/);
   const result = completed(await f.mcp(issued.token, "skills/list", {}, { legacy: true }));
@@ -529,10 +529,15 @@ test("hosted task search filters semantic matches before returning ranks, reason
   const match = { current_task: "Coordinate rollout", next_action: "Promote the build" };
   const fallback = { ...match, next_action: "Promote with shared guidance" };
   const reason = "Use private-a for a controlled rollout.";
+  let arrayAnswer;
   const f = await fixture(t, { accounts: ["a", "b"], publicCatalog: true, outboundService: async req => {
     const { messages } = await req.json();
     const data = JSON.parse(messages[1].content);
     requests.push({ url: req.url, ...data });
+    if (arrayAnswer) {
+      const ids = JSON.stringify(data.candidates.map(({ id }) => ({ id, reason: "Array match" })));
+      return Response.json({ choices: [{ message: { content: arrayAnswer(ids) } }] });
+    }
     if (messages[0].content.includes("short-lowercase-slug")) {
       const project = data.candidates.filter(c => c.name === "private-a").map(c => c.id);
       const publicIds = data.candidates.filter(c => c.name === "published-original").map(c => c.id);
@@ -650,6 +655,15 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal(noAssignment.candidates, undefined);
   assert.deepEqual(noAssignment.discovery.read_plan, extended.discovery.read_plan.slice(1));
   assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["published-original"]);
+  // A provider that ignores the plan format and returns a bare or fenced array is served like an unmarked request.
+  for (const wrap of [ids => ids, ids => `Here:\n\`\`\`json\n${ids}\n\`\`\``]) {
+    arrayAnswer = wrap;
+    const fallback = await search(assigned.token, args, 1);
+    const plain = await search(assigned.token, args);
+    assert.ok(plain.candidates.length);
+    assert.deepEqual({ ...fallback, trace_id: plain.trace_id }, plain);
+  }
+  arrayAnswer = undefined;
   const unsupportedVersion = await search(unassigned.token, args, 2);
   assert.equal(unsupportedVersion.discovery, undefined);
   assert.deepEqual(unsupportedVersion.candidates, alternative.candidates);

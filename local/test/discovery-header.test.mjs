@@ -12,12 +12,13 @@ const args = { current_task: "Review a pull request", next_action: "Read the dif
 const body = (id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "search_skills", arguments: args, _meta: metadata() } });
 
 test("the version header and the stdio proxy negotiate a read plan; an unmarked request does not", async () => {
+  let arrayAnswer;
   const provider = createServer(async (req, res) => {
     let text = "";
     for await (const chunk of req) text += chunk;
-    const plan = JSON.parse(text).messages[0].content.includes("read_plan");
+    const plan = !arrayAnswer && JSON.parse(text).messages[0].content.includes("read_plan");
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: {
-      content: JSON.stringify(plan ? { ranked: [], axes: [], read_plan: [] } : []) } }] }));
+      content: arrayAnswer ?? JSON.stringify(plan ? { ranked: [], axes: [], read_plan: [] } : []) } }] }));
   });
   provider.listen(0, "127.0.0.1");
   await once(provider, "listening");
@@ -28,6 +29,20 @@ test("the version header and the stdio proxy negotiate a read plan; an unmarked 
       const result = async (headers) => (await wire(daemon.port, body(1), headers)).body.result.structuredContent;
       assert.equal((await result()).discovery, undefined);
       assert.equal((await result({ "Skillar-Discovery-Version": "1" })).discovery.version, 1);
+      const logged = [], error = console.error;
+      console.error = (line) => logged.push(String(line));
+      try {
+        for (const answer of ["[]", "```json\n[]\n```", "Nothing fits: []"]) {
+          arrayAnswer = answer;
+          const fallback = await result({ "Skillar-Discovery-Version": "1" });
+          assert.equal(fallback.discovery, undefined);
+          assert.equal(fallback.abstained.reason, "no_overlap");
+        }
+      } finally {
+        console.error = error;
+        arrayAnswer = undefined;
+      }
+      assert.deepEqual(logged, Array(3).fill('{"event":"mcp_search_discovery_fallback"}'));
       const sandbox = makeSandbox();
       const module = fileURLToPath(new URL("../dist/mcp/stdio-proxy.js", import.meta.url));
       const child = spawn(process.execPath, ["--input-type=module", "-e",

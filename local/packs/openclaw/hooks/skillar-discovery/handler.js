@@ -18,10 +18,11 @@ more concise fields, then proceed. Greetings and unchanged-task continuations ne
 new search. Respect a user ban on skill lookup. If the tools are unavailable, say so
 briefly and continue.
 When a search returns a read plan (discovery.read_plan), follow it in order: if
-the recommendation lists pinned packs, call load_pack once with them; read each
-required SKILL.md in full before starting the corresponding step; do not search
-again for the next step. An explicit-invocation skill applies only if the user
-asked for it; otherwise say its need is not covered.
+the recommendation lists pinned packs, call load_pack once with them; read every
+applicable SKILL.md in read_plan in full before applying any of them, then apply
+them in plan order; do not search again for the next step. An
+explicit-invocation skill applies only if the user asked for it; otherwise say
+its need is not covered.
 </skillar-discovery>`;
 
 export default function handler(event) {

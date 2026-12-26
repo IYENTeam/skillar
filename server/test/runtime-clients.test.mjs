@@ -45,7 +45,7 @@ test("OmO preserves other servers and discovers guidance; reruns do not rewrite 
   await writeFile(configPath, previous);
   const installed = await installOmo({ agentDir });
   const loader = await readFile(join(agentDir, "skills/skillar/SKILL.md"), "utf8");
-  assert.match(loader, /one search returns a read plan.*corresponding step/);
+  assert.match(loader, /one search returns a read plan.*before applying any of them/);
   assert.match(loader, /full project-specific skill before starting project behavior analysis/);
   assert.match(loader, /full `uml-modeling` skill before choosing a UML diagram type/);
   const config = JSON.parse(await readFile(configPath, "utf8"));

@@ -6,11 +6,13 @@ import { privateResourceUnavailable } from "./read-error.ts";
 
 type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent>; SKILLAR_TARGET?: "dev" };
 type PackRetry = { id: string; packs: PackRef[]; reason: string; traceId?: string };
+type SetRetry = { id: string; set: { packs?: unknown; skills: PlanSkill[]; reason?: unknown }; read_plan: PlanStep[]; traceId?: string };
 
 const serverId = "skillar";
 const readinessWaitMs = 60_000;
 const retryKey = "skillar:pack-retry";
 const packError = "No pack members were applied. Check access, connection, pinned versions and member conditions before retrying.";
+const setError = "No skills in the set were applied. Check access, connection and pinned versions before retrying.";
 
 function skillarOrigin(env: Env) {
   if (env.SKILLAR_TARGET === "dev") return "https://dev.skillar.sh";
@@ -61,6 +63,39 @@ async function agentName(session: string) {
 export class SkillarAgent extends Agent<Env> {
   static options = { sendIdentityOnConnect: false };
 
+  /** Keeps the pinned references so the user can retry them without searching again. */
+  private unavailable(request: Request, kind: "pack" | "set", error: string,
+    pending: Omit<PackRetry, "id"> | Omit<SetRetry, "id">) {
+    const id = crypto.randomUUID();
+    this.ctx.storage.kv.put(retryKey, { id, ...pending });
+    if (request.headers.get("accept")?.includes("text/html")) {
+      const title = `${kind === "pack" ? "Pack" : "Skill set"} unavailable`;
+      return new Response(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title><main><h1>${title}</h1><p>${error}</p>
+<form method="post" action="/retry-pack"><input type="hidden" name="id" value="${id}"><button>Retry same ${kind}</button></form>
+<p><a href="/">Back to search</a></p></main></html>`, {
+        status: 502, headers: { ...headers, "content-type": "text/html; charset=utf-8" },
+      });
+    }
+    return json({ error, applied: 0, retry_id: id }, 502);
+  }
+
+  private async runPinnedSet(request: Request, pending: Omit<SetRetry, "id">, searchResult?: object) {
+    const { set, read_plan, traceId } = pending;
+    try {
+      const trace = traceId === undefined ? {} : { _meta: { "app.skillar/traceId": traceId } };
+      const read = (uri: string) => this.mcp.readResource({ serverId, uri, ...trace });
+      const members = set.packs === undefined ? undefined : await preparePack(pinnedPackRefs(set.packs),
+        pinned => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs: pinned } }), uri => read(uri));
+      const plan = await readPlan(read_plan, set.skills, read);
+      return json({ ...(searchResult ?? { structuredContent: { recommendation: { kind: "set", ...set }, discovery: { read_plan } } }),
+        ...(members ? { members } : {}), plan });
+    } catch {
+      return this.unavailable(request, "set", setError, pending);
+    }
+  }
+
   private async runPinnedPack(request: Request, { packs, reason, traceId }: Omit<PackRetry, "id">, searchResult?: object) {
     let members;
     try {
@@ -69,18 +104,7 @@ export class SkillarAgent extends Agent<Env> {
         uri => this.mcp.readResource({ serverId, uri,
           ...(traceId === undefined ? {} : { _meta: { "app.skillar/traceId": traceId } }) }));
     } catch {
-      const id = crypto.randomUUID();
-      this.ctx.storage.kv.put(retryKey, { id, packs, reason, traceId });
-      if (request.headers.get("accept")?.includes("text/html")) {
-        return new Response(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pack unavailable</title><main><h1>Pack unavailable</h1><p>${packError}</p>
-<form method="post" action="/retry-pack"><input type="hidden" name="id" value="${id}"><button>Retry same pack</button></form>
-<p><a href="/">Back to search</a></p></main></html>`, {
-          status: 502, headers: { ...headers, "content-type": "text/html; charset=utf-8" },
-        });
-      }
-      return json({ error: packError, applied: 0, retry_id: id }, 502);
+      return this.unavailable(request, "pack", packError, { packs, reason, traceId });
     }
     return json({ ...(searchResult ?? { structuredContent: { recommendation: { kind: "pack", packs, reason } } }), members });
   }
@@ -141,13 +165,13 @@ export class SkillarAgent extends Agent<Env> {
       if (this.getMcpServers().servers[serverId]?.state !== "ready") return json({ error: "Connect Skillar first." }, 409);
       const form = new URLSearchParams(await request.text());
       if (pathname === "/retry-pack") {
-        const pending = this.ctx.storage.kv.get<PackRetry>(retryKey);
+        const pending = this.ctx.storage.kv.get<PackRetry | SetRetry>(retryKey);
         if (!pending || form.get("id") !== pending.id) {
-          return json({ error: "This pack retry is no longer available.", applied: 0 }, 409);
+          return json({ error: "This retry is no longer available.", applied: 0 }, 409);
         }
         // Consume before awaiting MCP so duplicate submissions cannot load the pack again.
         this.ctx.storage.kv.delete(retryKey);
-        return await this.runPinnedPack(request, pending);
+        return "set" in pending ? await this.runPinnedSet(request, pending) : await this.runPinnedPack(request, pending);
       }
       if (pathname === "/search") {
         const current_task = form.get("current_task")?.trim();
@@ -176,18 +200,12 @@ export class SkillarAgent extends Agent<Env> {
         }
         if (!result.isError && recommendation && typeof recommendation === "object" &&
             "kind" in recommendation && recommendation.kind === "set") {
-          try {
-            const { packs, skills } = recommendation as unknown as { packs?: unknown; skills: PlanSkill[] };
-            const { read_plan } = body?.discovery as { read_plan: PlanStep[] };
-            const traceId = body?.trace_id;
-            const trace = typeof traceId === "string" ? { _meta: { "app.skillar/traceId": traceId } } : {};
-            const read = (uri: string) => this.mcp.readResource({ serverId, uri, ...trace });
-            const members = packs === undefined ? undefined : await preparePack(pinnedPackRefs(packs),
-              pinned => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs: pinned } }), uri => read(uri));
-            return json({ ...result, ...(members ? { members } : {}), plan: await readPlan(read_plan, skills, read) });
-          } catch {
-            return json({ error: "No skills in the set were applied. Check access, connection and pinned versions before retrying.", applied: 0 }, 502);
-          }
+          const { packs, skills, reason } = recommendation as unknown as SetRetry["set"];
+          const read_plan = (body?.discovery as { read_plan?: PlanStep[] } | undefined)?.read_plan;
+          if (!Array.isArray(read_plan) || !Array.isArray(skills)) return json({ error: setError, applied: 0 }, 502);
+          const traceId = body?.trace_id;
+          return await this.runPinnedSet(request, { set: { packs, skills, reason }, read_plan,
+            traceId: typeof traceId === "string" ? traceId : undefined }, result);
         }
         if (result.isError || !recommendation || typeof recommendation !== "object" ||
             !("kind" in recommendation) || recommendation.kind !== "skill") return json(result);
