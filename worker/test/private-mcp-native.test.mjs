@@ -574,9 +574,9 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
   const foreign = await f.manage("POST", { name: "foreign connection", expiresInDays: 1, recordActivity: false }, browser("b"));
   assert.equal(foreign.status, 201);
-  const search = async (token, args, version) => {
+  const search = async (token, args, version, headers) => {
     const reply = completed(await f.mcp(token, "tools/call", { name: "search_skills", arguments: args,
-      ...(version === undefined ? {} : { _meta: { "sh.skillar/discovery-version": version } }) }));
+      ...(version === undefined ? {} : { _meta: { "sh.skillar/discovery-version": version } }) }, { headers }));
     assert.equal(reply.isError, undefined, JSON.stringify(reply));
     assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
     return reply.structuredContent;
@@ -637,6 +637,12 @@ test("hosted task search filters semantic matches before returning ranks, reason
       { step_id: "step-2", before_action: "Write report", required: [{ uri: publicUri, digest: file.digest }] }],
   });
   assert.deepEqual(requests.at(-1).candidates.map(c => c.name), ["private-a", "published-original"]);
+  const viaHeader = await search(assigned.token, args, undefined, { "skillar-discovery-version": "1" });
+  assert.deepEqual({ ...viaHeader, trace_id: extended.trace_id }, extended);
+  const unmarked = await search(assigned.token, args);
+  assert.equal(unmarked.discovery, undefined);
+  assert.equal(unmarked.recommendation, undefined);
+  assert.equal((await search(assigned.token, args, undefined, { "skillar-discovery-version": "2" })).discovery, undefined);
   const noAssignment = await search(unassigned.token, args, 1);
   assert.deepEqual(noAssignment.discovery.axes[0], { id: "project", required: [] });
   assert.deepEqual(noAssignment.recommendation, { kind: "skill", uri: publicUri, digest: file.digest,

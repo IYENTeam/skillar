@@ -122,8 +122,8 @@ test("Pi uses its own profile and exposes Skillar through built-in MCP", () => {
   assert.equal(resolveAgentDir("pi", { agentDir: "/explicit" }, { PI_CODING_AGENT_DIR: "/other" }), "/explicit");
   const config = piTransport();
   assert.equal(config.command, "bun");
-  assert.deepEqual(config.args.slice(2), ["pi", configuredEndpoint, "file"]);
-  assert.equal(piTransport("keychain").args.at(-1), "keychain");
+  assert.deepEqual(config.args.slice(2), ["pi", configuredEndpoint, "file", "--discovery-v1"]);
+  assert.equal(piTransport("keychain").args.at(-2), "keychain");
   assert.equal(config.exposure, "direct");
 });
 
@@ -140,7 +140,7 @@ test("Pi registers built-in MCP without changing installed packages or other ser
   const config = JSON.parse(await readFile(configPath, "utf8"));
   assert.deepEqual(config.mcpServers.other, other);
   assert.equal(config.mcpServers.skillar.exposure, "direct");
-  assert.equal(config.mcpServers.skillar.args.at(-1), "keychain");
+  assert.equal(config.mcpServers.skillar.args.at(-2), "keychain");
   assert.equal(await readFile(settingsPath, "utf8"), settings);
   assert.equal((await run()).files[0].action, "unchanged");
 });
@@ -204,4 +204,16 @@ test("hosted installers refuse old provider names before creating a duplicate lo
   await assert.rejects(installGajae({ agentDir }), /legacy.*registration.*duplicate providers/);
   assert.equal(await readFile(path, "utf8"), before);
   await assert.rejects(access(join(agentDir, "extensions/skillar")), { code: "ENOENT" });
+});
+
+test("a registration from an earlier installer gains version negotiation; other edits stay refused", async t => {
+  const path = join(await fixture(t), "mcp.json");
+  for (const desired of [piTransport(), omoTransport("/profile"), gajaeTransport("/profile")]) {
+    const args = desired.args.filter(arg => !["--discovery-v1", "--header", "Skillar-Discovery-Version:1"].includes(arg));
+    assert.equal(args.length < desired.args.length, true);
+    await writeFile(path, JSON.stringify({ mcpServers: { skillar: { ...desired, args } } }));
+    assert.deepEqual(JSON.parse((await planMcp(path, desired)).after).mcpServers.skillar, desired);
+    await writeFile(path, JSON.stringify({ mcpServers: { skillar: { ...desired, args: [...args, "--custom"] } } }));
+    await assert.rejects(planMcp(path, desired), /different skillar registration/);
+  }
 });

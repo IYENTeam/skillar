@@ -121,10 +121,10 @@ test('pi bridge forwards server instructions, tool discovery, and resource reads
   }
 });
 
-test('discovery is opt-in, pi-only, and preserves existing search metadata', async () => {
+test('discovery is negotiated by the installer flag and preserves existing search metadata', async () => {
   const home = await mkdtemp(join(root, 'discovery-'));
   const key = 'sh.skillar/discovery-version';
-  for (const [runtime, flags, enabled] of [['pi', ['--discovery-v1'], true], ['pi', [], false], ['codex', ['--discovery-v1'], false]]) {
+  for (const [runtime, flags, enabled] of [['pi', ['--discovery-v1'], true], ['pi', [], false], ['codex', ['--discovery-v1'], true], ['codex', [], false]]) {
     const client = new Client({ name: 'fixture-client', version: '1' });
     const transport = new StdioClientTransport({ command: 'bun', args: ['--no-env-file', entrypoint, runtime, url, 'file', ...flags], env: { HOME: home, NODE_EXTRA_CA_CERTS: cert, SKILLAR_MCP_TOKEN: 'fixture-injected' } });
     try {

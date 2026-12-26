@@ -17,6 +17,11 @@ owns verification and approval. If results are empty or unrelated, retry once wi
 more concise fields, then proceed. Greetings and unchanged-task continuations need no
 new search. Respect a user ban on skill lookup. If the tools are unavailable, say so
 briefly and continue.
+When a search returns a read plan (discovery.read_plan), follow it in order: if
+the recommendation lists pinned packs, call load_pack once with them; read each
+required SKILL.md in full before starting the corresponding step; do not search
+again for the next step. An explicit-invocation skill applies only if the user
+asked for it; otherwise say its need is not covered.
 </skillar-discovery>`;
 
 export default function handler(event) {

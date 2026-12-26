@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Agent, getAgentByName } from "agents";
 import { pinnedPackRefs, preparePack, type PackRef } from "./prepare-pack.ts";
+import { readPlan, type PlanSkill, type PlanStep } from "./read-plan.ts";
 import { privateResourceUnavailable } from "./read-error.ts";
 
 type Env = { SKILLAR_AGENT: DurableObjectNamespace<SkillarAgent>; SKILLAR_TARGET?: "dev" };
@@ -155,7 +156,8 @@ export class SkillarAgent extends Agent<Env> {
           return json({ error: "Enter a current task and next action (1 to 1024 characters each)." }, 400);
         }
         this.ctx.storage.kv.delete(retryKey);
-        const result = await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action } });
+        const result = await this.mcp.callTool({ serverId, name: "search_skills", arguments: { current_task, next_action },
+          _meta: { "sh.skillar/discovery-version": 1 } });
         const body = result.structuredContent as Record<string, unknown> | undefined;
         const recommendation = body?.recommendation;
         if (!result.isError && recommendation && typeof recommendation === "object" &&
@@ -170,6 +172,21 @@ export class SkillarAgent extends Agent<Env> {
             }, result);
           } catch {
             return json({ error: packError, applied: 0 }, 502);
+          }
+        }
+        if (!result.isError && recommendation && typeof recommendation === "object" &&
+            "kind" in recommendation && recommendation.kind === "set") {
+          try {
+            const { packs, skills } = recommendation as unknown as { packs?: unknown; skills: PlanSkill[] };
+            const { read_plan } = body?.discovery as { read_plan: PlanStep[] };
+            const traceId = body?.trace_id;
+            const trace = typeof traceId === "string" ? { _meta: { "app.skillar/traceId": traceId } } : {};
+            const read = (uri: string) => this.mcp.readResource({ serverId, uri, ...trace });
+            const members = packs === undefined ? undefined : await preparePack(pinnedPackRefs(packs),
+              pinned => this.mcp.callTool({ serverId, name: "load_pack", arguments: { packs: pinned } }), uri => read(uri));
+            return json({ ...result, ...(members ? { members } : {}), plan: await readPlan(read_plan, skills, read) });
+          } catch {
+            return json({ error: "No skills in the set were applied. Check access, connection and pinned versions before retrying.", applied: 0 }, 502);
           }
         }
         if (result.isError || !recommendation || typeof recommendation !== "object" ||

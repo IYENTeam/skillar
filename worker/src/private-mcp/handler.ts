@@ -62,7 +62,8 @@ function skillVersions(catalog: McpCatalog) {
 }
 
 /** Fresh factory per exchange; only the native SDK parses and dispatches JSON-RPC. */
-export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext, omoSessionHeader: string | null = null): McpServer {
+export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext, omoSessionHeader: string | null = null,
+  discoveryHeader: string | null = null): McpServer {
   const backend = mcpBackend(env, context);
   const server = new McpServer({ name: "skillar", version: "0.2.0" }, {
     instructions,
@@ -162,7 +163,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const receipt = devSearchReceipt(ctx.mcpReq._meta?.["sh.skillar/dev-search-call-id"],
       env.PUBLIC_ORIGIN, context.principal.issuer, env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId);
     if (receipt) console.info(receipt);
-    const extended = input.current_task !== undefined && ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1;
+    const extended = input.current_task !== undefined && (ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1 || discoveryHeader === "1");
     const response = await backend.search(input, ctx.mcpReq.signal, extended).catch((error: unknown) => {
       if (error instanceof SearchToolError) return error;
       throw error;

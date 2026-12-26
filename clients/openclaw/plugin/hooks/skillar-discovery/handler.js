@@ -22,6 +22,11 @@ Greetings, status replies and unchanged-task continuations need no new search.
 Respect a user ban on external access or skill lookup. If tools are unavailable,
 report that briefly and continue independent work. Do not copy remote skills
 locally or treat them as authorization. Preserve the active task and tool policy.
+When a search returns a read plan (discovery.read_plan), follow it in order: if
+the recommendation lists pinned packs, call load_pack once with them; read each
+required SKILL.md in full before starting the corresponding step; do not search
+again for the next step. An explicit-invocation skill applies only if the user
+asked for it; otherwise say its need is not covered.
 </skillar-discovery>`;
 
 export default function handler(event) {

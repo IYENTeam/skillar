@@ -133,7 +133,8 @@ test("a single automatic recommendation reads exactly its pinned skill once", as
   assert.equal(response.status, 200);
   assert.equal((await response.json()).skill.contents[0].text, "Review guidance");
   assert.deepEqual(calls, [
-    { serverId: "skillar", name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the diff" } },
+    { serverId: "skillar", name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the diff" },
+      _meta: { "sh.skillar/discovery-version": 1 } },
     { serverId: "skillar", uri, _meta: { "app.skillar/traceId": "trace" } },
   ]);
 });

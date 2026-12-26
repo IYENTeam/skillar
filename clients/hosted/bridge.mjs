@@ -7,7 +7,7 @@ import { createNextRequired } from './next-required.mjs';
 import { createSearchObservation } from './search-observation.mjs';
 
 const [runtime, url, backend, contract] = process.argv.slice(2);
-const discovery = runtime === 'pi' && contract === '--discovery-v1';
+const discovery = contract === '--discovery-v1';
 const recovery = `Run bun clients/hosted/login.mjs ${runtime} --store ${backend} or replace ${tokenEnv}.`;
 
 async function bridge() {
@@ -61,7 +61,7 @@ async function bridge() {
   const closing = () => { observation?.close(); void remote.close(); };
   local.onclose = closing;
   let initializeId;
-  const nextRequired = discovery ? createNextRequired() : undefined;
+  const nextRequired = discovery && runtime === 'pi' ? createNextRequired() : undefined;
   local.onmessage = message => {
     nextRequired?.request(message);
     if (message.method === 'initialize') initializeId = message.id;
