@@ -18,6 +18,10 @@ function completed(response) {
   return response.body.result;
 }
 
+const recovery = "If this was for a skill set, pack or read plan: apply none of it, including skills already read, and tell the user it failed. " +
+  "Do not retry, search again or substitute on your own; you may continue the task without it. " +
+  "Retry only when the user asks, with the same pinned references and without searching; for a pack, call load_pack first.";
+
 test("real resource Worker challenges bearers and rejects foreign origins and query selectors", async t => {
   const f = await fixture(t);
   const unauthenticated = await f.forward("resource", `${origin}/mcp`, { method: "GET" });
@@ -156,7 +160,7 @@ test("the same connection rechecks assignments and never falls forward from the 
     name: "load_skill", arguments: { uri }, _meta,
   }));
   const refused = { isError: true, content: [{ type: "text",
-    text: "Resource cannot be read. Repeating the same request will not help." }] };
+    text: `Resource cannot be read. Repeating the same request will not help. ${recovery}` }] };
   const external = ({ isError, content }) => ({ isError, content });
   const externalError = ({ status, body: { id, ...body } }) => ({ status, body });
   const unassigned = await read(a1, wire(first));
@@ -192,7 +196,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   await bucket.delete(`private-skills/account-a/1/${skillId}/${first.manifestDigest}/${oldResource.digest}`);
   const unavailable = await read(a1, approved.uri);
   assert.deepEqual(externalError(unavailable), { status: 200, body: { jsonrpc: "2.0", error: {
-    code: -32603, message: "Private catalog unavailable; refresh before retrying",
+    code: -32603, message: `Private catalog unavailable. ${recovery}`,
   } } });
   assert.equal((await search(a1, "quartz")).candidates[0].uri, approved.uri);
   await f.assign(a1.connection.connectionId, second.manifestDigest);
@@ -207,7 +211,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.deepEqual(externalError(revoked), externalError(missing));
   assert.deepEqual(externalError(unassigned), externalError(missing));
   assert.deepEqual(externalError(missing), { status: 200, body: { jsonrpc: "2.0", error: {
-    code: -32602, message: "Resource cannot be read. Repeating the same request will not help.",
+    code: -32602, message: `Resource cannot be read. Repeating the same request will not help. ${recovery}`,
   } } });
   assert.equal((await search(a1, "quartz")).abstained.reason, "permission_denied");
 });
@@ -268,6 +272,7 @@ test("the actual OAuth resource wrapper supports the SDK legacy transport", asyn
   assert.match(initialized.instructions, /one search returns a read plan.*before applying any of them/);
   assert.match(initialized.instructions, /full project-specific skill before starting project behavior analysis/);
   assert.match(initialized.instructions, /full uml-modeling skill before choosing a UML diagram type/);
+  assert.match(initialized.instructions, /apply none of it.*on your own.*Retry only when the user asks.*a pack retry begins with load_pack/);
   const result = completed(await f.mcp(issued.token, "skills/list", {}, { legacy: true }));
   assert.equal(result.skills[0].uri, wire(value));
 });
