@@ -40,7 +40,6 @@ export const discoveryPrompt = `Return only JSON with three keys:
 - ranked: [{"id":candidate ID,"reason":"one short reason"}] ranked for the next action; [] if none match. Do not quote the input.
 - axes: [{"id":"short-lowercase-slug","candidates":[candidate IDs]}]. Name needs from the whole task, not just the next action. Select independently per need; use [] for unmatched needs. At most 12 axes, 8 IDs per axis. Packs are allowed in ranked, not in axes or read_plan.
 - read_plan: [{"before_action":"first concrete action","required":[candidate IDs]}] in workflow order (at most 24 steps). Use IDs from axes. Include only necessary skills, once each, before the first decision or action they guide. Include multiple skills at a deadline only if all are necessary then. Use short action labels, not input quotes.
-A skill whose metadata says it guides the project, product or repository named in the query covers the need to research that project: rank it, put it in that axis, and put it in read_plan before the first analysis of the project, even when another skill also matches.
 For UML, put the modeling skill before choosing a diagram type, distinct from researching project behavior or drawing. For browser QA, put verification guidance before choosing the first check (which state or transition to verify and what result to expect), distinct from writing acceptance criteria or opening the browser. Put browser operation guidance before the first browser action.`;
 
 function record(value: unknown): Record<string, unknown> {
