@@ -421,7 +421,7 @@ code,
   font-weight: 550;
 }
 .home-bar a { color: var(--ink); text-decoration: none; }
-.home-bar .logo { font-size: 34.5px; margin-right: auto; }
+.home-bar .logo { font-size: 34.5px; margin-right: auto; color: var(--logo-ink); }
 .logo { display: inline-block; font: 800 1em/1 Figtree, sans-serif; letter-spacing: -0.045em; color: var(--logo-ink); }
 .logo i { font-style: normal; color: var(--hot); }
 .home-bar .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; min-width: 104px; padding: 0 20px; border-radius: 11px; background: var(--ink); color: var(--on-ink); font-weight: 650; }

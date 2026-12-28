@@ -32,7 +32,7 @@
 &{position:sticky;top:0;height:100svh;overflow:hidden}
 & .ground::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 55% at 50% 62%,light-dark(#ffffffc7,#d587701a),transparent)}
 & .top{position:absolute;z-index:9;left:calc(56px*var(--u));right:calc(56px*var(--u));top:calc(30px*var(--u));display:flex;align-items:center;gap:28px;font-size:var(--text-button);font-weight:550}
-& .top .logo{font-size:34.5px;margin-right:auto}
+& .top .logo{font-size:34.5px;margin-right:auto;color:var(--logo-ink)}
 & .btn,& .cta{background:var(--ink);color:var(--on-ink);border-radius:var(--r-button);font-weight:var(--weight-button);display:inline-flex;align-items:center;min-height:46px;padding:0 20px}
 & .btn:hover,& .cta:hover{background:var(--ink-hover);text-decoration:none}
 & .cta{font-size:max(var(--text-button),calc(var(--text-button)*var(--u)));min-height:max(48px,calc(50px*var(--u)));padding:0 max(24px,calc(26px*var(--u)));pointer-events:auto}
