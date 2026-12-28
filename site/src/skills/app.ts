@@ -9,6 +9,7 @@ import type { SessionState } from "./api.ts";
 import { LibraryPanel, visibleSkills } from "./library.ts";
 import { absenceUnknown, useLibraryActivity } from "./activity-filters.ts";
 import { sortByUpdated } from "./model.ts";
+import { StateBox } from "../kit/parts.ts";
 import { PublishPanel } from "./publish.ts";
 import { SkillPanel } from "./skill.ts";
 import { SkillsHeading } from "./heading.ts";
@@ -37,9 +38,7 @@ function SignedOut({ phase }: { readonly phase: Exclude<Phase, { kind: "signed-i
   const text = phase.kind === "expired" ? "로그인이 만료되어 이 화면에서 스킬 정보를 지웠습니다. 계속하려면 다시 로그인하세요." :
     phase.kind === "unreachable" ? "계정 서비스에 연결하지 못했습니다. 연결을 확인하고 새로고침하세요." :
     "계정 서비스의 응답을 확인할 수 없습니다. 나중에 다시 시도하세요.";
-  return h("div", { className: "auth-actions dash-signed-out" },
-    h("p", { className: "note session-status", role: "status", "aria-live": "polite" }, text),
-    h("a", { className: "button primary", href: "/auth/google" }, "Google로 계속 ", h("span", { "aria-hidden": "true" }, "\u2192")));
+  return h(StateBox, { action: h("a", { className: "k-primary", href: "/auth/google" }, "Google로 계속 ", h("span", { "aria-hidden": "true" }, "\u2192")) }, text);
 }
 
 function AccountLine({ user }: { readonly user: SessionUser }) {
@@ -102,6 +101,11 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
     }).catch(() => {});
     return () => { signal.removeEventListener("abort", abort); abort(); };
   }, [phase.kind, signal]);
+  const wasAdding = useRef(false);
+  useLayoutEffect(() => {
+    if (publishOpen !== wasAdding.current) document.getElementById(publishOpen ? "publish-title" : "library-title")?.focus();
+    wasAdding.current = publishOpen;
+  }, [publishOpen]);
   useEffect(() => { updateProfileInitials(phase.kind === "signed-in" ? phase.user : undefined); }, [phase]);
   useEffect(() => {
     readSession(signal).then(setPhase, (error: unknown) => {
@@ -150,8 +154,10 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   };
   const open = (skillId: PrivateSkillId, target?: HTMLElement) => {
     setNotice("");
-    if (navigate({ ...view, selected: skillId, full: true, digest: "", tab: "reads" }))
+    if (navigate({ ...view, selected: skillId, full: true, digest: "", tab: "reads" })) {
+      setPublishOpen(false);
       returnFocus.current = target ?? document.getElementById(`skill-row-${skillId}`);
+    }
   };
   const back = () => navigate({ ...view, selected: null, full: false, digest: "", tab: "document" });
   const deleted = (name: string) => {
@@ -162,14 +168,13 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   };
 
   if (phase.kind === "checking") return h("div", null, h(SkillsHeading, { name: "스킬" }),
-    h("p", { className: "note session-status", role: "status", "aria-live": "polite" }, "계정 확인 중\u2026"));
+    h(StateBox, { busy: true }, "계정 확인 중\u2026"));
   if (phase.kind !== "signed-in") return h("div", null, h(SkillsHeading, { name: "스킬" }), h(SignedOut, { phase }));
   if (catalog.status === "unavailable") {
     return h("div", null,
       h(AccountLine, { user: phase.user }),
       h(SkillsHeading, { name: "스킬" }),
-      h("p", { className: "note skills-unavailable", role: "status", "aria-live": "polite" },
-        "이 배포에서는 아직 비공개 스킬을 이용할 수 없습니다. 업로드한 내용이나 이 화면에서 저장한 내용은 없습니다."));
+      h(StateBox, null, "이 배포에서는 아직 비공개 스킬을 이용할 수 없습니다. 업로드한 내용이나 이 화면에서 저장한 내용은 없습니다."));
   }
   const skills = catalog.catalog === null ? [] : sortByUpdated(catalog.catalog);
   const summary = selected === null ? null : skills.find(skill => skill.skillId === selected) ?? null;
@@ -184,31 +189,30 @@ export function SkillsApp({ signal }: { readonly signal: AbortSignal }) {
   const showPacks = selected === null && view.tab === "packs";
   const listView = { ...view, tab: "document" };
   const packsView = { ...view, tab: "packs" };
-  const libraryLink = (name: string, next: SkillsView, current: boolean) => h("a", {
+  const libraryLink = (name: string, count: number | string, next: SkillsView, current: boolean) => h("a", {
     href: skillsViewUrl(next), className: "library-tab",
     "aria-current": current ? "page" : undefined,
-  }, name);
+  }, name, " ", h("b", null, count));
   const tabs = selected === null ? h("nav", { className: "library-tabs", "aria-label": "스킬 보관함" },
-    libraryLink(`내 스킬 ${libraryStatus === "ready" ? skills.length : "—"}`, listView, !showPacks),
-    libraryLink(`비공개 팩 ${packTotal ?? "—"}`, packsView, showPacks)) : null;
+    libraryLink("내 스킬", libraryStatus === "ready" ? skills.length : "—", listView, !showPacks),
+    libraryLink("비공개 팩", packTotal ?? "—", packsView, showPacks)) : null;
+  const adding = publishOpen && selected === null && !showPacks;
   const headingActions = document.getElementById("skill-heading-actions");
-  const addSkill = !showPacks && selected === null ? h("button", {
-    type: "button", className: "skill-add", "aria-controls": "skill-publish-tools", "aria-expanded": publishOpen,
-    onClick: () => setPublishOpen(open => !open),
-  }, "+ 스킬 추가") : null;
+  const startAdding = () => setPublishOpen(true);
+  const addSkill = !showPacks && selected === null && !adding ? h("button", { type: "button", className: "k-primary", onClick: startAdding }, "+ 스킬 추가") : null;
   return h("div", null,
     h(AccountLine, { user: phase.user }),
     h(SkillsHeading, { name: !view.full ? "스킬 보관함" : resolved !== null && resolved.skillId === selected ? resolved.name
       : summary?.name ?? (selected === null ? "스킬" : "스킬을 확인하는 중") }),
     headingActions ? createPortal(addSkill, headingActions) : addSkill,
-    !showPacks && h("div", { id: "skill-publish-tools", hidden: !publishOpen || selected !== null },
-      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire })),
-    showPacks && h("div", { className: "skills-library-toolbar" }, tabs),
-    showPacks && h(PrivatePacks, { signal, onUnauthorized: expire, onTotal: setPackTotal }),
-    !showPacks && h("div", { hidden: view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
+    !showPacks && h("div", { id: "skill-publish-tools", hidden: !adding },
+      h(PublishPanel, { signal, onPublished: reload, onOpen: open, onUnauthorized: expire, onClose: () => setPublishOpen(false) })),
+    showPacks && h("div", { className: "library-toolbar" }, tabs),
+    showPacks && h(PrivatePacks, { library: true, signal, onUnauthorized: expire, onTotal: setPackTotal }),
+    !showPacks && h("div", { hidden: adding || view.full && selected !== null, className: selected !== null ? "skills-list-workspace skills-list-workspace--peek" : "skills-list-workspace" },
       h(LibraryPanel, { skills, status: libraryStatus, message: catalog.message, notice, selectedId: selected, signal,
         onReload: reload, onOpen: open, onUnauthorized: expire, view, onViewChange: next => navigate(next, true),
-        activity, tabs, optionsTarget: document.getElementById("skill-view-options") })),
+        activity, tabs, onAdd: startAdding })),
     selected !== null && h(SkillPanel, { key: selected, skillId: selected, summary, signal,
         focusHeading: 0,
         onChanged: reload, onDeleted: deleted, onBack: back, onUnauthorized: expire, onDirtyChange, onResolved,

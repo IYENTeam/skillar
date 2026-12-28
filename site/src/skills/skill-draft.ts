@@ -49,7 +49,7 @@ export function useSkillDraft({ skillId, signal, onUnauthorized, onDirtyChange }
     const draft = { ...current.draft, base: target };
     setDraftState({ ...current, draft, baseline: { ...current.baseline, base: target } });
     if (moved || reviewed) {
-      setNotes([`현재 버전은 리비전 ${target.revision}입니다. 수정 내용은 유지했습니다. 게시하면 이 버전 뒤에 새 버전을 만듭니다.`]);
+      setNotes([`지금 쓰는 버전은 ${target.revision}번째 버전입니다. 수정 내용은 유지했습니다. 게시하면 이 버전 뒤에 새 버전을 만듭니다.`]);
     }
   };
 
