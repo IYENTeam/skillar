@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
 import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
@@ -7,11 +7,13 @@ import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../sk
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
 import { KST_TIME_ZONE, kstActivityWindow } from "../../../local/dashboard/time";
-import { Icon } from "../../../local/dashboard/components/icons";
 import { formatWhen } from "./status";
 import { ACTIVITY_DISABLED_MESSAGE, DashboardRequestError, isActivityDisabled, isUnauthorized, readProfiles } from "./api";
 import { formatRelative } from "../time";
-import { runtimeLabel } from "../../../local/dashboard/views/hosted-sessions";
+import { agentOf, knownAgent, type Agent } from "../agents";
+import { AgentLink, AgentTile } from "../kit/agent-tile";
+import { KitIcon, StateBox } from "../kit/parts";
+import { reducedMotion, tokenMs, useWires, Wires } from "../kit/wires";
 import { readCountingActivity } from "./counting-activity";
 import "./activity-overview.css";
 
@@ -23,13 +25,15 @@ type Overview = Awaited<ReturnType<CloudApi["overview"]>>;
 type Totals = { -readonly [Key in typeof metrics[number][0]]: Overview[Key] };
 type TrendDay = { date: number; counts: { searches: number; reads: number } | null };
 type RecentSession = { source: string; sessionId: string; lastEventMs: number; runtime: string | null; skills: readonly { skillId: string }[] };
-type TopSkill = { key: string; name: string; reads: number; privateId?: string };
+type TopSkill = { key: string; name: string; description: string; reads: number; agents: Map<string, Agent>; privateId?: string };
+type Catalog = ReadonlyMap<string, { name: string; description: string }>;
+const sessionKey = (session: RecentSession) => JSON.stringify([session.source, session.sessionId]);
 type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean; pending: boolean } | { kind: "unavailable" | "pending" | "failed" };
 type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
   | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
-const skillIcons = ["a", "b", "c"].map(key => `/dashboard-art/skill-${key}.png`);
+const topLimit = 3;
 const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
 type Period = "7" | "30" | "90";
@@ -42,26 +46,31 @@ function formatCount(value: number, hasCoverage: boolean, pending: boolean) {
   return hasCoverage || pending ? value.toLocaleString("ko-KR") : "—";
 }
 
-async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, catalogNames: Promise<ReadonlyMap<string, string>>, expire: () => void): Promise<SkillRanking> {
+const namesOf = (catalog: Catalog): ReadonlyMap<string, string> => new Map([...catalog].map(([key, skill]) => [key, skill.name]));
+
+async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, catalogRead: Promise<Catalog>, expire: () => void): Promise<SkillRanking> {
   try {
-    const [usage, names] = await Promise.all([
+    const [usage, catalog] = await Promise.all([
       Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
         profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
       }, signal)))),
-      catalogNames,
+      catalogRead,
     ]);
+    const names = namesOf(catalog);
     const byKey = new Map<string, TopSkill>();
-    for (const result of usage) for (const { skillUri, reads } of result.rows) {
+    for (const result of usage) for (const { skillUri, agent: recorded, reads } of result.rows) {
       if (reads === 0) continue;
       const key = skillKey(skillUri);
       const row = byKey.get(key);
-      if (row) row.reads += reads;
-      else byKey.set(key, { key, reads, name: hostedSkillLabel(skillUri, names), ...(names.has(key) ? { privateId: key } : {}) });
+      const agent = agentOf(recorded);
+      if (row) { row.reads += reads; row.agents.set(agent.id, agent); }
+      else byKey.set(key, { key, reads, name: hostedSkillLabel(skillUri, names), description: catalog.get(key)?.description ?? "",
+        agents: new Map([[agent.id, agent]]), ...(names.has(key) ? { privateId: key } : {}) });
     }
     const pending = usage.some(result => result.coverage === "pending_backfill");
     // Without a counted read, a source still being counted cannot confirm that there were none.
     if (pending && byKey.size === 0) return { kind: "pending" };
-    return { kind: "ready", pending, omitted: usage.some(result => result.omitted === true), rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, skillIcons.length) };
+    return { kind: "ready", pending, omitted: usage.some(result => result.omitted === true), rows: [...byKey.values()].sort((a, b) => b.reads - a.reads || a.name.localeCompare(b.name)).slice(0, topLimit) };
   } catch (error) {
     if (isMetricsUnauthorized(error) || isCatalogUnauthorized(error)) expire();
     return { kind: error instanceof VersionMetricsError && error.status === 403 ? "unavailable" : "failed" };
@@ -94,7 +103,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
   }
   const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
   try {
-    const catalogNames = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill.name])));
+    const catalogRead: Promise<Catalog> = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
     const [result, recentPages, top, names] = await Promise.all([
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {
@@ -103,8 +112,8 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
         const page = await source.sessionIndex.list({ activityWindow: window }, { limit: recentLimit }, signal);
         return page.sessions.map(session => ({ ...session, source: key }));
       })).catch(() => null),
-      readTopSkills(active, days, signal, catalogNames, expire),
-      catalogNames.catch(() => new Map<string, string>()),
+      readTopSkills(active, days, signal, catalogRead, expire),
+      catalogRead.then(namesOf).catch(() => new Map<string, string>()),
     ]);
     const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
     const incompleteDays = new Set(counting.results.flatMap(({ result }) => result.incompleteDays ?? []));
@@ -136,7 +145,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
 export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSignal; onUnauthorized: () => void }) {
   const [period, setPeriod] = useState<Period>("7");
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean; checkedAt: number; historicalUpdated: boolean }>();
+  const [loaded, setLoaded] = useState<{ period: Period; attempt: number; result: Result; excluded: boolean; checkedAt: number; historicalUpdated: boolean; arrived: ReadonlySet<string> }>();
   const current = loaded?.period === period && loaded.attempt === attempt ? loaded : undefined;
   const result = current?.result;
   useEffect(() => {
@@ -158,8 +167,11 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         if (next.pending) historicalUpdated = false;
         if (!next.pending || previousHistoricalRevision === undefined) previousHistoricalRevision = revision;
       }
+      // Only sessions that were not in the previous read of the same period count as just arrived.
+      const known = lastResult?.kind === "ready" && lastResult.recent !== null ? new Set(lastResult.recent.map(sessionKey)) : null;
+      const arrived = new Set(known !== null && next.kind === "ready" ? (next.recent ?? []).map(sessionKey).filter(key => !known.has(key)) : []);
       lastResult = next;
-      setLoaded({ period, attempt, result: next, excluded, checkedAt, historicalUpdated });
+      setLoaded({ period, attempt, result: next, excluded, checkedAt, historicalUpdated, arrived });
     };
     async function load() {
       if (request.aborted) return;
@@ -197,103 +209,186 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
   }, [signal, onUnauthorized, period, attempt]);
   const periodQuery = period === "7" ? "" : `period=${period}&`;
   const now = Date.now();
-  return <section className="activity-overview" aria-labelledby="activity-overview-title">
-    <div className="activity-overview__heading">
-      <div className="activity-overview__hero"><img src="/dashboard-art/overview.png" alt="" /><h1 id="activity-overview-title">활동 개요</h1></div>
-      <label className="activity-overview__period"><Icon name="calendar" size={24} /><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
+  const retry = () => setAttempt(value => value + 1);
+  const notices = result !== undefined && current !== undefined && <>
+    {(result.kind === "mixed" && result.omitted || result.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && <p>{OMITTED_NOTICE}</p>}
+    {(result.kind === "mixed" || result.kind === "ready") && (result.pending
+      ? <p>이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p> : <>
+        {current.historicalUpdated && <p>이전 활동 집계가 반영됐어요.</p>}
+        <p>{formatWhen(current.checkedAt)} 조회 기준이에요. 이후 수신한 기록은 다음 조회에 반영돼요.</p>
+      </>)}
+    {current.excluded && <p>집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
+  </>;
+  return <section className="activity-overview kit" aria-labelledby="activity-overview-title">
+    <div className="k-heading">
+      <h1 id="activity-overview-title">활동 개요</h1>
+      {result?.kind !== "disconnected" && <label className="k-select"><select aria-label="기간 (한국 표준시)" value={period} onChange={event => {
         const next = event.currentTarget.value;
         if (next === "7" || next === "30" || next === "90") {
           setPeriod(next); setAttempt(value => value + 1);
         }
       }}>
         <option value="7">최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option>
-      </select></label>
+      </select></label>}
     </div>
-    {result?.kind !== "mixed" && <dl className="activity-overview__metrics" aria-busy={result === undefined}>
-      {metrics.map(([key, label]) => <div key={key}>
-        <dt>{label}</dt><dd>{result?.kind === "ready" && result.pending
-          ? formatCount(result.totals[key], result.hasCoverage, true)
-          : result?.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
-          ? result.totals[key].toLocaleString("ko-KR")
-          : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}</a>}</dd>
-      </div>)}
-    </dl>}
-    {result?.kind === "mixed" && <dl className="activity-overview__metrics">
-      <div><dt>스킬 검색</dt><dd>{formatCount(result.searches, result.hasCoverage, result.pending)}</dd></div>
-      <div><dt>스킬 읽기</dt><dd>{formatCount(result.reads, result.hasCoverage, result.pending)}</dd></div>
-    </dl>}
-    <div className="activity-overview__status" role="status">
-      {result === undefined && "활동 지표를 불러오는 중…"}
-      {result?.kind === "disconnected" && <>연결된 기기가 없습니다. <a href="/connections/">연결 안내</a></>}
-      {(result?.kind === "mixed" && result.omitted || result?.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && OMITTED_NOTICE}
-      {(result?.kind === "mixed" || result?.kind === "ready") && result.pending && <p className="note">이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p>}
-      {(result?.kind === "mixed" || result?.kind === "ready") && !result.pending && current && <>
-        {current.historicalUpdated && <p className="note">이전 활동 집계가 반영됐어요.</p>}
-        <p className="note">{formatWhen(current.checkedAt)} 조회 기준이에요. 이후 수신한 기록은 다음 조회에 반영돼요.</p>
-      </>}
-      {result?.kind === "unavailable" && "조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요."}
-      {current?.excluded && <p className="note">집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
-      {result?.kind === "disabled" && ACTIVITY_DISABLED_MESSAGE}
-      {result?.kind === "failed" && <>활동 지표를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>}
-    </div>
-    {result?.kind === "ready" && result.hasCoverage && <div className="activity-overview__lower">
-      <section className="activity-overview__panel" aria-labelledby="activity-trend-title">
-        <h2 id="activity-trend-title">활동 추이</h2>
-        {result.hasHistoricalCounts && <p className="note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}
-        {result.trend.every(({ counts }) => counts !== null && counts.searches + counts.reads === 0) ? <p className="note">{result.pending ? "이전 활동을 집계하는 중이라 그래프에 아직 표시할 기록이 없습니다." : "선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다."}</p>
-          : <ActivityTrend trend={result.trend} />}
-      </section>
-      <section className="activity-overview__panel activity-overview__popular" aria-labelledby="activity-popular-title">
-        <div className="activity-overview__heading"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
-        {result.top.kind === "failed" ? <p className="note">스킬 읽기 집계를 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
-          : result.top.kind === "pending" ? <p className="note" role="status">스킬 읽기 집계 준비 중입니다.</p>
-          : result.top.kind === "unavailable" ? <p className="note">스킬 읽기 집계를 조회할 수 없습니다.</p>
-          : result.top.kind === "ready" && (result.top.rows.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</p>
-            : <>
-              {result.top.pending && <p className="note" role="status">새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.</p>}
-              <ul>{result.top.rows.map((skill, index) => <li key={skill.key}>
-                <img src={skillIcons[index]} alt="" />
-                {skill.privateId ? <a href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{skill.name}</a> : <span>{skill.name}</span>}
-                <span>{skill.reads.toLocaleString("ko-KR")}</span>
-              </li>)}</ul>
-            </>)}
-      </section>
-      <section className="activity-overview__panel activity-overview__recent" aria-labelledby="activity-recent-title">
-        <div className="activity-overview__heading">
-          <h2 id="activity-recent-title">최근 세션</h2>
-          <a href={`/sessions/#/sessions${period === "7" ? "" : `?period=${period}`}`}>전체 보기 ↗</a>
-        </div>
-        {result.recent === null ? <p className="note">최근 세션을 불러오지 못했습니다. <button type="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button></p>
-          : result.recent.length === 0 ? <p className="note">{result.pending ? PENDING_EMPTY_NOTICE : "선택 기간에 세션이 없습니다."}</p>
-          : <ul>{result.recent.map(session => {
-            const skillId = session.skills[0]?.skillId;
-            return <li key={JSON.stringify([session.source, session.sessionId])}>
-            <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
-              <strong>{runtimeLabel(session.runtime)}</strong>
-              <span className="activity-overview__session-meta">{skillId === undefined
-                ? <span className="activity-overview__session-skill" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
-                : <span className="activity-overview__session-skill">{hostedSkillLabel(skillId, result.names)}</span>}<time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time></span><span className="activity-overview__recent-arrow" aria-hidden="true">›</span>
-            </a>
-            <span className="activity-overview__recent-icon" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 5h16v14H4zM7 9l3 3-3 3m5 0h4"/></svg>
-            </span>
-          </li>; })}</ul>}
-      </section>
+    {result === undefined ? <StateBox busy>활동 지표를 불러오는 중…</StateBox>
+      : result.kind === "disconnected" ? <FirstConnection />
+      : result.kind === "disabled" ? <StateBox>{ACTIVITY_DISABLED_MESSAGE}</StateBox>
+      : result.kind === "unavailable" ? <StateBox>조회할 수 있는 활동 기록이 없습니다. 연결 및 활동 기록 권한을 확인하세요.</StateBox>
+      : result.kind === "failed" ? <StateBox action={<button type="button" className="k-ctl" onClick={retry}>다시 시도</button>}>활동 지표를 불러오지 못했습니다.</StateBox>
+      : result.kind === "ready" && result.hasCoverage && <ReadStage key={period} result={result} arrived={current?.arrived ?? new Set()} period={period} periodQuery={periodQuery} now={now} onRetry={retry} />}
+    {result !== undefined && result.kind !== "disconnected" && result.kind !== "disabled" && <div className="activity-overview__strip" data-alone={!(result.kind === "ready" && result.hasCoverage) || undefined}>
+      {result.kind === "mixed" ? <dl className="activity-overview__metrics k-box">
+        <div><dt>스킬 검색</dt><dd>{formatCount(result.searches, result.hasCoverage, result.pending)}</dd></div>
+        <div><dt>스킬 읽기</dt><dd>{formatCount(result.reads, result.hasCoverage, result.pending)}</dd></div>
+      </dl> : <dl className="activity-overview__metrics k-box">
+        {metrics.map(([key, label]) => <div key={key}>
+          <dt>{label}</dt><dd>{result.kind === "ready" && result.pending
+            ? formatCount(result.totals[key], result.hasCoverage, true)
+            : result.kind !== "ready" || !result.hasCoverage ? "—" : key !== "searchWithoutRead"
+            ? result.totals[key].toLocaleString("ko-KR")
+            : <a href={`/sessions/#/sessions?${periodQuery}noRead=1`} aria-label={`검색 후 읽기 없음 ${result.totals[key]}개: 세션 보기`}>{result.totals[key].toLocaleString("ko-KR")}<KitIcon name="right" /></a>}</dd>
+        </div>)}
+      </dl>}
+      {result.kind === "ready" && result.hasCoverage && <ActivityTrend trend={result.trend}
+        empty={result.trend.every(({ counts }) => counts !== null && counts.searches + counts.reads === 0)
+          ? result.pending ? "이전 활동을 집계하는 중이라 그래프에 아직 표시할 기록이 없습니다." : "선택 기간에 그래프로 표시할 검색·읽기 기록이 없습니다." : null}
+        historical={result.hasHistoricalCounts} />}
     </div>}
+    <div className="activity-overview__status" role="status">{notices}</div>
   </section>;
 }
 
-function ActivityTrend({ trend }: { trend: TrendDay[] }) {
+/** An account without any connected device: every line is dashed because nothing is connected yet. */
+function FirstConnection() {
+  return <div className="k-first">
+    <div className="k-first__agents">{(["claude", "codex", "cursor"] as const).map(kind => {
+      const agent = knownAgent(kind);
+      return <a key={kind} className="k-first__agent" href={agent.href ?? "/connections/"} aria-label={`${agent.name} 연결하기`}>
+        <AgentTile agent={agent} /><span>{agent.name}</span></a>;
+    })}</div>
+    <svg className="k-first__wires" viewBox="0 0 100 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50C60 50 40 150 100 150M0 150H100M0 250C60 250 40 150 100 150" vectorEffect="non-scaling-stroke" /></svg>
+    <section className="k-box k-first__start" role="status">
+      <img src="/dashboard-art/brand.png" width="92" height="27" alt="skillar." />
+      <h2>쓰는 에이전트를 연결해 보세요</h2>
+      <p>아직 연결된 기기가 없어요. 에이전트 연결과 활동 기록 동의는 따로예요.</p>
+      <a className="k-primary" href="/connections/">연결하기</a>
+    </section>
+  </div>;
+}
+
+/** Agents on the left, the skills they read in the middle, recent sessions on the right. */
+function ReadStage({ result, arrived, period, periodQuery, now, onRetry }: {
+  result: Extract<Result, { kind: "ready" }>; arrived: ReadonlySet<string>; period: Period; periodQuery: string; now: number; onRetry: () => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const skills = result.top.kind === "ready" ? result.top.rows : [];
+  const agents = [...new Map(skills.flatMap(skill => [...skill.agents])).values()];
+  const newest = result.recent?.find(session => arrived.has(sessionKey(session)));
+  const newestSkill = newest?.skills.map(({ skillId }) => skillKey(skillId)).find(key => skills.some(skill => skill.key === key));
+  const newestAgent = newest === undefined ? undefined : agentOf(newest.runtime).id;
+  const landing = newestSkill !== undefined && newestAgent !== undefined && skills.some(skill => skill.key === newestSkill && skill.agents.has(newestAgent))
+    ? { skill: newestSkill, agent: newestAgent, wire: `${newestAgent} ${newestSkill}`, session: sessionKey(newest!) } : null;
+  const [landed, setLanded] = useState<string | null>(null);
+  const linkKey = JSON.stringify(skills.map(skill => [skill.key, [...skill.agents.keys()]]));
+  const wires = useWires(stage, (box, root) => {
+    const tiles = new Map(Array.from(root.querySelectorAll<HTMLElement>(".activity-overview__agents [data-agent]"), node => [node.dataset["agent"], node.querySelector(".k-tile")]));
+    const cards = new Map(Array.from(root.querySelectorAll<HTMLElement>("[data-skill]"), node => [node.dataset["skill"], node]));
+    const shelf = root.querySelector(".activity-overview__shelf");
+    if (!shelf) return [];
+    const edge = box(shelf).left;
+    return skills.flatMap(skill => [...skill.agents.keys()].flatMap((agent, i) => {
+      const tile = tiles.get(agent), card = cards.get(skill.key);
+      if (!tile || !card) return [];
+      const mine = skills.filter(other => other.agents.has(agent));
+      return [{ key: `${agent} ${skill.key}`,
+        from: { x: box(tile).right + 3, y: box(tile).middle + (mine.indexOf(skill) - (mine.length - 1) / 2) * 14 },
+        to: { x: edge, y: box(card).middle + (i - (skill.agents.size - 1) / 2) * 14 } }];
+    }));
+  }, [linkKey]);
+  const drawn = wires.length > 0;
+  useLayoutEffect(() => {
+    if (landing === null || !drawn) return;
+    if (reducedMotion()) { setLanded(landing.session); return; }
+    let live = true;
+    const root = stage.current;
+    const path = Array.from(root?.querySelectorAll<SVGGElement>(".k-wires g") ?? []).find(node => node.dataset["wire"] === landing.wire)?.querySelector("path");
+    if (!root || !path) { setLanded(landing.session); return; }
+    const chip = document.createElement("span");
+    chip.className = "k-fly"; chip.setAttribute("aria-hidden", "true");
+    chip.textContent = skills.find(skill => skill.key === landing.skill)?.name ?? "";
+    root.append(chip);
+    const length = path.getTotalLength(), half = chip.offsetWidth / 2;
+    const at = (progress: number, lift: number) => {
+      const point = path.getPointAtLength(length * (1 - progress));
+      return `translate(${point.x - half}px,${point.y - 19 + lift}px)`;
+    };
+    void (async () => {
+      await chip.animate([{ transform: at(0, 0), opacity: 0 }, { transform: at(0, -8), opacity: 1 }], { duration: tokenMs("--t-lift"), fill: "forwards" }).finished;
+      await chip.animate(Array.from({ length: 13 }, (_, i) => ({ transform: at(i / 12, -8 * (1 - i / 12)) })), { duration: tokenMs("--t-carry"), easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }).finished;
+      if (!live) return;
+      chip.remove();
+      setLanded(landing.session);
+      Array.from(root.querySelectorAll<HTMLElement>(".activity-overview__agents [data-agent]")).find(node => node.dataset["agent"] === landing.agent)?.querySelector(".k-tile")
+        ?.animate([{ transform: "scale(1)" }, { transform: "scale(1.1)" }, { transform: "scale(.97)" }, { transform: "scale(1)" }], { duration: tokenMs("--t-search"), easing: "ease-out" });
+    })().catch((error: unknown) => { if (!(error instanceof DOMException && error.name === "AbortError")) throw error; });
+    return () => { live = false; chip.remove(); };
+  }, [landing?.session, drawn]);
+  const hot = landing !== null && landed === landing.session ? landing : null;
+  return <div className="activity-overview__stage" ref={stage}>
+    <Wires wires={wires.map(wire => wire.key === hot?.wire ? { ...wire, hot: true } : wire)} />
+    <section className="activity-overview__agents" aria-label="스킬을 읽은 에이전트">
+      {agents.map(agent => <AgentLink key={agent.id} agent={agent}>{hot?.agent === agent.id &&
+        <span key="got" className="k-got">{skills.find(skill => skill.key === hot.skill)?.name}</span>}</AgentLink>)}
+    </section>
+    <section className="activity-overview__under" aria-labelledby="activity-popular-title">
+      <div className="activity-overview__shelf">
+        <div className="k-colhead"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
+        {result.top.kind === "failed" ? <StateBox action={<button type="button" className="k-ctl" onClick={onRetry}>다시 시도</button>}>스킬 읽기 집계를 불러오지 못했습니다.</StateBox>
+          : result.top.kind === "pending" ? <StateBox>스킬 읽기 집계 준비 중입니다.</StateBox>
+          : result.top.kind === "unavailable" ? <StateBox>스킬 읽기 집계를 조회할 수 없습니다.</StateBox>
+          : result.top.kind === "ready" && (skills.length === 0 ? <StateBox>{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</StateBox>
+            : <>
+              {result.top.pending && <p className="k-note" role="status">새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.</p>}
+              <ul>{skills.map(skill => {
+                const body = <><i className="k-doc"><KitIcon name="doc" size={20} /></i>
+                  <span className="k-card__text"><strong>{skill.name}</strong>{skill.description !== "" && <small>{skill.description}</small>}</span>
+                  <span className="k-card__count">{skill.reads.toLocaleString("ko-KR")}</span></>;
+                const card = { className: `k-card${hot?.skill === skill.key ? " is-hot" : ""}`, "data-skill": skill.key };
+                return <li key={skill.key}>{skill.privateId ? <a {...card} href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{body}</a> : <div {...card}>{body}</div>}</li>;
+              })}</ul>
+            </>)}
+      </div>
+    </section>
+    <section className="activity-overview__recent" aria-labelledby="activity-recent-title">
+      <div className="k-colhead"><h2 id="activity-recent-title">최근 세션</h2>
+        <a href={`/sessions/#/sessions${period === "7" ? "" : `?period=${period}`}`}>전체 보기 ↗</a></div>
+      {result.recent === null ? <StateBox action={<button type="button" className="k-ctl" onClick={onRetry}>다시 시도</button>}>최근 세션을 불러오지 못했습니다.</StateBox>
+        : result.recent.length === 0 ? <StateBox>{result.pending ? PENDING_EMPTY_NOTICE : "선택 기간에 세션이 없습니다."}</StateBox>
+        : <ul>{result.recent.map(session => {
+          const skillId = session.skills[0]?.skillId;
+          const agent = agentOf(session.runtime);
+          return <li key={sessionKey(session)} data-arrived={arrived.has(sessionKey(session)) || undefined}>
+            <a href={`/sessions/#/sessions?${periodQuery}peek=${encodeURIComponent(`${session.source}/${session.sessionId}`)}`}>
+              <AgentTile agent={agent} /><strong>{agent.name}</strong>
+              <time dateTime={new Date(session.lastEventMs).toISOString()} title={formatWhen(session.lastEventMs)}>{formatRelative(session.lastEventMs, now)}</time>
+              <span className="activity-overview__session-meta">{skillId === undefined
+                ? <span className="activity-overview__session-skill" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
+                : <><i className="k-doc"><KitIcon name="doc" size={20} /></i><span className="activity-overview__session-skill">{hostedSkillLabel(skillId, result.names)}</span></>}</span>
+            </a></li>; })}</ul>}
+    </section>
+  </div>;
+}
+
+function ActivityTrend({ trend, empty, historical }: { trend: TrendDay[]; empty: string | null; historical: boolean }) {
+  const [table, setTable] = useState(false);
   const peak = Math.max(1, ...trend.flatMap(({ counts }) => counts ? [counts.searches, counts.reads] : []));
   const step = Math.ceil(peak / 4);
   const tickCount = Math.ceil(peak / step);
   const ticks = Array.from({ length: tickCount + 1 }, (_, level) => level * step);
   const unit = tickCount * step;
-  const left = 5;
-  const right = 97;
-  const bottom = 100;
-  const x = (index: number) => left + (right - left) * (index + .5) / trend.length;
-  const y = (value: number) => bottom - 95 * value / unit;
+  const x = (index: number) => 100 * (index + .5) / trend.length;
+  const y = (value: number) => 100 - 96 * value / unit;
   const series = (["searches", "reads"] as const).map(key => {
     const runs: { x: number; y: number }[][] = [];
     trend.forEach(({ counts }, index) => {
@@ -301,38 +396,40 @@ function ActivityTrend({ trend }: { trend: TrendDay[] }) {
       if (!trend[index - 1]?.counts) runs.push([]);
       runs.at(-1)!.push({ x: x(index), y: y(counts[key]) });
     });
-    const paths = runs.filter(points => points.length > 1).map(points => {
-      // Horizontal control handles keep the curve between adjacent measured values.
-      const line = points.map((p, i) => {
-        const prev = points[i - 1];
-        if (!prev) return `M ${p.x} ${p.y}`;
-        const middle = (prev.x + p.x) / 2;
-        return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
-      }).join(" ");
-      return { line, area: `${line} L ${points.at(-1)!.x} ${bottom} H ${points[0]!.x} Z` };
-    });
-    return { key, points: runs.filter(run => trend.length <= 7 || run.length === 1).flat(), paths };
+    // Horizontal control handles keep the curve between adjacent measured values.
+    const lines = runs.filter(points => points.length > 1).map(points => points.map((p, i) => {
+      const prev = points[i - 1];
+      if (!prev) return `M ${p.x} ${p.y}`;
+      const middle = (prev.x + p.x) / 2;
+      return `C ${middle} ${prev.y}, ${middle} ${p.y}, ${p.x} ${p.y}`;
+    }).join(" "));
+    return { key, lines, points: runs.filter(run => trend.length <= 7 || run.length === 1).flat() };
   });
   const labels = trend.map((day, index) => ({ ...day, index }))
-    .filter(({ index }) => index % Math.ceil(trend.length / 7) === 0 || index === trend.length - 1);
-  return <div className="activity-overview__chart">
-    <p className="activity-overview__legend"><span>검색</span><span>읽기</span></p>
-    {trend.some(day => day.counts === null) && <p className="note">그래프의 빈 구간과 표의 —는 집계할 수 없는 날짜입니다.</p>}
-    <div className="activity-overview__plot" aria-hidden="true">
-      <svg viewBox="0 0 100 105" preserveAspectRatio="none">
-        {ticks.map(tick => <line key={tick} x1={left} x2={right} y1={y(tick)} y2={y(tick)} />)}
-        {series.flatMap(({ key, paths }) => paths.map(({ area }, i) => <path key={`${key}-${i}`} className={`trend-area trend-${key}`} d={area} />))}
-        {series.flatMap(({ key, paths }) => paths.map(({ line }, i) => <path key={`${key}-${i}`} className={`trend-line trend-${key}`} d={line} vectorEffect="non-scaling-stroke" />))}
-      </svg>
-      {series.flatMap(({ key, points }) => points.map((point, index) =>
-        <span key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y / 1.05}%` }} />))}
-      {ticks.map(tick => <span key={tick} className="trend-value" style={{ top: `${y(tick) / 1.05}%` }}>{tick}</span>)}
-      {labels.map(({ index, date }) => <span key={date} className="trend-date" style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "")}</span>)}
-    </div>
-    <details className="activity-overview__chart-data"><summary aria-label="일별 활동 수 보기">표 보기</summary>
-      <table><thead><tr><th scope="col">날짜</th><th scope="col">스킬 검색</th><th scope="col">스킬 읽기</th></tr></thead>
-        <tbody>{trend.map(day => <tr key={day.date}><th scope="row">{dayFormat.format(day.date)}</th><td>{day.counts?.searches ?? "—"}</td><td>{day.counts?.reads ?? "—"}</td></tr>)}</tbody>
-      </table>
-    </details>
-  </div>;
+    .filter(({ index }) => index % Math.ceil(trend.length / 7) === 0);
+  return <section className="activity-overview__chart k-box" aria-labelledby="activity-trend-title">
+    <div className="activity-overview__chart-head"><h2 id="activity-trend-title">활동 추이</h2>
+      {empty === null && <><p className="activity-overview__legend"><span>검색</span><span>읽기</span></p>
+        <button type="button" className="k-text" aria-expanded={table} aria-controls="activity-trend-table" aria-label="일별 활동 수 보기" onClick={() => setTable(open => !open)}>표 보기<KitIcon name="right" /></button></>}</div>
+    {historical && <p className="k-note">이전 집계 전용 활동은 위 건수에 포함되며 이 그래프에는 표시되지 않습니다.</p>}
+    {empty !== null ? <p className="k-note">{empty}</p> : <>
+      {trend.some(day => day.counts === null) && <p className="k-note">그래프의 빈 구간과 표의 —는 집계할 수 없는 날짜입니다.</p>}
+      <div className="activity-overview__plot" aria-hidden="true">
+        <div className="trend-values">{ticks.map(tick => <span key={tick} style={{ top: `${y(tick)}%` }}>{tick}</span>)}</div>
+        <div className="trend-area">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            {ticks.map(tick => <line key={tick} x1={0} x2={100} y1={y(tick)} y2={y(tick)} />)}
+            {series.flatMap(({ key, lines }) => lines.map((line, i) => <path key={`${key}-${i}`} className={`trend-line trend-${key}`} d={line} vectorEffect="non-scaling-stroke" />))}
+          </svg>
+          {series.flatMap(({ key, points }) => points.map((point, index) =>
+            <i key={`${key}-${index}`} className={`trend-point trend-${key}`} style={{ left: `${point.x}%`, top: `${point.y}%` }} />))}
+        </div>
+        <div className="trend-dates">{labels.map(({ index, date }) => <span key={date} style={{ left: `${x(index)}%` }}>{dayFormat.format(date).replace(/\s/g, "").replace(/\.$/, "").replace(".", "/")}</span>)}</div>
+      </div>
+      <div id="activity-trend-table" className="activity-overview__table" hidden={!table}>
+        <table><caption className="sr-only">일별 활동 수</caption><thead><tr><th scope="col">날짜</th><th scope="col">스킬 검색</th><th scope="col">스킬 읽기</th></tr></thead>
+          <tbody>{trend.map(day => <tr key={day.date}><th scope="row">{dayFormat.format(day.date)}</th><td>{day.counts?.searches ?? "—"}</td><td>{day.counts?.reads ?? "—"}</td></tr>)}</tbody>
+        </table>
+      </div></>}
+  </section>;
 }
