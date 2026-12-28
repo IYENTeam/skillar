@@ -1,0 +1,116 @@
+/* Redesign tokens (IYEN-280): tokens.css and extra.css of the approved design.
+   Scoped to the signed-in shell; the landing and login move in their own stages. */
+@font-face {
+  font-family: Pre;
+  src: url('./fonts/PretendardVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+body.dashboard-top-tabs {
+  --ink: #16191d;
+  --ink-hover: #2f353c;
+  --on-dark: #ffffff;
+  --sub: #4b535c;
+  --quiet: #5f6871;
+  --hot: #c6745e;
+  --hot-ink: #863a28;
+  --hot-ink-hover: #6e2d1e;
+  --blush: #fbede8;
+  --surface: #ffffff;
+  --surface-dim: #f6f8f9;
+  --surface-code: #f3f5f7;
+  --surface-field: #eef1f3;
+  --under: #dde4e9;
+  --line: #dfe4e8;
+  --line-card: #d9dfe4;
+  --line-panel: #d5dce1;
+  --wire: #c3ccd3;
+  --port: #b3bec6;
+  --ground: #f0f3f5;
+  --text-screen: 28px;
+  --text-card: 17px;
+  --text-label: 16px;
+  --text-small: 14px;
+  --weight-title: 680;
+  --weight-button: 650;
+  --weight-label: 600;
+  --track-title: -.02em;
+  --r-card: 14px;
+  --r-panel: 26px;
+  --r-button: 11px;
+  --r-button-small: 9px;
+  --shadow-card: 0 1px 3px #16191d14, 0 11px 18px -11px #1c2b3a45;
+  --shadow-panel: 0 2px 3px #16191d14, 0 26px 38px -22px #1c2b3a59;
+  --shadow-lifted: 0 14px 22px -10px #1c2b3a66;
+  --t-lift: 67ms;
+  --line-control: #808b95;
+  --on-ink: #ffffff;
+  --t-state: 180ms;
+  --font: Pre, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+
+  /* Screens that have not moved yet read their colours from the new tokens. */
+  --bg: var(--ground);
+  --muted: var(--quiet);
+  --accent: var(--hot-ink);
+  --on-accent: var(--on-ink);
+  --code-bg: var(--surface-code);
+  --code-ink: var(--ink);
+  --code-muted: var(--quiet);
+  --syntax: var(--hot-ink);
+  --border: var(--line-control);
+  --rule: var(--line);
+  --dash-paper: var(--ground);
+  --dash-panel: var(--surface);
+  --dash-ink: var(--ink);
+  --dash-muted: var(--quiet);
+  --dash-line: var(--line-card);
+  --dash-accent: var(--hot-ink);
+  --dash-font: var(--font);
+  --lf-ring: var(--hot);
+}
+:root[data-theme="dark"] body.dashboard-top-tabs {
+  --ink:#f1f3f5;
+  --ink-hover:#d9dee3;
+  --on-ink:#16191d;
+  --sub:#c3cad1;
+  --quiet:#9ea7b0;
+  --hot:#d58770;
+  --hot-ink:#f2ae98;
+  --blush:#35231e;
+  --surface:#1a1e22;
+  --surface-dim:#171b1e;
+  --surface-field:#22272c;
+  --surface-code:#20252a;
+  --line:#2b3137;
+  --line-card:#333a41;
+  --line-panel:#30373d;
+  --line-control:#6d7882;
+  --wire:#4a545d;
+  --ground:#0f1215;
+  --shadow-card:0 1px 3px #0006,0 11px 18px -11px #000a;
+  --shadow-panel:0 2px 3px #0006,0 26px 38px -22px #000c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body.dashboard-top-tabs {
+    --ink:#f1f3f5;
+    --ink-hover:#d9dee3;
+    --on-ink:#16191d;
+    --sub:#c3cad1;
+    --quiet:#9ea7b0;
+    --hot:#d58770;
+    --hot-ink:#f2ae98;
+    --blush:#35231e;
+    --surface:#1a1e22;
+    --surface-dim:#171b1e;
+    --surface-field:#22272c;
+    --surface-code:#20252a;
+    --line:#2b3137;
+    --line-card:#333a41;
+    --line-panel:#30373d;
+    --line-control:#6d7882;
+    --wire:#4a545d;
+    --ground:#0f1215;
+    --shadow-card:0 1px 3px #0006,0 11px 18px -11px #000a;
+    --shadow-panel:0 2px 3px #0006,0 26px 38px -22px #000c;
+  }
+}

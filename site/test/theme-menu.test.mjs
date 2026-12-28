@@ -5,12 +5,13 @@ import test from "node:test";
 
 const page = (path) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
 
-// 테마 메뉴는 기본 닫힘: display 지정이 [hidden]의 UA 규칙을 덮어쓰는 회귀 방지(실인증 리뷰 d).
-test("theme menu stays closed on load: hidden attribute beats the display rule", () => {
-  for (const path of ["skills/index.html", "connections/index.html", "dashboard/index.html"]) {
+// 프로필 메뉴 안에서 테마 3개를 바로 고른다. 선택 표시는 shell.ts가 모든 로그인 화면에서 맞춘다.
+test("every signed-in page offers the three themes and loads the script that applies them", () => {
+  for (const path of ["skills/index.html", "connections/index.html", "dashboard/index.html", "sessions/index.html"]) {
     const html = page(path);
-    assert.ok(html.includes('id="theme-menu"') && /id="theme-menu"[^>]*\shidden/.test(html), `${path}: theme-menu가 hidden으로 시작해야 합니다`);
+    for (const theme of ["system", "light", "dark"]) assert.ok(html.includes(`data-theme-value="${theme}"`), `${path}: ${theme}`);
+    assert.ok(html.includes('src="/src/shell.ts"'), `${path}: shell.ts`);
+    assert.ok(html.includes('action="/auth/logout"'), `${path}: 로그아웃`);
   }
-  const css = page("src/shell.css");
-  assert.ok(css.includes(".theme-picker__menu[hidden]"), "shell.css에 [hidden] 우선 규칙이 필요합니다");
+  assert.ok(page("src/shell.ts").includes("skillar-theme"));
 });
