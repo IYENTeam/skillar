@@ -61,6 +61,8 @@
 
 @media (max-width: 700px) {
   .dashboard-top-tabs.hosted-screen .kit .hs-count { width: 100%; margin-left: 0; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-bar > .k-select { min-width: 0; max-width: calc(50% - 5px); }
+  .dashboard-top-tabs.hosted-screen .kit .hs-bar select { width: 100%; padding-right: 32px; font-size: var(--text-small); }
   .dashboard-top-tabs.hosted-screen .kit .hs-table thead { display: none; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr::after { content: none; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr { grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 4px 12px; padding: 12px 14px; }
