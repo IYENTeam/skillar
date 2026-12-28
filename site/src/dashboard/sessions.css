@@ -1,0 +1,110 @@
+@import "../kit/kit.css";
+
+/* Session list and detail (IYEN-280). The sessions page keeps the app's account panels; only the hosted screens are restyled. */
+.dashboard-top-tabs.hosted-screen .kit :is(.k-chip) { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; gap: 6px; padding: 0 10px; border: 1px solid var(--line-card); border-radius: var(--r-pill); background: var(--surface); font-size: var(--text-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.dashboard-top-tabs.hosted-screen .kit .hs-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-shortcut { display: flex; gap: 8px; align-items: center; min-height: 40px; color: var(--sub); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-chip { display: inline-flex; gap: 8px; align-items: center; }
+.dashboard-top-tabs.hosted-screen .kit .hs-count { margin-left: auto; color: var(--quiet); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-partial { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 14px; font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-loading { display: grid; gap: 14px; margin-top: 14px; }
+
+.dashboard-top-tabs.hosted-screen .kit .hs-table { display: block; width: 100%; margin-top: 14px; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table :is(thead, tbody) { display: grid; gap: 10px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tr { position: relative; display: grid; grid-template-columns: 44px 150px 140px 100px 46px 46px minmax(0, 1fr) 16px; gap: 14px; align-items: center; padding: 0 16px; border: 1px solid transparent; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table :is(th, td) { display: block; min-width: 0; height: auto; padding: 0; border: 0; background: none; text-align: left; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table th { min-height: 24px; color: var(--quiet); font: 400 var(--text-small)/1.5 var(--font); white-space: nowrap; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr { min-height: 70px; padding-block: 8px; background: var(--surface); border-color: var(--line-card); border-radius: var(--r-card); box-shadow: var(--shadow-card); cursor: pointer; transition: transform var(--t-lift), border-color var(--t-state); }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr:hover { transform: translateY(-2px); border-color: var(--hot); }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr:focus-within { border-color: var(--hot); }
+.dashboard-top-tabs.hosted-screen .kit .k-chip .k-doc svg { width: 14px; height: 14px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tr::after { content: ""; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr::after { content: "›" / ""; color: var(--quiet); font-size: 20px; text-align: right; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .k-tile { width: 44px; height: 44px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .hs-agent strong { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-dense); }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink::after { content: ""; position: absolute; inset: 0; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .hs-src { overflow: hidden; color: var(--sub); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .hs-num { font-weight: var(--weight-title); font-size: 17px; font-variant-numeric: tabular-nums; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .hs-num[data-zero] { color: var(--quiet); font-weight: 400; }
+.dashboard-top-tabs.hosted-screen .kit .hs-table .hs-skills { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.dashboard-top-tabs.hosted-screen .kit .hs-pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 14px; color: var(--sub); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-rows { color: var(--quiet); font-size: var(--text-small); text-align: right; }
+
+.dashboard-top-tabs.hosted-screen .kit .hs-back { min-height: 40px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-head { display: flex; gap: 16px; align-items: center; margin-top: 6px; padding: 16px 20px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-head > div { min-width: 0; }
+.dashboard-top-tabs.hosted-screen .kit .hs-head > .k-tile { width: 44px; height: 44px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-detail-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--sub); font-size: var(--text-small); overflow-wrap: anywhere; }
+.dashboard-top-tabs.hosted-screen .kit .hs-head .hs-sum { display: flex; gap: 24px; margin-left: auto; flex: none; }
+.dashboard-top-tabs.hosted-screen .kit .hs-sum span { display: grid; text-align: center; color: var(--quiet); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-sum b { color: var(--ink); font-size: 28px; line-height: 1.2; }
+.dashboard-top-tabs.hosted-screen .kit .hs-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; margin-top: 22px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-detail-grid > section { min-width: 0; }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline { position: relative; display: grid; gap: 10px; padding-left: 26px; margin-bottom: 14px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline::before { content: ""; position: absolute; left: 8px; top: 28px; bottom: 28px; width: 2.5px; background: var(--wire); }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline li { position: relative; }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline-date { margin: 0 0 8px; color: var(--quiet); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline li > button { position: relative; display: grid; grid-template-columns: 76px 112px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; height: auto; min-height: 56px; margin: 0; padding: 0 16px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink); font: 400 16px/1.5 var(--font); text-align: left; cursor: pointer; }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline li > button::before { content: ""; position: absolute; left: -23px; top: 50%; width: 11px; height: 11px; margin-top: -6px; border: 2px solid var(--port); border-radius: 50%; background: var(--surface); }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline li > button[aria-pressed="true"] { border-color: var(--hot); background: var(--blush); }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline li > button[aria-pressed="true"]::before { border-color: var(--hot); background: var(--hot); }
+.dashboard-top-tabs.hosted-screen .kit .hs-timeline time { font: 400 var(--text-small)/1.5 var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--sub); }
+.dashboard-top-tabs.hosted-screen .kit .hs-event-badge { display: inline-flex; gap: 6px; align-items: center; color: var(--sub); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-event-badge svg { width: 16px; height: 16px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-event-text { font-size: var(--text-dense); overflow-wrap: anywhere; }
+.dashboard-top-tabs.hosted-screen .kit .hs-event-kind { margin-top: 10px; }
+.dashboard-top-tabs.hosted-screen .kit .hs-inline { margin-top: 6px; padding: 12px 14px; border-color: var(--hot); }
+.dashboard-top-tabs.hosted-screen .kit .hs-unknown { color: var(--quiet); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .hs-endlink { margin-top: 18px; }
+
+@media (max-width: 700px) {
+  .dashboard-top-tabs.hosted-screen .kit .hs-count { width: 100%; margin-left: 0; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table thead { display: none; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr::after { content: none; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table tbody tr { grid-template-columns: 44px minmax(0, 1fr) auto auto; gap: 4px 12px; padding: 12px 14px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-mark { grid-area: 1 / 1 / span 2; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-agent { grid-area: 1 / 2; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-when { grid-area: 1 / 3 / auto / span 2; justify-self: end; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { min-height: 24px; font-size: var(--text-small); }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-src { grid-area: 2 / 2; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table td.hs-num { grid-row: 2; font-size: var(--text-small); }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-num::before { content: attr(data-label); margin-right: 4px; color: var(--quiet); font-weight: 400; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-read { grid-column: 1 / -1; margin-top: 4px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-back { min-height: 44px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-head { flex-wrap: wrap; padding: 14px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-head .hs-sum { width: 100%; margin: 0; justify-content: space-around; padding-top: 8px; border-top: 1px solid var(--line); }
+  .dashboard-top-tabs.hosted-screen .kit .hs-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-timeline li > button { grid-template-columns: 72px minmax(0, 1fr); gap: 2px 10px; padding: 8px 12px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-event-text { grid-column: 2; }
+}
+/* The page stylesheet sizes headings on the account pages; the session name follows the screen heading. */
+.dashboard-top-tabs.hosted-screen .kit .hs-head h1 { margin: 0; font-size: var(--text-screen); line-height: 1.25; }
+
+/* Session report: the shared trace view, drawn like the approved report only inside the hosted page. */
+.dashboard-top-tabs.hosted-screen .kit .trace { display: block; min-width: 0; }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary { margin-top: 6px; padding: 16px 20px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary__title { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary .k-tile { width: 44px; height: 44px; }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary .trace__title { margin: 0; font-size: var(--text-screen); line-height: 1.25; }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary .trace__title code { color: var(--ink); font: inherit; }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary__line { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; color: var(--sub); font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit .trace-summary__reads { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dashboard-top-tabs.hosted-screen .kit .event-console__split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; height: auto; min-height: 0; margin-top: 22px; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .kit .event-console__tree { min-width: 0; height: auto; max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; }
+.dashboard-top-tabs.hosted-screen .kit .event-console__heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding: 0; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .kit .event-console__tree ol { display: grid; gap: 8px; }
+.dashboard-top-tabs.hosted-screen .kit .event-console__tree .trace-event-row { min-height: 52px; padding: 0 16px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); }
+.dashboard-top-tabs.hosted-screen .kit .event-console__tree .trace-event-row[aria-selected="true"] { border-color: var(--hot); background: var(--blush); }
+.dashboard-top-tabs.hosted-screen .kit .event-console__inspector { min-width: 0; height: auto; overflow: visible; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .kit .event-inspector:not([hidden]) { height: auto; padding: 18px 20px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+@media (max-width: 1023px) {
+  .dashboard-top-tabs.hosted-screen .kit .event-console__split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .dashboard-top-tabs.hosted-screen .kit .trace-summary { padding: 14px; }
+}
+/* The shared local views carry their own surface colours; the report takes the page's. */
+body.dashboard-top-tabs.hosted-screen { --page-surface: var(--surface); --page-line: var(--line); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report, .dashboard-top-tabs.hosted-screen .kit.hs-report .pe-console { --surface: var(--page-surface); --line: var(--page-line); }

@@ -144,6 +144,8 @@ export function App({ embedded = false }: AppOptions = {}) {
   // cloud 모드의 세션 목록은 D1 평문 색인(sessionIndex)으로 그린다. 상세(trace)는 기존 리포트 경로 그대로다.
   const hostedConfigured = useHostedConfigured();
   const hostedList = route.view === "sessions" && api.mode === "cloud" && embedded === true && hostedConfigured;
+  // The hosted report has its own back link; the local shell's tabs and session picker stay on the desktop.
+  const hostedReport = route.view === "trace" && api.mode === "cloud" && embedded === true && hostedConfigured;
   const Header = embedded ? "div" : "header";
   const Content = embedded || route.view === "sessions" || route.view === "trace" ? "div" : "main";
   useLayoutEffect(() => {
@@ -226,7 +228,7 @@ export function App({ embedded = false }: AppOptions = {}) {
   if (live.invalidated) return <p role="status">클라우드 활동 기록을 볼 수 없습니다. 다시 로그인하거나 출처를 선택해 주세요.</p>;
   return (
     <LocalShell {...props} automation={<AutomatedToggle route={route} navigate={navigate} live={live} />}>
-      {embedded && !(hostedList) && <Header className="top local-top">
+      {embedded && !hostedList && !hostedReport && <Header className="top local-top">
         <div className="wrap top__row">
           <nav className="tabs local-tabs" role="tablist" aria-label="화면 선택" onKeyDown={(event) => {
             const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('[role="tab"]'));
@@ -274,13 +276,14 @@ export function App({ embedded = false }: AppOptions = {}) {
         aria-label={embedded ? `${VIEW_LABEL[activeTab]} 기록` : undefined}>
         <div id={embedded ? undefined : "skillar-local-panel"}>
         {(route.view === "sessions" || route.view === "trace") && (
-          <div className={route.view === "trace" ? embedded ? "sessions-detail" : "pe-trace-page"
+          <div className={hostedReport ? "kit hs-report" : route.view === "trace" ? embedded ? "sessions-detail" : "pe-trace-page"
             : api.mode === "cloud" && !hostedList ? "pe-sessions-region pe-cloud" : "pe-sessions-region"}>
             {hostedList && <HostedSessionsView {...props} />}
-            {!hostedList && (embedded || route.view === "sessions") && <div className={route.view === "trace" ? "sessions-detail__list" : undefined}>
+            {!hostedList && !hostedReport && (embedded || route.view === "sessions") && <div className={route.view === "trace" ? "sessions-detail__list" : undefined}>
               <SessionsView {...props} detail={route.view === "trace"} onRows={setSessionRows} />
             </div>}
             {!hostedList && route.view === "sessions" && route.peek && <SessionPeek {...props} rows={sessionRows} />}
+            {hostedReport && <a className="k-text hs-back" href={buildHash({ ...route, view: "sessions", sessionId: undefined, event: undefined })}>← 세션으로 돌아가기</a>}
             {route.view === "trace" && <TraceView {...props} key={route.sessionId} />}
           </div>
         )}

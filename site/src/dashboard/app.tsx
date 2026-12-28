@@ -1,5 +1,5 @@
 import { updateProfileInitials } from "./profile-initials";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardProfile, DashboardProfiles, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
 import { configureApi } from "../../../local/dashboard/api";
 import { createCloudApi } from "../../../local/dashboard/cloud";
@@ -7,6 +7,9 @@ import type { CloudApi } from "../../../local/dashboard/cloud";
 import { App as LocalViews } from "../../../local/dashboard/main";
 import { UploadOffEmpty } from "../../../local/dashboard/views/sessions";
 import { configureHostedSources } from "../../../local/dashboard/views/hosted-sessions";
+import { agentOf } from "../agents";
+import { AgentTile } from "../kit/agent-tile";
+import "./sessions.css";
 import type { SessionUser } from "../../lib/account.ts";
 import { ACTIVITY_DISABLED_MESSAGE, describeFailure, failureOf, isActivityDisabled, isUnauthorized, readProfiles, readSession } from "./api";
 import type { SessionState } from "./api";
@@ -152,6 +155,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         api: createCloudApi({ deviceId: profile.deviceId, sourceDomain: profile.sourceDomain, label }, { signal, onUnauthorized }) };
     });
     configureHostedSources({
+      agent: runtime => { const agent = agentOf(runtime); return { name: agent.name, tile: createElement(AgentTile, { agent }) }; },
       sources: apis.map(item => ({ key: item.key, label: item.label, index: item.api.sessionIndex })),
     });
     return () => { configureHostedSources(undefined); for (const item of apis) item.api.dispose(); };
