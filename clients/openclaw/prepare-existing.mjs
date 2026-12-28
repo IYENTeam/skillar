@@ -29,6 +29,7 @@ It contains no MCP registration, OAuth bridge, token or remote workflow catalog.
 Keep this host's existing mcp.servers.skillar connection, endpoint, authentication,
 tool filter and event-log configuration. Follow that connection's own login or
 credential management instructions; do not run the default OAuth bridge login.
+To receive ordered multi-skill read plans over an existing connection, add the request header Skillar-Discovery-Version: 1 to that mcp.servers.skillar registration.
 
 Prerequisite: the existing connection exposes search_skills (with current_task and
 next_action), load_skill and read_skill_file. Probe it with openclaw mcp probe skillar --json. Installation does

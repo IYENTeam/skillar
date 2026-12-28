@@ -104,6 +104,8 @@ follow your OpenClaw version's supported update commands.
 openclaw plugins uninstall skillar-openclaw
 ```
 
+`mcp-remote` stores a sign-in under the server URL and request headers. An update that adds the `Skillar-Discovery-Version: 1` header therefore needs one new sign-in: run the `--login` command again after updating the plugin. The new sign-in creates a new connection: assign your private skills to it again in [스킬 배정 관리](https://skillar.sh/connections/?assign=1), because search does not return them until you do. The old connection is not removed automatically; revoke it (해제) on the same page.
+
 Use the same profile/state directory as installation. The OAuth cache is
 separate; delete only that profile's `skillar/auth` directory if you also intend
 to discard its login. Leave unrelated plugins, settings and workspace files.
@@ -113,3 +115,5 @@ runtime. The bridge avoids depending on the host's native HTTP OAuth behavior.
 See OpenClaw's [bundle contract](https://docs.openclaw.ai/plugins/bundles),
 [internal hooks](https://docs.openclaw.ai/automation/hooks) and
 [skills](https://docs.openclaw.ai/tools/skills).
+
+To receive ordered multi-skill read plans over an existing connection, add the request header Skillar-Discovery-Version: 1 to that mcp.servers.skillar registration.

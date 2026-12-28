@@ -133,7 +133,8 @@ test("a single automatic recommendation reads exactly its pinned skill once", as
   assert.equal(response.status, 200);
   assert.equal((await response.json()).skill.contents[0].text, "Review guidance");
   assert.deepEqual(calls, [
-    { serverId: "skillar", name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the diff" } },
+    { serverId: "skillar", name: "search_skills", arguments: { current_task: "Review a pull request", next_action: "Inspect the diff" },
+      _meta: { "sh.skillar/discovery-version": 1 } },
     { serverId: "skillar", uri, _meta: { "app.skillar/traceId": "trace" } },
   ]);
 });
@@ -324,3 +325,48 @@ for (const failure of ["load", "second read"]) {
     assert.deepEqual(reads, members.map(({ uri }) => uri));
   });
 }
+
+test("a set whose second skill fails applies nothing and retries the same references", async () => {
+  const ref = (name) => ({ uri: `skill://private/${name}/v/SKILL.md`, digest: `sha256:${name}` });
+  const skills = ["first", "second"].map(name => ({ ...ref(name), invocation: "automatic" }));
+  const read_plan = ["first", "second"].map(name => ({ step_id: name, before_action: `Use ${name}`, required: [ref(name)] }));
+  const calls = [], reads = [];
+  let retrying = false;
+  const session = await browser("ready", () => assert.fail("unexpected wait"), {
+    callTool: async ({ name }) => {
+      calls.push(name);
+      return { structuredContent: { recommendation: { kind: "set", skills, reason: "Both." }, discovery: { read_plan } } };
+    },
+    readResource: async ({ uri }) => {
+      reads.push(uri);
+      if (!retrying && uri === ref("second").uri) throw new Error("unavailable");
+      return { contents: [{ uri, text: "Staged guidance" }] };
+    },
+  });
+  const failed = await session.search("text/html");
+  assert.equal(failed.status, 502);
+  const html = await failed.text();
+  assert.match(html, /No skills in the set were applied/);
+  assert.doesNotMatch(html, /Staged guidance/);
+  const again = await session.retry(html.match(/name="id" value="([a-f0-9-]+)"/)[1]);
+  const body = await again.json();
+  assert.equal(body.applied, 0);
+  assert.doesNotMatch(JSON.stringify(body), /Staged guidance/);
+  retrying = true;
+  reads.length = 0;
+  const done = await session.retry(body.retry_id);
+  assert.equal(done.status, 200);
+  assert.equal((await done.json()).plan.length, 2);
+  assert.deepEqual(reads, [ref("first").uri, ref("second").uri]);
+  assert.deepEqual(calls, ["search_skills"]);
+});
+
+test("a skill recommendation without a read plan is read once", async () => {
+  const uri = "skill://private/only/v/SKILL.md", reads = [];
+  const session = await browser("ready", () => assert.fail("unexpected wait"), {
+    callTool: async () => ({ structuredContent: { recommendation: { kind: "skill", uri, reason: "Fits." } } }),
+    readResource: async (request) => { reads.push(request.uri); return { contents: [{ uri, text: "Guidance" }] }; },
+  });
+  assert.equal((await session.search()).status, 200);
+  assert.deepEqual(reads, [uri]);
+});

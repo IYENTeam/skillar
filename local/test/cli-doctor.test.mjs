@@ -280,8 +280,9 @@ test("a remote skillar registration is a warning, not a failure", async (t) => {
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
 
   const r = await runCli(["doctor", "--json"], sb.env);
+  assert.equal(r.code, 0, r.output);
+  assert.ok(r.stdout, `doctor returned no JSON: ${r.stderr}`);
   const report = JSON.parse(r.stdout);
-  assert.equal(r.code, 0, JSON.stringify(report.checks.filter((c) => c.status === "fail")));
   const remote = check(report, "remote_skillar");
   assert.equal(remote.status, "warn");
   assert.equal(remote.code, "remote_skillar_registered");

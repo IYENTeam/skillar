@@ -49,7 +49,7 @@ changing its bindings, and open the URL again in the same browser profile.
 Search for the same skill without refreshing or reauthorizing. For each path,
 record the deployed version, time to the search form, and search result.
 
-## Retry an unavailable pack
+## Retry an unavailable pack or set
 
 If the pack load or a required member read fails, the example returns no
 members. After checking access, connection, pinned versions and member
@@ -59,6 +59,10 @@ its `retry_id` as the URL-encoded `id` field to `/retry-pack` in the same browse
 session. Each retry ID can be used only once; if the retry fails, the response
 offers a new retry for the same pack. Starting a new search discards the
 previous retry, so don't use the search form to retry a pack.
+
+A set from a read plan works the same way: if any applicable read fails, the
+example returns none of it, and **Retry same set** rereads the same pinned
+references without searching.
 
 ## Verify two accounts on the same deployment
 

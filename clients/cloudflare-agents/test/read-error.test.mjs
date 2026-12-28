@@ -11,6 +11,9 @@ test("recognizes Skillar's private resource response, but not for a public URI",
   const error = ProtocolError.fromError(ProtocolErrorCode.InvalidParams, unavailable);
   assert.equal(privateResourceUnavailable(uri, error), true);
   assert.equal(privateResourceUnavailable("skill://public/example/SKILL.md", error), false);
+  const withRule = ProtocolError.fromError(ProtocolErrorCode.InvalidParams,
+    `${unavailable} If this was for a skill set, pack or read plan: apply none of it, including skills already read, and tell the user it failed.`);
+  assert.equal(privateResourceUnavailable(uri, withRule), true);
 });
 
 test("does not mistake invalid requests, internal errors, or transport failures for denial", () => {

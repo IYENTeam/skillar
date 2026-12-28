@@ -60,7 +60,8 @@ export async function runStdioProxy(opts: { port: number; token: string }): Prom
       forwarded.set(request.id!, request);
       const response = await fetch(`http://127.0.0.1:${opts.port}/mcp`, {
         method: "POST",
-        headers: { ...requestHeaders(request, params), Authorization: `Bearer ${opts.token}`, "X-Skillar-Stdio-Session": transportId },
+        headers: { ...requestHeaders(request, params), Authorization: `Bearer ${opts.token}`, "X-Skillar-Stdio-Session": transportId,
+          "Skillar-Discovery-Version": "1" },
         body: JSON.stringify(request),
         signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
       });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { bearerOf, safeEqual } from "../api/security.js";
+import { DISCOVERY_VERSION_KEY } from "./pack-wire.js";
 import { createDispatcher } from "./dispatch.js";
 import { initializeResult, initializeSchema, isLegacyRequest, legacyLocalResult, negotiateVersion, toLegacyResult, toModernMessage, type ClientInfo } from "./legacy.js";
 import { checkHeaders, checkVersion, errorResponse, messageId, messageSchema, parseParams, RpcError, rpcFailure, type Message, type RequestParams } from "./protocol.js";
@@ -34,9 +35,13 @@ export function registerMcp(app: Express, deps: McpHttpDeps): void {
   };
   const trackedDispatch = async (message: Message, params: RequestParams, req: Request) => {
     const omoSession = omoSessionIdSchema.safeParse(req.header("X-Skillar-Omo-Session-Id"));
-    const attributedParams: RequestParams = omoSession.success
+    const sessionParams: RequestParams = omoSession.success
       ? { ...params, _meta: { "app.skillar/omoSessionId": omoSession.data, ...params._meta } }
       : params;
+    // The header stands in for the _meta version marker, which a model cannot set.
+    const attributedParams: RequestParams = req.header("Skillar-Discovery-Version") === "1"
+      ? { ...sessionParams, _meta: { ...sessionParams._meta, [DISCOVERY_VERSION_KEY]: 1 } }
+      : sessionParams;
     const key = requestKey(message, attributedParams, req);
     if (!key) return dispatch(message, attributedParams);
     if (running.has(key)) throw new RpcError(-32600, "Request ID is already in flight");

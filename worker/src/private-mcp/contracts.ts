@@ -17,8 +17,11 @@ export interface McpResourceEnv {
   readonly PUBLIC_SKILLS_BUCKET?: R2Bucket;
   readonly PUBLIC_ORIGIN: string;
   readonly MCP_ENABLED?: string;
+  readonly MCP_INLINE_REQUIRED_DEV_CONNECTION?: string;
   readonly MCP_SINGLE_RECOMMENDATION_PREVIEW?: string;
   readonly MCP_PACK_RECOMMENDATION_PREVIEW?: string;
+  /** Comma-separated account IDs that get the new search. Unset or empty means nobody. */
+  readonly MCP_DISCOVERY_ACCOUNT_IDS?: string;
 }
 export type McpBrowserPrincipal = Extract<PrivateSkillPrincipal, { readonly kind: "browser" }>;
 export class McpAuthError extends Error {

@@ -2,7 +2,7 @@
 # Managed by skillar; edit via `skillar init`, not by hand.
 [mcp_servers.skillar]
 url = "http://127.0.0.1:{{PORT}}/mcp"
-http_headers = { Authorization = "Bearer {{TOKEN}}" }
+http_headers = { Authorization = "Bearer {{TOKEN}}", "Skillar-Discovery-Version" = "1" }
 
 [otel]
 log_user_prompt = true

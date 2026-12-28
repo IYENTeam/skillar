@@ -33,15 +33,15 @@ export class SearchToolError extends Error {}
 
 type ErrorMode = "default" | "contextualSearch" | "resourceRead";
 
-export function mcpBackend(env: McpResourceEnv, context: McpContext) {
-  async function call(path: string, signal: AbortSignal, input?: unknown, errorMode: ErrorMode = "default") {
+export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview: boolean) {
+  async function call(path: string, signal: AbortSignal, input?: unknown, errorMode: ErrorMode = "default", discovery = false) {
     signal.throwIfAborted();
     const response = await env.ACTIVITY_SERVICE.fetch(new Request(`https://activity.internal${path}`, {
       method: input === undefined ? "GET" : "POST",
       headers: {
         "content-type": "application/json",
-        ...(path === searchPath && env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
-          { "x-skillar-pack-preview": "1" } : {}),
+        ...(path === searchPath && packPreview ? { "x-skillar-pack-preview": "1" } : {}),
+        ...(path === searchPath && discovery ? { "x-skillar-discovery-version": "1" } : {}),
         "x-skillar-principal": JSON.stringify(context.principal),
       },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }), signal,
@@ -80,9 +80,9 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext) {
     async catalog(signal: AbortSignal) {
       return mcpCatalogSchema.parse(await call("/v1/private-skills/mcp/catalog", signal));
     },
-    async search(input: z.infer<typeof mcpSearchSchema>, signal: AbortSignal) {
+    async search(input: z.infer<typeof mcpSearchSchema>, signal: AbortSignal, discovery = false) {
       return mcpSearchResultSchema.parse(await call(searchPath, signal, input,
-        input.current_task === undefined ? "default" : "contextualSearch"));
+        input.current_task === undefined ? "default" : "contextualSearch", discovery));
     },
     async read(uri: string, signal: AbortSignal, mode: "default" | "resourceRead" = "default") {
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {

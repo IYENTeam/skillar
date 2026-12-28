@@ -180,7 +180,7 @@ export const codexPack: RuntimePack = {
       after = text + sep + wanted;
     }
     if (hostedNow) {
-      after = after.replace(/\s*$/, "") + `\n\n[mcp_servers.skillar]\nurl = "${SKILLAR_REMOTE_MCP_URL}"\n`;
+      after = after.replace(/\s*$/, "") + `\n\n[mcp_servers.skillar]\nurl = "${SKILLAR_REMOTE_MCP_URL}"\nhttp_headers = { "Skillar-Discovery-Version" = "1" }\n`;
       plan.mcp = { state: "hosted" };
     }
 

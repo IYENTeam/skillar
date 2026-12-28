@@ -131,10 +131,10 @@ export function createPiPack(spec: PiPackSpec): RuntimePack {
       } else if (hosted) {
         const local = localServerName(servers);
         if (local !== "skillar") delete servers[local];
-        servers.skillar = { type: "http", url: SKILLAR_REMOTE_MCP_URL };
+        servers.skillar = { type: "http", url: SKILLAR_REMOTE_MCP_URL, headers: { "Skillar-Discovery-Version": "1" } };
         mcpOutcome = { state: "hosted" };
       } else {
-        servers[localServerName(servers)] = { type: "http", url: `http://127.0.0.1:${ctx.port}/mcp`, headers: { Authorization: `Bearer ${ctx.token}` } };
+        servers[localServerName(servers)] = { type: "http", url: `http://127.0.0.1:${ctx.port}/mcp`, headers: { Authorization: `Bearer ${ctx.token}`, "Skillar-Discovery-Version": "1" } };
       }
       if (ctx.disableRemote && isRemoteSkillar(servers.gisul)) {
         servers.gisul = { ...(servers.gisul as Record<string, unknown>), enabled: false };

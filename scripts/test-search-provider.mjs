@@ -30,7 +30,8 @@ export async function fixtureSearchResponse(request) {
   else selected = ids();
   const explained = messages[0].content.includes('"reason": string');
   const result = explained ? selected.map(id => ({ id, reason: "Relevant to the requested next action." })) : selected;
-  return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
+  return Response.json({ choices: [{ message: { content: JSON.stringify(messages[0].content.includes("read_plan")
+    ? { ranked: result, axes: [], read_plan: [] } : result) } }] });
 }
 
 export async function startTestSearchProvider() {
