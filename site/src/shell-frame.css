@@ -91,26 +91,29 @@ body.dashboard-top-tabs .dashboard-profile > summary { display: flex; min-height
 }
 @keyframes shell-pop { from { opacity: 0; transform: translateY(-4px); } }
 body.dashboard-top-tabs .dashboard-profile__panel .app-account { display: grid; margin: 0; padding: 0; border: 0; }
-body.dashboard-top-tabs .dashboard-profile__panel .app-account nav { display: grid; gap: 0; }
+body.dashboard-top-tabs .dashboard-profile__panel .app-account nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.dashboard-profile__panel .app-account nav::before { content: "계정 메뉴" / ""; font-size: 17px; font-weight: var(--weight-title); }
 body.dashboard-top-tabs .dashboard-profile__panel .app-account nav :is(a, button) {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  min-height: 40px;
-  padding: 0;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 12px;
   border: 0;
-  background: transparent;
+  border-radius: var(--r-button);
+  background: var(--surface-field);
   color: var(--ink);
   font: 400 16px/1.5 var(--font);
   text-decoration: none;
 }
 body.dashboard-top-tabs .dashboard-profile__panel .app-account nav [hidden] { display: none; }
-body.dashboard-top-tabs .dashboard-profile__panel :is(.dash-account, [data-shell-account]:not([hidden])) { display: grid; gap: 6px; margin: 0; padding: 10px 0; border: 0; border-top: 1px solid var(--line); }
-body.dashboard-top-tabs .dashboard-profile__panel .account-user { display: grid; gap: 2px; padding: 0; }
+body.dashboard-top-tabs .dashboard-profile__panel :is(.dash-account, [data-shell-account]:not([hidden])) { display: grid; gap: 14px; margin: 0; padding: 12px 0 0; border: 0; }
+body.dashboard-top-tabs .dashboard-profile__panel .account-user { display: block; padding: 0; }
 body.dashboard-top-tabs .dashboard-profile__panel .account-user > span { display: none; }
-body.dashboard-top-tabs .dashboard-profile__panel .account-user p { min-height: 0; margin: 0; padding: 0; font-size: var(--text-small); line-height: 1.5; overflow-wrap: anywhere; }
-body.dashboard-top-tabs .dashboard-profile__panel .account-user .note { display: block; color: var(--quiet); font-size: var(--text-small); }
-body.dashboard-top-tabs .dashboard-profile__panel .account-email { color: var(--quiet); font-size: var(--text-small); }
+body.dashboard-top-tabs .dashboard-profile__panel .account-user > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); column-gap: 12px; align-content: start; }
+body.dashboard-top-tabs .dashboard-profile__panel .account-user p { grid-column: 2; min-height: 0; margin: 0; padding: 0; color: var(--ink); font-size: var(--text-small); font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
+body.dashboard-top-tabs .dashboard-profile__panel .account-user .note { grid-area: 1 / 1; display: block; color: var(--quiet); }
 body.dashboard-top-tabs .dashboard-profile__panel form { margin: 0; }
 body.dashboard-top-tabs .dashboard-profile__panel :is(form .button, .theme-picker__menu button) {
   display: inline-flex;
@@ -129,8 +132,8 @@ body.dashboard-top-tabs .dashboard-profile__panel :is(form .button, .theme-picke
   cursor: pointer;
 }
 body.dashboard-top-tabs .dashboard-profile__panel :is(form .button, .theme-picker__menu button):hover { background: var(--surface-field); }
-body.dashboard-top-tabs .dashboard-profile__panel .theme-picker { display: grid; gap: 6px; margin: 0; padding: 10px 0 4px; border-top: 1px solid var(--line); }
-.theme-picker__label { color: var(--quiet); font-size: var(--text-small); }
+body.dashboard-top-tabs .dashboard-profile__panel .theme-picker { display: grid; gap: 14px; margin: 0; padding: 18px 0 4px; border: 0; }
+.theme-picker__label { color: var(--ink); font-size: var(--text-small); font-weight: 700; }
 .theme-picker__menu { display: flex; flex-wrap: wrap; gap: 6px; }
 body.dashboard-top-tabs .dashboard-profile__panel .theme-picker__menu button[aria-pressed="true"] { border: 2px solid var(--hot); background: var(--blush); }
 .theme-picker__menu .icon { width: 16px; height: 16px; }
@@ -138,12 +141,21 @@ body.dashboard-top-tabs .dashboard-profile__panel .theme-picker__menu button[ari
 body.dashboard-top-tabs > footer.account-footer { display: block; max-width: var(--dash-width); width: calc(100% - 48px); margin: 0 auto; padding: 0 4px 28px; border: 0; background: transparent; color: var(--sub); font: 400 var(--text-small)/1.5 var(--font); }
 body.dashboard-top-tabs > footer.account-footer > .shell { display: flex; flex-wrap: wrap; gap: 24px; width: auto; max-width: none; margin: 0; padding: 0; }
 
-body.dashboard-top-tabs .lf-dialog.lf-dialog--command { border: 1px solid var(--line-panel); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-panel); font-family: var(--font); }
-body.dashboard-top-tabs .lf-dialog--command .lf-dialog__body { background: var(--surface); }
-body.dashboard-top-tabs .lf-dialog--command .lf-command :is(.lf-field, [role="option"]) { border-color: var(--line); font-family: var(--font); }
-body.dashboard-top-tabs .lf-dialog--command .lf-command__group { color: var(--quiet); font-size: var(--text-small); }
-body.dashboard-top-tabs .lf-dialog--command .lf-command [role="option"] { min-height: 40px; color: var(--ink); font-size: var(--text-label); }
-body.dashboard-top-tabs .lf-dialog--command .lf-command [role="option"][aria-selected="true"] { background: var(--surface-field); }
+body.dashboard-top-tabs .lf-dialog.lf-dialog--command { border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-panel); font-family: var(--font); }
+body.dashboard-top-tabs .lf-dialog--command .lf-dialog__head { position: static; padding: 20px 22px 0; }
+body.dashboard-top-tabs .lf-dialog--command .lf-dialog__heading { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+body.dashboard-top-tabs .lf-dialog--command .lf-dialog__head h2 { font: var(--weight-title) 17px/1.5 var(--font); letter-spacing: normal; }
+body.dashboard-top-tabs .lf-dialog--command .lf-overlay-close { display: grid; place-items: center; width: 40px; height: 40px; margin: 0; padding: 0; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--surface); color: var(--ink); opacity: 1; }
+body.dashboard-top-tabs .lf-dialog--command .lf-dialog__body { padding: 12px 22px 20px; background: var(--surface); }
+body.dashboard-top-tabs .lf-dialog--command .lf-command .lf-field { gap: 4px; padding: 0; border: 0; color: var(--ink); font: 400 var(--text-small)/1.5 var(--font); }
+body.dashboard-top-tabs .lf-dialog--command .lf-command .lf-field > label { position: static; width: fit-content; height: auto; overflow: visible; clip-path: none; }
+body.dashboard-top-tabs .lf-dialog--command .lf-command .lf-input { width: 100%; height: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--surface); box-shadow: none; color: var(--ink); font: 400 16px/1.5 var(--font); }
+body.dashboard-top-tabs .lf-dialog--command .lf-command .lf-input:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; box-shadow: none; }
+body.dashboard-top-tabs .lf-dialog--command .lf-command [role="listbox"] { padding: 0; }
+body.dashboard-top-tabs .lf-dialog--command .lf-command__items { display: grid; gap: 8px; padding: 8px 0 0; }
+body.dashboard-top-tabs .lf-dialog--command .lf-command__group { display: none; }
+body.dashboard-top-tabs .lf-dialog--command .lf-command [role="option"] { height: auto; min-height: 52px; padding: 6px 12px; border: 1px solid transparent; border-radius: var(--r-button); background: var(--surface-field); color: var(--ink); font: 400 16px/1.5 var(--font); }
+body.dashboard-top-tabs .lf-dialog--command .lf-command [role="option"][aria-selected="true"] { border-color: var(--hot); background: var(--surface-field); color: var(--ink); }
 
 @media (max-width: 700px) {
   body.dashboard-top-tabs { padding-top: 0; }
@@ -155,7 +167,6 @@ body.dashboard-top-tabs .lf-dialog--command .lf-command [role="option"][aria-sel
   .dashboard-top-tabs .dashboard-tabs a { flex: 1; min-width: 44px; padding: 0; }
   body.dashboard-top-tabs > header .dashboard-profile { position: static; }
   .dashboard-profile__panel { inset: 58px 12px auto 12px; width: auto; }
-  body.dashboard-top-tabs .dashboard-profile__panel .app-account nav :is(a, button),
   body.dashboard-top-tabs .dashboard-profile__panel :is(form .button, .theme-picker__menu button) { min-height: 44px; }
   body.dashboard-top-tabs > footer.account-footer { width: 100%; padding: 4px 16px 24px; }
   body.dashboard-top-tabs > footer.account-footer a { display: inline-flex; align-items: center; min-height: 44px; }

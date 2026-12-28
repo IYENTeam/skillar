@@ -67,6 +67,7 @@ body.dashboard-top-tabs {
   --dash-accent: var(--hot-ink);
   --dash-font: var(--font);
   --lf-ring: var(--hot);
+  --lf-muted-foreground: var(--quiet);
 }
 :root[data-theme="dark"] body.dashboard-top-tabs {
   --ink:#f1f3f5;
