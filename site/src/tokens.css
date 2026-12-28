@@ -42,7 +42,20 @@ body.dashboard-top-tabs {
   --shadow-card: 0 1px 3px #16191d14, 0 11px 18px -11px #1c2b3a45;
   --shadow-panel: 0 2px 3px #16191d14, 0 26px 38px -22px #1c2b3a59;
   --shadow-lifted: 0 14px 22px -10px #1c2b3a66;
+  --shadow-tile: 0 2px 3px #16191d26, 0 11px 18px -6px #1c2b3a4d;
+  --text-dense: 15px;
+  --text-figure: 22px;
+  --text-strip: 24px;
+  --text-stat: 32px;
+  --r-tile: 23%;
+  --r-mark: 4px;
+  --r-skeleton: 6px;
+  --r-segment: 8px;
+  --r-pill: 99px;
   --t-lift: 67ms;
+  --t-search: 200ms;
+  --t-request: 240ms;
+  --t-carry: 267ms;
   --line-control: #808b95;
   --on-ink: #ffffff;
   --t-state: 180ms;
@@ -88,6 +101,7 @@ body.dashboard-top-tabs {
   --line-control:#6d7882;
   --wire:#4a545d;
   --ground:#0f1215;
+  --under:#262d33;
   --shadow-card:0 1px 3px #0006,0 11px 18px -11px #000a;
   --shadow-panel:0 2px 3px #0006,0 26px 38px -22px #000c;
 }
@@ -111,6 +125,7 @@ body.dashboard-top-tabs {
     --line-control:#6d7882;
     --wire:#4a545d;
     --ground:#0f1215;
+    --under:#262d33;
     --shadow-card:0 1px 3px #0006,0 11px 18px -11px #000a;
     --shadow-panel:0 2px 3px #0006,0 26px 38px -22px #000c;
   }

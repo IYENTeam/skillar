@@ -43,23 +43,22 @@ try {
       showUsage = path === 'skills';
       await page.goto(`${origin}/${path}/`);
       if (path === 'skills') {
-        const row = page.locator('.skills-table-main tr').filter({ hasText: 'Long description fixture' });
-        await row.locator('[data-column="usage"]').getByText('42', { exact: true }).waitFor();
+        const card = page.locator('.library-card').filter({ hasText: 'Long description fixture' });
+        await card.locator('.library-card__reads').getByText('42', { exact: true }).waitFor();
         await page.evaluate(() => document.fonts.ready);
-        assert.equal(await row.locator('.skill-table-description').textContent(), description);
-        const geometry = await row.evaluate(el => {
-          const table = el.closest('table').getBoundingClientRect();
-          const scroll = el.closest('.ui-table-scroll').getBoundingClientRect();
-          const values = [...el.querySelectorAll('[data-column="version"] code, [data-column="usage"] .skill-table-cell > :last-child, [data-column="updated"] time')];
-          return { tableFits: table.right <= scroll.right + 1, values: values.map(value => {
+        assert.equal(await card.locator('.library-card__description').textContent(), description);
+        const geometry = await card.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const values = [...el.querySelectorAll('.library-card__meta code, .library-card__reads b, .library-card__meta time')];
+          return { cardFits: box.left >= 0 && box.right <= innerWidth + 1, values: values.map(value => {
             const bounds = value.getBoundingClientRect();
-            return { text: value.textContent, fits: bounds.width > 0 && bounds.left >= scroll.left && bounds.right <= Math.min(innerWidth, scroll.right) + 1 };
+            return { text: value.textContent, fits: bounds.width > 0 && bounds.left >= box.left && bounds.right <= box.right + 1 };
           }) };
         });
         assert.equal(geometry.values.length, 3);
-        assert.deepEqual(geometry.values.slice(0, 2).map(value => value.text), ['@aaaaaaaa', '42']);
+        assert.deepEqual(geometry.values.slice(0, 2).map(value => value.text), ['42', '@aaaaaaaa']);
         assert.ok(geometry.values[2].text.trim());
-        assert.ok(geometry.tableFits && geometry.values.every(value => value.fits), JSON.stringify(geometry));
+        assert.ok(geometry.cardFits && geometry.values.every(value => value.fits), JSON.stringify(geometry));
       } else {
         await page.getByText(disabledText, { exact: path !== 'connections' }).waitFor();
         assert.equal(await page.getByText('해당 기기가 이 계정에 더 이상 없습니다.').count(), 0);

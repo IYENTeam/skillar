@@ -60,7 +60,7 @@ export function useSkillController(props: SkillProps) {
       const next = await task();
       setDetailState({ status: "ready", detail: next });
       adoptHead(next, false);
-      setVersionsNote({ text: `${action} 작업을 마쳤습니다. 현재 리비전은 ${next.skill.head.revision}입니다.`, technical: null });
+      setVersionsNote({ text: `${action} 작업을 마쳤습니다. 지금 쓰는 버전은 ${next.skill.head.revision}번째 버전입니다.`, technical: null });
       onChanged();
     } catch (error) {
       if (isAbort(error)) return;
@@ -84,7 +84,7 @@ export function useSkillController(props: SkillProps) {
       setDetailState({ status: "ready", detail: next });
       setConflict(false);
       adoptHead(next, true);
-      setPublishNote({ text: `확인했습니다. 현재 버전은 리비전 ${next.skill.head.revision}입니다. 다시 게시하면 수정 내용을 다음 버전으로 저장합니다.`, technical: null });
+      setPublishNote({ text: `확인했습니다. 지금 쓰는 버전은 ${next.skill.head.revision}번째 버전입니다. 다시 게시하면 수정 내용을 다음 버전으로 저장합니다.`, technical: null });
     } catch (error) {
       if (isAbort(error)) return;
       if (isUnauthorized(error)) {
@@ -117,7 +117,7 @@ export function useSkillController(props: SkillProps) {
       setDetailState({ status: "ready", detail: next });
       setConflict(false);
       afterPublish(next, draft, built.package);
-      setPublishNote({ text: `리비전 ${next.skill.head.revision}을 게시했습니다.`, technical: null });
+      setPublishNote({ text: `${next.skill.head.revision}번째 버전을 게시했습니다.`, technical: null });
       onChanged();
     } catch (error) {
       if (isAbort(error)) return;
@@ -196,9 +196,9 @@ export function SkillPanel(props: SkillProps) {
     returnFocus: props.returnFocus ?? null, onClose: () => {
       if (!controller.busy) props.onBack();
     }, ...(props.onFullPage ? { onFullPage: props.onFullPage } : {}),
-    actions: h("div", { className: "skill-peek-actions cluster" },
-      h("button", { className: "button secondary", type: "button", disabled: !props.onPrevious || controller.busy, onClick: props.onPrevious }, "이전"),
-      h("button", { className: "button secondary", type: "button", disabled: !props.onNext || controller.busy, onClick: props.onNext }, "다음"),
-      h("button", { className: "button secondary", type: "button", onClick: copy }, "ID 복사")),
+    actions: h("div", { className: "skill-peek-actions" },
+      h("button", { className: "k-ctl", type: "button", disabled: !props.onPrevious || controller.busy, onClick: props.onPrevious }, "이전"),
+      h("button", { className: "k-ctl", type: "button", disabled: !props.onNext || controller.busy, onClick: props.onNext }, "다음"),
+      h("button", { className: "k-ctl", type: "button", onClick: copy }, "ID 복사")),
     children: h("div", null, h(Toast, { message: toast, onDismiss: () => setToast("") }), content) });
 }

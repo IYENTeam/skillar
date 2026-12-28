@@ -25,7 +25,7 @@ export function describeDraftFailure(error: unknown): string {
 
 export function NoteLine({ note }: { readonly note: Note }) {
   return [
-    h("span", { key: "text", className: "note", role: "status", "aria-live": "polite" }, note.text),
-    note.technical !== null && h("details", { key: "technical", className: "technical" }, h("summary", null, "기술 정보"), h("code", null, note.technical)),
+    h("span", { key: "text", className: "k-note", role: "status", "aria-live": "polite" }, note.text),
+    note.technical !== null && h("details", { key: "technical", className: "k-technical" }, h("summary", null, "기술 정보"), h("code", null, note.technical)),
   ];
 }

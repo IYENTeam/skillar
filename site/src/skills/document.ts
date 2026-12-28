@@ -1,7 +1,8 @@
 import {createElement as h} from "react";
 import { useEffect, useState } from "react";
 import type { PrivateSkillDetail, PrivateSkillDigest } from "../../../shared/dist/private-skills.js";
-import { BarChart, Pill, SegmentedTabs, Skeleton } from "../ui/index.ts";
+import { KitIcon, StateBox } from "../kit/parts.ts";
+import { SegmentedTabs } from "../ui/index.ts";
 import { describeFailure, isUnauthorized, readExport } from "./api.ts";
 import { draftFromExport, formatBytes } from "./model.ts";
 import type { DraftState, Resources } from "./skill-state.ts";
@@ -53,35 +54,27 @@ export function useVersionPreview({ detail, digest, draftState, signal, onUnauth
 export function VersionDocument({ preview, retry, digest }: {
   readonly preview: Preview; readonly retry: () => void; readonly digest: string;
 }) {
-  if (preview.kind === "loading") return h(Skeleton, { label: "버전 문서 불러오는 중", rows: 3 });
-  if (preview.kind === "failed") return h("div", null,
-    h("p", { className: "note", role: "status" }, preview.message),
-    h("button", { className: "button secondary", type: "button", onClick: retry }, "다시 시도"));
-  return h("section", { className: "skill-document-preview", "aria-label": "선택한 버전 문서" },
-    h("div", { className: "cluster" }, h("strong", null, "SKILL.md"), h(Pill, null, digest.slice(0, 8))),
+  if (preview.kind === "loading") return h(StateBox, { busy: true }, "버전 문서 불러오는 중");
+  if (preview.kind === "failed") return h(StateBox, { action: h("button", { className: "k-ctl", type: "button", onClick: retry }, "다시 시도") }, preview.message);
+  return h("section", { className: "skill-document k-box", "aria-label": "선택한 버전 문서", "data-digest": digest.slice(0, 8) },
+    h("p", { className: "skill-document__name" }, h("span", { className: "k-doc" }, h(KitIcon, { name: "doc", size: 20 })), "SKILL.md"),
     h(SegmentedTabs, { id: "document-format", label: "문서 표시",
       tabs: [
-        { id: "formatted", label: "Formatted", content: h(FormattedDocument, { text: preview.document }) },
-        { id: "raw", label: "Raw", content: h(CodeBlock, { value: preview.document, language: "markdown", label: "SKILL.md" }) },
+        { id: "formatted", label: "서식", content: h(FormattedDocument, { text: preview.document }) },
+        { id: "raw", label: "원문", content: h(CodeBlock, { value: preview.document, language: "markdown", label: "SKILL.md" }) },
       ] }));
 }
 
 export function VersionFiles({ preview, retry }: { readonly preview: Preview; readonly retry: () => void }) {
   if (preview.kind !== "ready") return h(VersionDocument, { preview, retry, digest: "" });
-  return h("dl", { className: "account-status resource-list" }, preview.resources.map(resource =>
-    h("div", { key: resource.path }, h("dt", null, h("code", null, resource.path)),
-      h("dd", null, `${formatBytes(resource.bytes)} · ${resource.mediaType}`))));
+  return h("ul", { className: "k-files" }, preview.resources.map(resource =>
+    h("li", { key: resource.path, className: "k-file" }, h("span", null, h("code", null, resource.path),
+      h("small", null, `${formatBytes(resource.bytes)} · ${resource.mediaType}`)))));
 }
 
-export function UnmeasuredReads({ detail }: { readonly detail: PrivateSkillDetail }) {
-  // 읽기 수는 아직 측정하지 않는다(집계 연결 없음). 대신 현재 버전을 읽은 세션 목록으로 가는 링크를 둔다.
-  // 필터: 이 스킬의 현재 버전 URI + 읽기 성공 세션. 읽은 세션 0건이면 세션 화면의 빈 상태가 뜬다.
+/** The session list narrowed to successful reads of the current version. */
+export function ReadersLink({ detail }: { readonly detail: PrivateSkillDetail }) {
   // 세션 목록 해시 필터와 같은 직렬화(local/dashboard/state.ts의 serializeFilter): skill,loadStatus 순.
   const headUri = `skillar://private/${detail.skill.skillId}/${detail.skill.head.digest}/SKILL.md`;
-  const sessionsHref = `/sessions/#/sessions?skill=${encodeURIComponent(headUri)}&loadStatus=succeeded`;
-  return h("section", { className: "skill-reads", "aria-label": "버전별 읽기 수" },
-    h(BarChart, { title: "버전별 읽기 수", data: { labels: detail.versions.map(version => version.digest.slice(0, 8)),
-      series: [{ label: "읽기 수 · 미측정", values: detail.versions.map(() => null) }] } }),
-    h("p", null, h("a", { href: sessionsHref }, "현재 버전을 읽은 세션 보기")),
-    h("p", { className: "note" }, "읽기 수는 아직 측정하지 않습니다. 게시 기록은 읽기 기록이나 작업 성공의 근거가 아닙니다."));
+  return h("p", { className: "skill-readers-link" }, h("a", { className: "k-link", href: `/sessions/#/sessions?skill=${encodeURIComponent(headUri)}&loadStatus=succeeded` }, "현재 버전을 읽은 세션 보기"));
 }

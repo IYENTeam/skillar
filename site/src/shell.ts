@@ -150,7 +150,7 @@ if (breadcrumb && skills) {
     const revision = Array.from(skills.querySelectorAll('.skill__facts dt'))
       .find(label => label.textContent === '현재 리비전')?.nextElementSibling;
     const name = title?.textContent?.trim();
-    breadcrumb.hidden = !window.location.hash.startsWith('#skill/') || !name;
+    breadcrumb.hidden = !skills.querySelector('.skill--full') || !name;
     const entity = breadcrumb.querySelector('[data-skill-name]');
     const version = breadcrumb.querySelector<HTMLElement>('[data-skill-version]');
     if (entity) entity.textContent = name ?? '';

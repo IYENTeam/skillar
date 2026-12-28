@@ -1,17 +1,17 @@
-import { createPortal } from "react-dom";
 import {createElement as h} from "react";
 import type {ReactNode as ComponentChildren} from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
-import { BarChart, DataTable, FacetPanel } from "../ui/index.ts";
-import type { TableColumn } from "../ui/table.ts";
+import { BarChart, FacetPanel } from "../ui/index.ts";
+import { agentOf, type Agent } from "../agents.ts";
+import { AgentLink, AgentTile } from "../kit/agent-tile.ts";
+import { KitIcon, StateBox } from "../kit/parts.ts";
+import { useWires, Wires } from "../kit/wires.ts";
 import { formatWhen } from "../dashboard/status.ts";
 import { SearchBox } from "./search.ts";
-import { readSkillsView } from "./view-state.ts";
+import { readSkillsView, skillsViewUrl } from "./view-state.ts";
 import type { SkillsView, SkillSort } from "./view-state.ts";
 import { formatRelative, kstDay } from "../time.ts";
-import { iconEl } from "../icon";
-import { Button } from "../../../local/dashboard/foundation/controls/buttons";
 import {
   CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, knownCount, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
 } from "./activity-filters-core.ts";
@@ -21,7 +21,8 @@ import type { LibraryActivity } from "./activity-filters.ts";
 
 export type LibraryProps = {
   readonly tabs?: ComponentChildren;
-  readonly optionsTarget?: HTMLElement | null;
+  /** Opens the form for a new skill from the empty library. */
+  readonly onAdd?: () => void;
   readonly skills: readonly PrivateSkillSummary[];
   readonly status: "loading" | "ready" | "failed";
   readonly message: string;
@@ -77,11 +78,21 @@ export function updatedHistogram(skills: readonly PrivateSkillSummary[], catalog
     series: [{ label: "스킬 수 · 최근 7개 KST 날짜", values: days.map(day => skills.filter(skill => skillDay(skill) === day).length) }] };
 }
 
+const PAGE_SIZE = 12;
+
 export function LibraryPanel(props: LibraryProps) {
   const { skills, status, message, notice, selectedId, onReload, onOpen } = props;
   const [localView, setView] = useState(() => readSkillsView("https://skillar.sh/skills/"));
   const view = props.view ?? localView;
   const [pageIndex, setPageIndex] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const filterClose = useRef<HTMLButtonElement>(null);
+  const closeFilter = () => { setFilterOpen(false); filterButton.current?.focus(); };
+  useEffect(() => { if (filterOpen) filterClose.current?.focus(); }, [filterOpen]);
+  const stage = useRef<HTMLDivElement>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
   const update = (next: SkillsView) => { setPageIndex(0); setView(next); props.onViewChange?.(next); };
   const activity = props.activity;
   const activityMap = activity?.kind === "ready" ? activity.bySkill : undefined;
@@ -122,7 +133,7 @@ export function LibraryPanel(props: LibraryProps) {
     }, {
       id: "agent", label: `읽은 에이전트 · 최근 ${view.period}일 · KST`,
       values: [...agentCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"))
-        .map(([id, count]) => ({ id, label: id, count })),
+        .map(([id, count]) => ({ id, label: agentOf(id).name, count })),
       ...(activityMap.size === 0 ? { disabledNote: activityNote } : {}),
     }]),
     { id: "day", label: "최근 변경 기간 · KST", values: CHANGED_BUCKET_IDS.map(id => ({
@@ -133,71 +144,111 @@ export function LibraryPanel(props: LibraryProps) {
   // (이전 오너 피드백 ts 1795084225.603299 "이름만"은 승인된 제안 ts 1795260652.308149가 대체한다.)
   // 읽힘·노출·에이전트는 평문 일별 집계의 조회 창(period) 값이고, 집계 전이거나 읽을 수 없거나 빠진 기록 때문에 0을 확정할 수 없으면 0이 아니라 "—"다.
   const reads = (skill: PrivateSkillSummary) => activityMap === undefined ? null : knownCount(activityMap.get(skill.skillId)?.reads, incomplete);
-  const field = (label: string, value: ComponentChildren) => h("span", { className: "skill-table-cell" },
-    h("span", { className: "skill-table-field", "aria-hidden": true }, label), value);
-  const columns: readonly TableColumn<PrivateSkillSummary>[] = [
-    { id: "name", label: "스킬", hideable: false, value: skill => skill.name, render: skill => h("div", { className: "skill-table-name", title: `${skill.name}\n${skill.description}` },
-      h("span", { className: "skill-row-icon", "aria-hidden": true }, iconEl("file", 24)), h("span", { className: "skill-table-field", "aria-hidden": true }, "스킬"), h("strong", null, skill.name), skill.description !== "" && h("span", { className: "skill-table-description" }, skill.description)) },
-    { id: "version", label: "현재 버전", value: skill => skill.head.digest,
-      render: skill => field("현재 버전", h("code", { title: skill.head.digest }, `@${skill.head.digest.slice(0, 8)}`)) },
-    { id: "usage", label: `최근 ${view.period}일 읽기`, value: reads,
-      render: skill => field(`최근 ${view.period}일 읽기`, reads(skill) === null ? h("span", { className: "pe-muted", title: activityMap === undefined ? activityNote : OMITTED_NOTICE }, "—") :
-        h("span", { className: "skill-table-usage" }, `${reads(skill)}`)) },
-    { id: "updated", label: "최근 변경", value: skill => skill.updatedAt, render: skill => field("최근 변경", h("span", { className: "skill-row-updated" },
-      h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, formatRelative(skill.updatedAt, now)),
-      h("span", { className: "skill-row-arrow", "aria-hidden": true }, "›"))) },
-  ];
-  const sortControl = h("select", { "aria-label": "스킬 정렬", value: `${view.sort}:${view.descending}`,
+  const shows = (column: string) => !view.hidden.includes(column);
+  const agentsOf = (skill: PrivateSkillSummary): readonly Agent[] =>
+    [...new Map([...activityMap?.get(skill.skillId)?.agents.keys() ?? []].map(name => { const agent = agentOf(name); return [agent.id, agent]; })).values()];
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const page = Math.min(pageIndex, pageCount - 1);
+  const shown = visible.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const readers = [...new Map([...agentCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"))
+    .map(([name]) => { const agent = agentOf(name); return [agent.id, agent]; })).values()];
+  const pointedSkill = shown.find(skill => skill.skillId === pointed);
+  const pointedAgents = pointedSkill ? agentsOf(pointedSkill).map(agent => agent.id) : [];
+  // Lines exist only between a skill and the agents recorded as reading it in this period.
+  const wires = useWires(stage, (box, root) => {
+    const card = pointed === null ? null : root.querySelector(`[data-card="${pointed}"]`);
+    const hub = root.querySelector<HTMLElement>(".library-hub");
+    if (!card || !hub || hub.offsetParent === null) return [];
+    const from = box(card), left = shown.findIndex(skill => skill.skillId === pointed) % 2 === 0;
+    return pointedAgents.flatMap((id, i) => {
+      const tile = Array.from(hub.querySelectorAll<HTMLElement>("[data-agent]")).find(node => node.dataset["agent"] === id)?.querySelector(".k-tile");
+      if (!tile) return [];
+      const to = box(tile);
+      return [{ key: `${pointed} ${id}`, hot: true, from: { x: left ? from.right : from.left, y: from.middle + (i - (pointedAgents.length - 1) / 2) * 16 },
+        to: { x: left ? to.left - 3 : to.right + 3, y: to.middle } }];
+    });
+  }, [pointed, pointedAgents.join(" "), page]);
+  const unreadNote = activityMap === undefined ? activityNote : OMITTED_NOTICE;
+  const card = (skill: PrivateSkillSummary) => {
+    const count = reads(skill), agents = agentsOf(skill), changed = `${formatRelative(skill.updatedAt, now)} 변경`, digest = skill.head.digest.slice(0, 8);
+    const leave = () => setPointed(current => current === skill.skillId ? null : current);
+    return h("li", { key: skill.skillId },
+      h("a", { id: `skill-row-${skill.skillId}`, className: "library-card", "data-card": skill.skillId, "data-pointed": pointed === skill.skillId || undefined,
+        "aria-current": selectedId === skill.skillId ? "true" : undefined,
+        href: skillsViewUrl({ ...view, selected: skill.skillId, full: true, digest: "", tab: "reads" }),
+        "aria-label": [skill.name, skill.description, shows("digest") && `현재 버전 ${digest}`, `최근 ${view.period}일 읽기 ${count ?? "확인할 수 없음"}`, changed,
+          agents.length > 0 && `읽은 에이전트: ${agents.map(agent => agent.name).join(", ")}`].filter(Boolean).join(", "),
+        onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onOpen(skill.skillId, event.currentTarget);
+        },
+        onPointerEnter: () => setPointed(skill.skillId), onPointerLeave: leave, onFocus: () => setPointed(skill.skillId), onBlur: leave },
+        h("span", { className: "k-doc" }, h(KitIcon, { name: "doc", size: 20 })),
+        h("strong", null, skill.name),
+        shows("usage") && h("span", { className: "library-card__reads", title: count === null ? unreadNote : undefined }, h("b", null, count ?? "—"), h("small", null, "읽기")),
+        h("span", { className: "library-card__description", title: skill.description }, skill.description),
+        h("span", { className: "library-card__meta" }, shows("digest") && h("code", null, `@${digest}`),
+          shows("updated") && h("time", { dateTime: new Date(skill.updatedAt).toISOString(), title: formatWhen(skill.updatedAt) }, changed),
+          shows("agents") && h("span", { className: "library-card__agents" }, agents.map(agent => h(AgentTile, { key: agent.id, agent }))))));
+  };
+  const sortControl = h("label", { className: "k-select" }, h("select", { "aria-label": "스킬 정렬", value: `${view.sort}:${view.descending}`,
       onChange: (event: Event) => {
         const [sort, direction] = (event.currentTarget as HTMLSelectElement).value.split(":");
         if (sort === "updated" || sort === "name" || sort === "revision" || sort === "digest") update({ ...view, sort, descending: direction === "true" });
-      } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label)));
-  const options = h("details", { className: "skills-library-tools", open: view.readStates.length + view.agents.length + view.days.length > 0 || undefined },
-      h("summary", null, "필터 및 보기 설정"),
-      h("div", { className: "cluster" },
-        h("select", { "aria-label": "읽힘 조회 기간", value: view.period,
+      } }, [["updated:true", "최근 변경순"], ["updated:false", "오래된 변경순"], ["name:false", "스킬 이름순"], ["name:true", "스킬 이름 역순"], ["revision:true", "버전 높은 순"], ["revision:false", "버전 낮은 순"], ["digest:false", "다이제스트순"], ["digest:true", "다이제스트 역순"]].map(([value, label]) => h("option", { key: value, value }, label))));
+  const filters = view.readStates.length + view.agents.length + view.days.length;
+  const options = h("aside", { id: "library-filter", className: "k-box library-filter", hidden: !filterOpen, "aria-label": "필터 및 보기 설정",
+      onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => { if (event.key === "Escape") { event.preventDefault(); closeFilter(); } } },
+      h("div", { className: "k-colhead" }, h("h2", null, "필터 및 보기 설정"),
+        h("button", { ref: filterClose, className: "k-ctl k-icon", type: "button", "aria-label": "닫기", onClick: closeFilter }, h(KitIcon, { name: "close" }))),
+      h("label", { className: "k-field" }, "읽힘 조회 기간",
+        h("span", { className: "k-select" }, h("select", { "aria-label": "읽힘 조회 기간", value: view.period,
           onChange: (event: Event) => {
             const period = Number((event.currentTarget as HTMLSelectElement).value);
             if (period === 7 || period === 30 || period === 90) update({ ...view, period });
-          } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`)))),
-      h("p", {className: "note"}, "최근 성공 읽기 시각: 미확인"),
-      h(Button, { text: "새로고침", variant: "outline", disabled: status === "loading", onClick: onReload }),
+          } }, ([7, 30, 90] as const).map(days => h("option", { key: days, value: days }, `최근 ${days}일`))))),
       h(FacetPanel, { title: "스킬 필터", groups,
         selected: { read: view.readStates, agent: view.agents, day: view.days },
         onChange: (group, values) => update({ ...view,
           ...(group === "read" ? { readStates: values } : group === "agent" ? { agents: values } : { days: values }) }) }),
-      skills.length > 0 && selectedId === null && h("details", { className: "skills-distribution" },
+      skills.length > 0 && h("details", { className: "library-distribution" },
         h("summary", null, "최근 변경일 분포 · KST"),
-        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visible, skills), height: 112 })));
-  return h("section", { className: "library", "aria-labelledby": "library-title" },
+        h(BarChart, { title: "최근 변경일 분포 · 스킬 수 · KST", data: updatedHistogram(visible, skills), height: 112 })),
+      h("p", { className: "k-note" }, "최근 성공 읽기 시각: 미확인"),
+      h("button", { className: "k-ctl", type: "button", disabled: status === "loading", onClick: onReload }, "새로고침"));
+  const retry = h("button", { className: "k-ctl", type: "button", onClick: onReload }, "다시 시도");
+  return h("section", { className: "library", "aria-labelledby": "library-title", "data-searching": searching || undefined },
     h("h2", { id: "library-title", className: "sr-only", tabIndex: -1 }, "스킬 보관함"),
-    h("div", { className: "skills-library-toolbar" }, props.tabs,
-      h("div", { className: "skills-library-controls" },
+    h("div", { className: "library-toolbar" }, !searching && props.tabs,
+      h("div", { className: "library-tools" },
         h(SearchBox, { skills, signal: props.signal, onOpen, onUnauthorized: props.onUnauthorized,
-          compact: true, query: view.q, onQueryChange: q => update({ ...view, q }) }), sortControl)),
-    notice !== "" && h("p", { className: "note", role: "status" }, notice),
-    h("p", { className: "note library-status", role: "status", "aria-live": "polite" }, status === "loading" ? "스킬 불러오는 중…" : message),
-    status === "failed" && h("button", { className: "button secondary", type: "button", onClick: onReload }, "다시 시도"),
-    (activity?.kind === "ready" || activity?.kind === "unavailable") && activity.omitted === true &&
-      h("p", { className: "note", role: "status" }, OMITTED_NOTICE),
-    status === "ready" && skills.length === 0 && h("p", { className: "library-empty" },
-      "아직 게시한 비공개 스킬이 없습니다. 위의 ‘+ 스킬 추가’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
-    h("div", { className: "skills-table-layout", "data-peeking": selectedId !== null },
-      h("div", { className: "skills-table-main" },
-        h("div", { hidden: status === "failed" && skills.length === 0 },
-        h(DataTable<PrivateSkillSummary>, { caption: "스킬 보관함", hideCaption: true,
-          busy: status === "loading",
-          rows: visible, columns, rowId: skill => `skill-row-${skill.skillId}`,
-          sort: { column: view.sort, direction: view.descending ? "descending" : "ascending" },
-          onSort: next => {
-            if (next.column === "name" || next.column === "updated") update({ ...view, sort: next.column, descending: next.direction === "descending" });
-          },
-          page: { index: pageIndex, size: 5, total: skills.length, onChange: page => setPageIndex(page.index) },
-          controls: false, density: "compact", compactPage: true,
-          selectedId: selectedId === null ? null : `skill-row-${selectedId}`,
-          onRowOpen: (skill, target) => onOpen(skill.skillId, target) })),
-        skills.length > 0 && visible.length === 0 && h("button", { className: "button secondary",
-          type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제"))),
-    props.optionsTarget ? createPortal(options, props.optionsTarget) : options,
+          compact: true, query: view.q, onQueryChange: q => update({ ...view, q }), onResults: setSearching }),
+        !searching && sortControl,
+        !searching && h("button", { ref: filterButton, className: "k-ctl", type: "button", "aria-expanded": filterOpen, "aria-controls": "library-filter",
+          "aria-label": filters === 0 ? "필터 및 보기 설정" : `필터 및 보기 설정, ${filters}개 적용 중`,
+          onClick: () => filterOpen ? closeFilter() : setFilterOpen(true) }, h(KitIcon, { name: "filter" }), "필터", filters > 0 && h("b", null, filters)))),
+    options,
+    notice !== "" && h("p", { className: "k-note library-notice", role: "status" }, notice),
+    h("div", { hidden: searching },
+      (activity?.kind === "ready" || activity?.kind === "unavailable") && activity.omitted === true &&
+        h("p", { className: "k-note library-notice", role: "status" }, OMITTED_NOTICE),
+      status === "loading" && skills.length === 0 && h(StateBox, { busy: true }, "스킬 불러오는 중…"),
+      status === "loading" && skills.length > 0 && h("p", { className: "k-note library-notice", role: "status" }, "스킬 불러오는 중…"),
+      status === "failed" && h(StateBox, { action: retry }, message),
+      status === "ready" && skills.length === 0 && h(StateBox, { action: props.onAdd && h("button", { className: "k-primary", type: "button", onClick: props.onAdd }, "+ 스킬 추가") },
+        "아직 게시한 비공개 스킬이 없습니다. 위의 ‘+ 스킬 추가’에서 SKILL.md가 있는 폴더를 선택하고 업로드에 동의하세요."),
+      skills.length > 0 && visible.length === 0 && h(StateBox, { action: h("button", { className: "k-ctl",
+        type: "button", onClick: () => update({ ...view, q: "", readStates: [], agents: [], days: [] }) }, "검색·필터 해제") }, "조건에 맞는 항목이 없습니다."),
+      shown.length > 0 && h("div", { ref: stage, className: "library-stage", "data-picking": pointedAgents.length > 0 || undefined, "data-alone": readers.length === 0 || undefined },
+        h(Wires, { wires, className: "k-wires library-wires" }),
+        h("ul", { className: "library-cards", "aria-label": "스킬 보관함", "aria-busy": status === "loading" }, shown.map(card)),
+        readers.length > 0 && h("section", { className: "library-hub", "aria-label": "읽은 에이전트" }, h("p", { className: "k-note" }, "읽은 에이전트"),
+          readers.map(agent => h(AgentLink, { key: agent.id, agent, className: pointedAgents.includes(agent.id) ? "k-agent is-on" : "k-agent" })))),
+      shown.length > 0 && h("div", { className: "library-foot" },
+        h("nav", { className: "library-pager", "aria-label": "표 페이지" },
+          h("span", { role: "status" }, `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, visible.length)} / ${visible.length}`),
+          h("button", { className: "k-ctl k-icon", type: "button", "aria-label": "이전", disabled: page === 0, onClick: () => setPageIndex(page - 1) }, h(KitIcon, { name: "left" })),
+          h("button", { className: "k-ctl k-icon", type: "button", "aria-label": "다음", disabled: page === pageCount - 1, onClick: () => setPageIndex(page + 1) }, h(KitIcon, { name: "right" }))))),
     props.detail);
 }

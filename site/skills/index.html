@@ -46,7 +46,7 @@
       <details id="dashboard-profile" class="dashboard-profile">
         <summary aria-label="프로필"><span class="dashboard-profile__initials" aria-hidden="true">—</span></summary>
         <div class="dashboard-profile__panel">
-          <div class="app-account"><nav aria-label="계정 메뉴"><a href="/login/">계정</a><a href="/dashboard/?view=settings#search-provider">검색 프로바이더 설정</a><a href="/dashboard/?view=settings#dashboard-management">기기 관리</a></nav><div id="skill-view-options"></div><div id="sidebar-account"></div></div>
+          <div class="app-account"><nav aria-label="계정 메뉴"><a href="/login/">계정</a><a href="/dashboard/?view=settings#search-provider">검색 프로바이더 설정</a><a href="/dashboard/?view=settings#dashboard-management">기기 관리</a></nav><div id="sidebar-account"></div></div>
       <div class="theme-label theme-picker">
         <span class="theme-picker__label" id="theme-label">테마</span>
         <div id="theme-menu" class="theme-picker__menu" role="group" aria-labelledby="theme-label">
@@ -58,10 +58,9 @@
         </div>
       </details>
     </header>
-    <main id="main" class="shell account-main dashboard-skills-main" tabindex="-1">
-      <nav class="app-breadcrumb" aria-label="현재 위치"><details><summary>자산</summary><div><a href="/dashboard/">대시보드</a><a href="/skills/">스킬</a><a href="/connections/">연결</a><a href="/login/">계정</a></div></details><span aria-hidden="true">›</span><a href="/skills/">스킬</a><span id="skill-breadcrumb" class="skill-breadcrumb" hidden><span aria-hidden="true">›</span><span data-skill-name></span><span data-skill-version hidden></span></span></nav>
-      <div id="skill-detail-back-slot"></div>
-      <div class="dashboard-heading dashboard-body-hero"><img class="skills-list-art" src="/dashboard-art/skills.png" alt=""><img class="skills-detail-art" src="/dashboard-art/skill-detail.png" alt=""><div class="skill-heading-text"><div class="skill-heading-title"><h1 id="skills-page-title">스킬 보관함</h1><span id="skill-heading-pin"></span></div><div id="skill-heading-meta"></div></div><div id="skill-heading-actions"></div></div>
+    <main id="main" class="shell account-main dashboard-skills-main kit" tabindex="-1">
+      <nav class="app-breadcrumb" aria-label="현재 위치"><details><summary>자산</summary><div><a href="/dashboard/">대시보드</a><a href="/skills/">스킬</a><a href="/connections/">연결</a><a href="/login/">계정</a></div></details><span aria-hidden="true">›</span><span class="skill-crumb"><a href="/skills/">스킬</a><span id="skill-detail-back-slot"></span></span><span id="skill-breadcrumb" class="skill-breadcrumb" hidden><span aria-hidden="true">›</span><span data-skill-name></span><span data-skill-version hidden></span></span></nav>
+      <div class="k-heading"><div class="skill-heading-text"><div class="skill-heading-title"><h1 id="skills-page-title">스킬 보관함</h1><span id="skill-heading-pin"></span></div><div id="skill-heading-meta"></div></div><div id="skill-heading-actions"></div></div>
       <noscript>
         <p class="note">JavaScript가 꺼져 있습니다. 스킬을 불러오고 선택한 파일로 패키지를 만들려면 JavaScript가 필요합니다. 로그인과 로그아웃은 이용할 수 있습니다.</p>
         <div class="auth-actions">

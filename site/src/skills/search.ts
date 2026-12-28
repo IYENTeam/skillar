@@ -1,15 +1,12 @@
 import {createElement as h} from "react";
-import type {ReactNode as ComponentChildren, JSX} from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dashboardProviderHint, dashboardProviderPath } from "../../../shared/dist/search/agent.js";
 import { parsePrivateSkillUri } from "../../../shared/dist/private-skills.js";
 import type { PrivateSkillId, PrivateSkillSummary } from "../../../shared/dist/private-skills.js";
 import { classifyFailure, describeFailure, isUnauthorized, searchSkills, technicalDetail } from "./api.ts";
 import type { SearchCandidate, SearchResult } from "./api.ts";
+import { KitIcon, Popup, StateBox } from "../kit/parts.ts";
 import { Input } from "../../../local/dashboard/foundation/controls/fields";
-import { IconButton } from "../../../local/dashboard/foundation/controls/buttons";
-import { ComboboxInput } from "../../../local/dashboard/foundation/controls/combobox";
-import { Glyph } from "../../../local/dashboard/foundation/controls/icons";
 
 export function skillIdOf(candidate: SearchCandidate): PrivateSkillId | null {
   try {
@@ -30,13 +27,15 @@ type Props = {
   readonly signal: AbortSignal;
   readonly onOpen: (skillId: PrivateSkillId) => void;
   readonly onUnauthorized: () => void;
-  readonly children?: ComponentChildren;
   readonly query?: string;
   readonly onQueryChange?: (query: string) => void;
+  /** In the library toolbar: a small field that filters the list until a search is sent. */
   readonly compact?: boolean;
+  /** Tells the library that results have taken over the page. */
+  readonly onResults?: (open: boolean) => void;
 };
 
-export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, query: controlledQuery, onQueryChange, compact }: Props) {
+export function SearchBox({ skills, signal, onOpen, onUnauthorized, query: controlledQuery, onQueryChange, compact, onResults }: Props) {
   const [localQuery, setLocalQuery] = useState("");
   const query = controlledQuery ?? localQuery;
   const setQuery = (value: string) => { setLocalQuery(value); onQueryChange?.(value); };
@@ -50,6 +49,9 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
   const searchId = compact ? "skill-search-compact" : "skill-search";
   const listId = `${searchId}-results`;
   const optionPrefix = compact ? "compact-search-result" : "search-result";
+  const [details, setDetails] = useState<ReadonlySet<string>>(new Set());
+  const page = !compact || busy || failed || result !== null;
+  useEffect(() => { onResults?.(page); }, [page]);
   const submitting = useRef(false);
   const input = useRef<HTMLInputElement | null>(null);
   const submit = async (event: Event) => {
@@ -62,6 +64,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
     setActive(-1);
     setExpanded(false);
     setTechnical(null);
+    setDetails(new Set());
     setMessage("검색 중…");
     try {
       const outcome = await searchSkills(query, "discovery", 10, signal);
@@ -73,7 +76,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
         below_threshold: "충분히 관련 있는 스킬을 찾지 못했습니다. 할 일을 짧게 다시 쓰거나 스킬 없이 계속하세요.",
         explicit_only: "직접 지정해야 하는 스킬만 일치합니다. 사용할 스킬을 직접 선택하세요.",
       }[outcome.abstained.reason] :
-        outcome.candidates.length === 0 ? "일치하는 스킬이 없습니다." : `${outcome.candidates.length}개 스킬을 찾았습니다.`);
+        outcome.candidates.length === 0 ? "일치하는 스킬이 없습니다." : `“${outcome.query}” 결과 ${outcome.candidates.length}개`);
     } catch (error) {
       if (isUnauthorized(error)) { onUnauthorized(); return; }
       setFailed(true);
@@ -106,7 +109,7 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
       case "ArrowUp": event.preventDefault(); move(-1); break;
       case "Home": if (expanded) { event.preventDefault(); setActive(enabled[0] ?? -1); } break;
       case "End": if (expanded) { event.preventDefault(); setActive(enabled.at(-1) ?? -1); } break;
-      case "Tab": setExpanded(false); setActive(-1); break;
+      case "Tab": setActive(-1); break;
       case "Enter": {
         if (!expanded) return;
         const candidate = candidates[active];
@@ -118,54 +121,65 @@ export function SearchBox({ skills, signal, onOpen, onUnauthorized, children, qu
       }
     }
   };
-  const searchProps = { id: searchId, type: "search", autoComplete: "off", value: query, disabled: busy,
-    placeholder: compact ? "스킬 검색" : "이름·설명·문서에서 검색",
-    role: "combobox", "aria-label": "내 스킬 검색", "aria-autocomplete": "list",
-    "aria-expanded": expanded, "aria-controls": listId,
-    "aria-activedescendant": expanded && active >= 0 ? `${optionPrefix}-${active}` : undefined,
-    onKeyDown: navigate, onInput: (event: React.SyntheticEvent<HTMLInputElement>) => {
-      setQuery(event.currentTarget.value); setActive(-1); setExpanded(false);
-    },
-  } satisfies React.InputHTMLAttributes<HTMLInputElement>;
-  return h("form", { className: compact ? "search search--compact" : "search", onSubmit: submit, role: "search", "aria-label": "내 스킬 검색" },
+  const clear = () => {
+    setQuery(""); setResult(null); setMessage(""); setTechnical(null); setFailed(false); setActive(-1); setExpanded(false); input.current?.focus();
+  };
+  const rewrite = () => { input.current?.focus(); input.current?.select?.(); };
+  const provider = result?.abstained?.hint === dashboardProviderHint;
+  const technicalInfo = technical !== null && h("details", { className: "k-technical" }, h("summary", null, "기술 정보"), h("code", null, technical));
+  const short = (value: string) => value.replace(/[a-f0-9]{64}/g, digest => digest.slice(0, 8));
+  return h("form", { className: page ? "search search--page" : "search", onSubmit: submit, role: "search", "aria-label": "내 스킬 검색" },
     h("div", { className: "search__row" },
-      compact ? h(Input, { ...searchProps, inputRef: input, label: "내 스킬 검색", icon: false })
-        : h("label", { id: "search-title", className: "field-label", for: searchId }, "내 스킬 검색",
-          h(ComboboxInput, { ...searchProps, inputRef: input })),
-      compact ? h(IconButton, { label: failed ? "다시 시도" : "검색", icon: "search", size: "sm", type: "submit", disabled: busy })
-        : h("button", { className: "button secondary", type: "submit", disabled: busy }, failed ? "다시 시도" : "검색"),
-      children),
-    (!compact || result !== null) && h("p", { className: "note" }, "결과 선택은 ↑↓, 열기는 ", h("code", null, "Enter"), ". 정렬은 보관함에만 적용됩니다."),
-    h("p", { className: "note", role: "status", "aria-live": "polite" }, message),
-    result !== null && result.candidates.length === 0 && result.abstained === undefined &&
-      h("button", { className: "button secondary", type: "button", onClick: () => {
-        setQuery(""); setResult(null); setMessage(""); setActive(-1); input.current?.focus();
-      } }, "검색어 지우기"),
-    result?.abstained?.hint === dashboardProviderHint && h("a", { href: dashboardProviderPath }, "검색 프로바이더 설정"),
-    result?.abstained !== undefined && result.abstained.hint !== dashboardProviderHint && h("button", { className: "button secondary", type: "button",
-      onClick: () => input.current?.focus() }, "검색어 다시 쓰기"),
-    technical !== null && h("details", { className: "technical" }, h("summary", null, "기술 정보"), h("code", null, technical)),
-    result !== null && h("p", { className: "search__query" }, "검색한 문장: ", h("q", null, result.query)),
-    h("ul", { id: listId, className: "search-results", role: "listbox", "aria-label": "검색 후보", hidden: !expanded },
+      h(Input, { id: searchId, type: "search", autoComplete: "off", value: query, disabled: busy,
+        placeholder: compact ? "스킬 검색" : "이름·설명·문서에서 검색",
+        role: "combobox", "aria-autocomplete": "list", "aria-expanded": expanded, "aria-controls": listId,
+        "aria-activedescendant": expanded && active >= 0 ? `${optionPrefix}-${active}` : undefined,
+        onKeyDown: navigate, onInput: (event: React.SyntheticEvent<HTMLInputElement>) => {
+          setQuery(event.currentTarget.value); setActive(-1);
+        }, inputRef: input, label: "내 스킬 검색", icon: false }),
+      page ? h("button", { key: "send", className: "k-primary", type: "submit", disabled: busy }, failed ? "다시 시도" : "검색")
+        : h("button", { key: "icon", className: "search__send", type: "submit", title: "검색", disabled: busy }, h(KitIcon, { name: "search", size: 18 }), h("span", { className: "sr-only" }, "검색")),
+      page && h("button", { key: "clear", className: "k-ctl k-icon", type: "button", title: "검색어 지우기", onClick: clear },
+        h(KitIcon, { name: "close" }), h("span", { className: "sr-only" }, "검색어 지우기")),
+      page && h(Popup, { key: "more", label: "검색 더보기", className: "k-menu", trigger: "⋯", closeOnChoose: true },
+        h("button", { type: "button", onClick: rewrite }, "검색어 다시 쓰기"),
+        h("a", { href: dashboardProviderPath }, "검색 프로바이더 설정"),
+        h("p", null, "결과 선택은 ↑↓, 열기는 Enter. 정렬은 보관함에만 적용됩니다."))),
+    page && (busy ? h(StateBox, { busy }, message)
+      : failed ? h(StateBox, { action: technicalInfo }, message)
+      : result !== null && result.candidates.length === 0 ? h(StateBox, { action: provider
+          ? h("a", { className: "k-ctl", href: dashboardProviderPath }, "검색 프로바이더 설정")
+          : result.abstained !== undefined ? h("button", { className: "k-ctl", type: "button", onClick: rewrite }, "검색어 다시 쓰기")
+          : h("button", { className: "k-ctl", type: "button", onClick: clear }, "검색어 지우기") }, message)
+      : h("p", { className: "k-note search__count", role: "status", "aria-live": "polite" }, message)),
+    h("div", { className: "search__results", hidden: !expanded },
+      h("ul", { id: listId, role: "listbox", "aria-label": "검색 후보", hidden: !expanded },
+        result?.candidates.map((candidate, index) => {
+          const skillId = skillIdOf(candidate);
+          return h("li", { key: candidate.uri, id: `${optionPrefix}-${index}`, className: "search-result", role: "option", style: { gridRow: index * 2 + 1 },
+            "aria-selected": active === index, "aria-disabled": skillId === null || undefined, "data-active": active === index, "data-open": details.has(candidate.uri) || undefined,
+            "aria-label": `${candidate.rank}위 ${candidate.name} 현재 버전 열기`,
+            onPointerMove: () => { if (skillId !== null) setActive(index); },
+            onClick: () => { if (skillId !== null) onOpen(skillId); } },
+            h("strong", null, candidate.name), h("span", null, candidate.description));
+        })),
+      // The details stay outside the listbox: an option may not contain controls.
       result?.candidates.map((candidate, index) => {
         const skillId = skillIdOf(candidate);
-        const relation = candidateHead(candidate, skills);
-        return h("li", { key: candidate.uri, id: `${optionPrefix}-${index}`, className: "search-result", role: "option",
-          "aria-selected": active === index, "aria-disabled": skillId === null || undefined, "data-active": active === index,
-          "aria-label": `${candidate.rank}위 ${candidate.name} 현재 버전 열기`, "aria-describedby": `${optionPrefix}-${index}-detail`,
-          onPointerMove: () => { if (skillId !== null) setActive(index); } },
-          h("div", { id: `${optionPrefix}-${index}-detail`, className: "search-result__text" },
-            h("span", { className: "note" }, `순위 ${candidate.rank} · ${{ automatic: "자동 추천 가능", explicit: "직접 지정 전용" }[candidate.invocation]}`),
-            h("strong", { className: "search-result__name" }, active === index && h(Glyph, { name: "check" }), candidate.name),
-            h("span", null, candidate.description),
-            candidate.matched.length > 0 && h("span", { className: "note" }, "일치 항목: ", candidate.matched.join(", ")),
-            h("p", { className: "note" }, "URI: ", h("code", null, candidate.uri.replace(/[a-f0-9]{64}/g, digest => digest.slice(0, 8)))),
-            h("p", { className: "note" }, "검색 당시 digest: ", h("code", null, candidate.digest.slice(0, 8))),
-            h("p", { className: "note" }, { current: "현재 버전과 같습니다.", different: "현재 버전과 다릅니다.", unknown: "현재 버전과의 일치 여부를 확인하지 못했습니다." }[relation])),
-          skillId === null ? h("code", null, candidate.uri.replace(/[a-f0-9]{64}/g, digest => digest.slice(0, 8)))
-            : h("button", { className: "button secondary", type: "button", tabIndex: -1, "aria-hidden": "true",
-              onMouseDown: (event: MouseEvent) => event.preventDefault(),
-              onClick: () => onOpen(skillId) }, "현재 버전 열기"));
-      })),
-    result !== null && h("p", { className: "note" }, "검색 후보는 작업 성공의 근거가 아닙니다. ‘현재 버전 열기’는 검색 당시 버전이 아닌 보관함의 현재 버전을 엽니다."));
+        const open = details.has(candidate.uri);
+        const panel = `${optionPrefix}-${index}-detail`;
+        return [h("button", { key: `${candidate.uri} more`, className: "k-text search-result__more", type: "button", style: { gridRow: index * 2 + 1 },
+          "aria-expanded": open, "aria-controls": panel, "aria-label": `${candidate.name} 자세히`,
+          onClick: () => setDetails(current => { const next = new Set(current); if (!next.delete(candidate.uri)) next.add(candidate.uri); return next; }) },
+          h(KitIcon, { name: "right", size: 14 }), "자세히"),
+        h("div", { key: `${candidate.uri} detail`, id: panel, className: "search-result__detail", hidden: !open, style: { gridRow: index * 2 + 2 } },
+          h("dl", { className: "k-kv" },
+            h("dt", null, "순위"), h("dd", null, `${candidate.rank} · ${{ automatic: "자동 추천 가능", explicit: "직접 지정 전용" }[candidate.invocation]}`),
+            candidate.matched.length > 0 && h("dt", null, "일치 항목"), candidate.matched.length > 0 && h("dd", null, candidate.matched.join(", ")),
+            h("dt", null, "URI"), h("dd", null, h("code", null, short(candidate.uri))),
+            h("dt", null, "검색 당시 버전 값"), h("dd", null, h("code", null, candidate.digest.slice(0, 8))),
+            h("dt", null, "현재 버전과"), h("dd", null, { current: "같습니다", different: "다릅니다", unknown: "같은지 확인하지 못했습니다" }[candidateHead(candidate, skills)])),
+          h("p", { className: "k-note" }, "검색 후보는 작업 성공의 근거가 아닙니다. ‘현재 버전 열기’는 검색 당시 버전이 아닌 보관함의 현재 버전을 엽니다."),
+          skillId !== null && h("button", { className: "k-ctl", type: "button", onClick: () => onOpen(skillId) }, "현재 버전 열기"))];
+      })));
 }

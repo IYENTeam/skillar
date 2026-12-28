@@ -10,7 +10,7 @@ const { SkillReadsTab, SkillReadsHelp, LibraryPanel, readLibraryActivity, readSk
 `, { cloud: true });
 
 const skillId = "00000000-0000-4000-8000-000000000001", digest = "a".repeat(64), older = "b".repeat(64);
-const skill = { skillId, name: "deploy", description: "", head: { digest, revision: 2 }, updatedAt: Date.now() };
+const skill = { skillId, name: "deploy", description: "", head: { digest, revision: 3 }, updatedAt: Date.now() };
 const detail = { skill, versions: [digest, older].map((value, index) => ({ digest: value, createdAt: index + 1, pinned: false })) };
 const profile = (id, availability = "ready") => ({ deviceId: `device-${id}`, sourceDomain: `source-${id}`, sourceSequence: 1, journalThrough: 1,
   runtimeSequence: 1, capturedAtMs: null, receivedAtMs: null, availability });
@@ -167,8 +167,8 @@ for (const [name, coverage, omitted, unknown] of [
     const activity = await readLibraryActivity([profile(0)], skills, new AbortController().signal);
     const { container } = await mount(t, LibraryPanel, { skills, status: "ready", message: "", notice: "",
       selectedId: null, signal: new AbortController().signal, activity, onReload() {}, onOpen() {}, onUnauthorized() {} });
-    const cells = Object.fromEntries(byTag(byTag(container, "tbody")[0], "tr").map(node => [
-      byTag(node, "strong")[0].textContent, byTag(node, "td")[2].textContent.replace(/^최근 \d+일 읽기/, "")]));
+    const cells = Object.fromEntries(container.querySelectorAll(".library-card").map(node => [
+      byTag(node, "strong")[0].textContent, node.querySelectorAll(".library-card__reads")[0].children[0].textContent]));
     const zero = unknown ? "—" : "0";
     assert.deepEqual(cells, { deploy: zero, review: "4", docs: zero });
     const counts = Object.fromEntries(["읽힘", "검색만 기록됨", "읽힘 기록 없음"].map(label => {
@@ -190,7 +190,7 @@ async function listed(t, sources) {
   const all = await show({}), unread = await show({ view: { ...readSkillsView("https://skillar.sh/skills/"), readStates: ["unread"] } });
   t.mock.restoreAll();
   const choice = all.querySelectorAll(".lf-facet-choice").find(node => node.textContent.startsWith("읽힘 기록 없음"));
-  return { cell: byTag(byTag(byTag(all, "tbody")[0], "tr")[0], "td")[2].textContent.replace(/^최근 \d+일 읽기/, ""),
+  return { cell: all.querySelectorAll(".library-card__reads")[0].children[0].textContent,
     unread: byTag(unread, "strong").some(node => node.textContent === "deploy"),
     count: choice && Number(/\d+$/.exec(choice.textContent)[0]), text: all.textContent };
 }
@@ -261,7 +261,7 @@ test("the help explains the first-read basis", async t => {
   assert.match(container.textContent, /처음 읽은 세션은 선택 기간에 이 스킬의 어느 버전이든 처음 읽은 세션을 한 번씩 센 수이며, 기간 전에 읽은 버전만 다시 읽은 세션은 포함하지 않습니다\./);
 });
 
-test("the version table shows each version as @digest and marks only the current one", async t => {
+test("the version table names each version by its order and marks only the current one", async t => {
   const beyond = "c".repeat(64);
   serve(t, [{ usage: usage("current", 9), first: firstReads(9, [row(older, 5), row(digest, 3), row(beyond, 1)]) }]);
   const opened = [];
@@ -270,9 +270,9 @@ test("the version table shows each version as @digest and marks only the current
   await waitFor(dom, () => byTag(container, "tbody").length > 0, "version table");
   const rows = byTag(byTag(container, "tbody")[0], "tr");
   assert.deepEqual(rows.map(node => [byTag(node, "td")[0].textContent, node.getAttribute("data-current")]),
-    [["@aaaaaaaa현재", "true"], ["@bbbbbbbb", null], ["@cccccccc · 보관 밖", null]]);
+    [["3번째 버전 · 현재aaaaaaaa", "true"], ["2번째 버전 · 보관bbbbbbbb", null], ["보관 밖 버전cccccccc", null]]);
   assert.deepEqual(rows.map(node => byTag(node, "button")[0]?.getAttribute("aria-label")),
-    ["@aaaaaaaa 문서 보기", "@bbbbbbbb 문서 보기", undefined]);
+    ["3번째 버전 문서 보기", "2번째 버전 문서 보기", undefined]);
   byTag(rows[1], "button")[0].click();
   assert.deepEqual(opened, [older]);
 });

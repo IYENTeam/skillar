@@ -1,4 +1,5 @@
 import { sessionResponseSchema } from "../lib/account";
+import { knownAgent, requestedAgent } from "./agents.ts";
 import { startStage } from "./landing/stage.js";
 
 const endpoint = "https://skillar.sh/mcp";
@@ -107,6 +108,11 @@ function updateSetup() {
     details.open = false;
   });
   toggleHelp(false);
+}
+const requested = requestedAgent(location.search);
+if (requested !== null) {
+  const { name } = knownAgent(requested);
+  if (clients.some((client) => client.name === name)) select.value = name;
 }
 select.addEventListener("change", updateSetup);
 updateSetup();

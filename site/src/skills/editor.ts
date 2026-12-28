@@ -1,7 +1,8 @@
 import {createElement as h} from "react";
-import type {JSX} from "react";
+import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PRIVATE_SKILL_MAX_RESOURCE_BYTES, PRIVATE_SKILL_MAX_RESOURCES } from "../../../shared/dist/private-skills.js";
+import { KitIcon } from "../kit/parts.ts";
 import { draftIssues, ENTRYPOINT, formatBytes, mediaTypeFor, mergePickedFiles, readFrontMatter, relativePaths, removeFile } from "./model.ts";
 import type { Draft, DraftFile } from "./model.ts";
 import { Textarea } from "../../../local/dashboard/foundation/controls/textarea.ts";
@@ -12,6 +13,12 @@ export type EditorProps = {
   readonly busy: boolean;
   readonly notes: readonly string[];
   readonly showErrors?: boolean;
+  /** Wording of the third way to start: a new skill is written, an existing one is edited. */
+  readonly writeLabel?: string;
+  /** Start with the fields open, for a draft that already has unsaved edits. */
+  readonly started?: boolean;
+  /** Submit row; appears together with the fields. */
+  readonly children?: ReactNode;
   readonly onChange: (next: Draft | ((current: Draft) => Draft), notes: readonly string[]) => void;
 };
 
@@ -60,7 +67,15 @@ export async function readSelection(list: FileList): Promise<PickedSelection> {
   return { files, notes };
 }
 
-export function DraftEditor({ draft, idPrefix, busy, notes, onChange, showErrors = false }: EditorProps) {
+export function DraftEditor({ draft, idPrefix, busy, notes, onChange, showErrors = false, writeLabel = "직접 쓰기", started: initial = false, children }: EditorProps) {
+  const [started, setStarted] = useState(initial);
+  const start = () => { setStarted(true); setFocusFields(true); };
+  const [focusFields, setFocusFields] = useState(false);
+  useLayoutEffect(() => {
+    if (!focusFields || !started) return;
+    setFocusFields(false);
+    document.getElementById(`${idPrefix}-document`)?.focus();
+  }, [focusFields, started]);
   const folderInput = useRef<HTMLInputElement | null>(null);
   const filesInput = useRef<HTMLInputElement | null>(null);
   const generation = useRef(0);
@@ -75,7 +90,7 @@ export function DraftEditor({ draft, idPrefix, busy, notes, onChange, showErrors
   const applySelection = (selection: PickedSelection) => {
     const previous = latest.current;
     const merged = mergePickedFiles(previous, selection.files);
-    if (selection.files.length > 0) setUndo(previous);
+    if (selection.files.length > 0) { setUndo(previous); setStarted(true); }
     latest.current = merged.draft;
     onChange(current => mergePickedFiles(current, selection.files).draft, [...selection.notes, ...merged.notes]);
   };
@@ -124,64 +139,71 @@ export function DraftEditor({ draft, idPrefix, busy, notes, onChange, showErrors
     }
   };
 
-  const fileRows = draft.files.map(file => h("li", { key: file.path, className: "file-row" },
-    h("div", { className: "file-row__name" },
-      h("code", null, file.path),
-      h("span", { className: "note" }, `${formatBytes(file.bytes.length)} · `, h("code", null, file.mediaType))),
-    h("button", { className: "button secondary file-row__remove", type: "button", disabled: busy,
+  const fileRows = draft.files.map(file => h("li", { key: file.path, className: "k-file" },
+    h("span", null, h("code", null, file.path), h("small", null, `${formatBytes(file.bytes.length)} · ${file.mediaType}`)),
+    h("button", { className: "k-ctl", type: "button", disabled: busy,
       "aria-label": `${file.path} 제거`, onClick: () => onChange(current => removeFile(current, file.path), []) }, "제거")));
 
-  return h("div", { className: "editor" },
-    h("fieldset", { className: "editor__files", "aria-labelledby": id("files-title"),
-      "aria-invalid": fileErrors.length > 0, "aria-describedby": fileErrors.length > 0 ? id("file-errors") : undefined },
-      h("p", { id: id("pick-note") }, `${ENTRYPOINT}가 있는 폴더나 파일을 선택하세요. 폴더 안의 구조는 유지하고 최상위 폴더 이름은 제외합니다. 선택한 파일만, 선택할 때 읽습니다.`),
-      h("div", { className: "cluster file-picker" },
-        h("button", { className: "button secondary", type: "button", disabled: busy, "aria-describedby": id("pick-note"),
-          onClick: () => folderInput.current?.click() }, "스킬 폴더 선택\u2026"),
-        h("button", { className: "button secondary", type: "button", disabled: busy, "aria-describedby": id("pick-note"),
-          onClick: () => filesInput.current?.click() }, "파일 선택\u2026"),
-        h("input", { ref: folderInput, type: "file", disabled: busy, webkitdirectory: true, multiple: true, hidden: true, tabIndex: -1,
-          "aria-hidden": "true", onChange: picked }),
-        h("input", { ref: filesInput, type: "file", disabled: busy, multiple: true, hidden: true, tabIndex: -1, "aria-hidden": "true", onChange: picked })),
-      readError !== "" && h("p", { className: "note", role: "alert" }, readError),
-      readMessage !== "" && h("p", { className: "note", role: "status" }, readMessage),
-      fileErrors.length > 0 && h("p", { id: id("file-errors"), className: "field-error", role: "alert", tabIndex: -1 },
-        fileErrors.map(issue => issue.message).join(" ")),
-      undo !== null && h("button", { className: "button secondary", type: "button", disabled: busy, onClick: () => {
-        onChange(current => ({ ...current, document: undo.document, files: undo.files }), []);
-        setUndo(null);
-      } }, "되돌리기"),
-      notes.length > 0 && h("ul", { className: "editor__notes", role: "status", "aria-live": "polite" },
-        notes.map(note => h("li", { key: note, className: "note" }, note))),
-      h("p", { className: "editor__subtitle", id: id("files-title") }, "추가 파일"),
-      draft.files.length === 0
-        ? h("p", { className: "note" }, `아직 없습니다. ${ENTRYPOINT} 하나만으로도 스킬을 구성할 수 있습니다.`)
-        : h("ul", { className: "file-list", "aria-labelledby": id("files-title") }, fileRows)),
-    h("dl", { className: "account-status will-publish" },
-      h("div", null, h("dt", null, "이름"), h("dd", null, front.name === null ? "SKILL.md 메타데이터에서 찾지 못했습니다" : h("code", null, front.name))),
-      h("div", null, h("dt", null, "설명"), h("dd", null, front.description === null ? "SKILL.md 메타데이터에서 찾지 못했습니다" : h("code", null, front.description)))),
-    h(Textarea, { label: `${ENTRYPOINT} (렌더링하지 않는 일반 텍스트)`, code: true,
-      id: id("document"), rows: 18, spellCheck: false, autoComplete: "off", disabled: busy,
-      "aria-invalid": documentErrors.length > 0, "aria-describedby": documentErrors.length > 0 ? id("document-errors") : undefined,
-      value: draft.document,
-      onInput: (event: React.SyntheticEvent<HTMLTextAreaElement>) => {
-        const document = event.currentTarget.value;
-        onChange(current => ({ ...current, document }), []);
-      } }),
-    documentErrors.length > 0 && h("p", { id: id("document-errors"), className: "field-error", role: "alert" },
-      documentErrors.map(issue => issue.message).join(" ")),
-    h("label", { className: "choice choice--ack" },
-      h("input", { id: id("acknowledged"), type: "checkbox", checked: draft.acknowledged, disabled: busy,
-        "aria-invalid": acknowledgementErrors.length > 0,
-        "aria-describedby": acknowledgementErrors.length > 0 ? id("acknowledgement-errors") : undefined,
-        onChange: (event: React.SyntheticEvent<HTMLInputElement>) => {
-          const acknowledged = event.currentTarget.checked;
-          onChange(current => ({ ...current, acknowledged }), []);
+  const documentBytes = new TextEncoder().encode(draft.document).length;
+  const chooseFolder = () => folderInput.current?.click();
+  const chooseFiles = () => filesInput.current?.click();
+  return h("div", { className: "k-editor", "data-started": started },
+    h("input", { ref: folderInput, type: "file", disabled: busy, webkitdirectory: true, multiple: true, hidden: true, tabIndex: -1,
+      "aria-hidden": "true", onChange: picked }),
+    h("input", { ref: filesInput, type: "file", disabled: busy, multiple: true, hidden: true, tabIndex: -1, "aria-hidden": "true", onChange: picked }),
+    h("div", { className: "k-pick", hidden: started },
+      h(KitIcon, { name: "upload", size: 32 }),
+      h("button", { className: "k-primary", type: "button", disabled: busy, onClick: chooseFolder }, "스킬 폴더 선택\u2026"),
+      h("div", { className: "k-pick__other" },
+        h("button", { className: "k-link", type: "button", disabled: busy, onClick: chooseFiles }, "파일 선택\u2026"),
+        h("button", { className: "k-link", type: "button", disabled: busy, onClick: start }, writeLabel))),
+    readError !== "" && h("p", { className: "k-note", role: "alert" }, readError),
+    readMessage !== "" && h("p", { className: "k-note", role: "status" }, readMessage),
+    notes.length > 0 && h("ul", { className: "k-editor__notes", role: "status", "aria-live": "polite" },
+      notes.map(note => h("li", { key: note, className: "k-note" }, note))),
+    h("div", { className: "k-editor__fields", hidden: !started },
+      h("fieldset", { "aria-labelledby": id("files-title"),
+        "aria-invalid": fileErrors.length > 0, "aria-describedby": fileErrors.length > 0 ? id("file-errors") : undefined },
+        h("p", { className: "sr-only", id: id("files-title") }, "게시할 파일"),
+        h("ul", { className: "k-files", "aria-labelledby": id("files-title") },
+          h("li", { className: "k-file" }, h("span", null, h("code", null, ENTRYPOINT), h("small", null, `${formatBytes(documentBytes)} · text/markdown`))),
+          fileRows),
+        fileErrors.length > 0 && h("p", { id: id("file-errors"), className: "k-error", role: "alert", tabIndex: -1 },
+          fileErrors.map(issue => issue.message).join(" ")),
+        h("div", { className: "k-acts" },
+          h("button", { className: "k-link", type: "button", disabled: busy, onClick: () => setStarted(false) }, "다시 고르기"),
+          undo !== null && h("button", { className: "k-link", type: "button", disabled: busy, onClick: () => {
+            onChange(current => ({ ...current, document: undo.document, files: undo.files }), []);
+            setUndo(null);
+          } }, "되돌리기"))),
+      h("dl", { className: "k-kv" },
+        h("dt", null, "이름"), h("dd", null, front.name === null ? "SKILL.md 메타데이터에서 찾지 못했습니다" : h("code", null, front.name)),
+        h("dt", null, "설명"), h("dd", null, front.description === null ? "SKILL.md 메타데이터에서 찾지 못했습니다" : h("code", null, front.description))),
+      h(Textarea, { label: `${ENTRYPOINT} (렌더링하지 않는 일반 텍스트)`, code: true,
+        id: id("document"), rows: 18, spellCheck: false, autoComplete: "off", disabled: busy,
+        "aria-invalid": documentErrors.length > 0, "aria-describedby": documentErrors.length > 0 ? id("document-errors") : undefined,
+        value: draft.document,
+        onInput: (event: React.SyntheticEvent<HTMLTextAreaElement>) => {
+          const document = event.currentTarget.value;
+          onChange(current => ({ ...current, document }), []);
         } }),
-      h("span", null,
-        h("strong", null, "이 파일을 내 비공개 skillar 보관함에 업로드하는 데 동의합니다."),
-        h("span", { className: "choice__detail" },
-          "기기 활동 수집 동의와 별개입니다. 위에 나열된 파일과 SKILL.md 텍스트만 전송하며, 삭제할 때까지 내 계정에 보관합니다."))),
-    acknowledgementErrors.length > 0 && h("p", { id: id("acknowledgement-errors"), className: "field-error", role: "alert" },
-      acknowledgementErrors.map(issue => issue.message).join(" ")));
+      documentErrors.length > 0 && h("p", { id: id("document-errors"), className: "k-error", role: "alert" },
+        documentErrors.map(issue => issue.message).join(" ")),
+      h("label", { className: "k-check" },
+        h("input", { id: id("acknowledged"), type: "checkbox", checked: draft.acknowledged, disabled: busy,
+          "aria-invalid": acknowledgementErrors.length > 0,
+          "aria-describedby": acknowledgementErrors.length > 0 ? id("acknowledgement-errors") : undefined,
+          onChange: (event: React.SyntheticEvent<HTMLInputElement>) => {
+            const acknowledged = event.currentTarget.checked;
+            onChange(current => ({ ...current, acknowledged }), []);
+          } }),
+        h("span", null,
+          h("b", null, "이 파일을 내 비공개 skillar 보관함에 업로드하는 데 동의합니다."),
+          h("small", null,
+            "기기 활동 수집 동의와 별개입니다. 위에 나열된 파일과 SKILL.md 텍스트만 전송하며, 삭제할 때까지 내 계정에 보관합니다."))),
+      acknowledgementErrors.length > 0 && h("p", { id: id("acknowledgement-errors"), className: "k-error", role: "alert" },
+        acknowledgementErrors.map(issue => issue.message).join(" ")),
+      children));
 }
+
+export const PICK_HELP = `${ENTRYPOINT}가 있는 폴더나 파일을 선택하세요. 폴더 안의 구조는 유지하고 최상위 폴더 이름은 제외합니다. 선택한 파일만, 선택할 때 읽습니다.`;

@@ -29,8 +29,13 @@ export function useSkillConfirmation(busy: boolean) {
     if (pending === null) return;
     confirmField.current?.focus();
     const trigger = triggerId(pending);
-    return () => (document.getElementById(trigger) ??
-      (pending.kind === "version" ? document.getElementById("versions-title") : null))?.focus();
+    return () => {
+      const node = document.getElementById(trigger) ??
+        (pending.kind === "version" ? document.getElementById("versions-title") : null);
+      // A trigger inside a closed menu cannot take focus, so the menu button does.
+      const menu = node?.closest?.("details:not([open])");
+      (menu?.querySelector("summary") ?? node)?.focus();
+    };
   }, [pending]);
 
   const openConfirmation = (next: Pending) => {
@@ -41,22 +46,22 @@ export function useSkillConfirmation(busy: boolean) {
   const confirmation = (target: DeleteTarget, consequence: string, keepLabel: string, onConfirm: () => unknown) => {
     const id = target.kind === "skill" ? "confirm-delete-skill" : `confirm-delete-${target.digest.slice(0, 16)}`;
     const armed = !busy && confirmsDeletion(target, typed);
-    return h("div", { className: "editor", role: "group", "aria-labelledby": `${id}-consequence`,
+    return h("div", { className: "k-confirm", role: "group", "aria-labelledby": `${id}-consequence`,
       onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.key !== "Escape" || busy) return;
         event.preventDefault();
         setPending(null);
       } },
-      h("p", { id: `${id}-consequence`, className: "note" }, consequence),
-      h("label", { className: "field-label", for: id },
+      h("p", { id: `${id}-consequence`, className: "k-note" }, consequence),
+      h("label", { className: "k-field", for: id },
         h("span", null, target.kind === "skill" ? "삭제하려면 스킬 이름을 정확히 입력하세요: " : "삭제하려면 이 버전의 식별자 앞 8자를 입력하세요: ",
           h("code", { className: "version__digest" }, confirmationText(target))),
-        h("input", { id, ref: confirmField, className: "text-field", type: "text", autoComplete: "off", autoCapitalize: "off", spellCheck: false,
+        h("input", { id, ref: confirmField, type: "text", autoComplete: "off", autoCapitalize: "off", spellCheck: false,
           value: typed, disabled: busy, "aria-describedby": `${id}-consequence`,
           onInput: (event: React.SyntheticEvent<HTMLInputElement>) => setTyped(event.currentTarget.value) })),
-      h("div", { className: "cluster" },
-        h("button", { className: "button secondary", type: "button", disabled: busy, onClick: () => setPending(null) }, keepLabel),
-        h("button", { className: "button danger", type: "button", disabled: !armed, onClick: () => { if (armed) void onConfirm(); } }, "삭제 확인")));
+      h("div", { className: "k-acts" },
+        h("button", { className: "k-ctl", type: "button", disabled: busy, onClick: () => setPending(null) }, keepLabel),
+        h("button", { className: "k-ctl k-danger", type: "button", disabled: !armed, onClick: () => { if (armed) void onConfirm(); } }, "삭제 확인")));
   };
 
   return { pending, setPending, openConfirmation, confirmation };

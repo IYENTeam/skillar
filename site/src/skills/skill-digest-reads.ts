@@ -7,6 +7,8 @@ import { describeFailure, isUnauthorized, readProfiles } from "../dashboard/api"
 import { EXPIRED_EMPTY_NOTICE } from "./activity-filters.ts";
 import { isMetricsUnauthorized, postDashboard } from "./version-metrics.ts";
 
+import { KitIcon, StateBox } from "../kit/parts.ts";
+import { versionName } from "./version-label.ts";
 import { mergeDigestReads } from "./skill-digest-reads-core.ts";
 import type { DigestReads } from "./skill-digest-reads-core.ts";
 
@@ -61,39 +63,38 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
   readonly incomplete: boolean;
   readonly onVersion?: ((digest: string) => void) | undefined;
 }) {
-  const label = (digest: string | null) => digest === null ? "digest 알 수 없음" :
-    detail.versions.some(version => version.digest === digest) ? `@${digest.slice(0, 8)}` : `@${digest.slice(0, 8)} · 보관 밖`;
-  const maxReads = state.kind === "ready" ? state.data.rows.reduce((max, row) => Math.max(max, row.reads), 0) : 0;
+  // A retained version without a row has no first read in this period, unless records are missing.
+  const none = incomplete ? "—" : "0";
+  const kept = (digest: string | null) => digest !== null && detail.versions.some(version => version.digest === digest);
+  const label = (digest: string | null) => digest === null ? "버전 알 수 없음" :
+    kept(digest) ? versionName(detail, digest) : "보관 밖 버전";
+  const age = (digest: string | null) => digest === detail.skill.head.digest ? Number.MAX_SAFE_INTEGER
+    : detail.versions.find(version => version.digest === digest)?.createdAt ?? 0;
   return h("section", { className: "digest-reads", "aria-labelledby": "digest-reads-title" },
-    h("div", { className: "digest-reads__heading" },
-      h("h3", { id: "digest-reads-title", className: "panel__subtitle" }, "버전별 읽힘"),
-      h("a", { className: "button secondary", href: sessionsHref(detail.skill.skillId, period) }, "읽은 세션 보기 ↗")),
-    h("p", { className: "note" }, `최근 ${period}일간 각 버전을 처음 읽은 세션과 해당 세션의 누적 읽기 수입니다.`),
-    state.kind === "loading" ? h("p", { className: "note", role: "status" }, "불러오는 중…") :
-    state.kind === "no-sources" ? h("p", { className: "note", role: "status" }, "준비된 활동 출처가 없어 집계하지 않았습니다.") :
-    state.kind === "failed" ? h("div", null, h("p", { className: "note", role: "alert" }, state.message),
-      h("button", { className: "button secondary", type: "button", onClick: retry }, "다시 시도")) :
-    state.data.rows.length === 0 ? h("p", { className: "note", role: "status" }, incomplete ? EXPIRED_EMPTY_NOTICE : `최근 ${period}일 안에 처음 읽힌 기록이 없습니다.`) :
-    h("div", null,
-      h("table", { className: "version-metrics__table" },
+    h("div", { className: "k-colhead" },
+      h("h2", { id: "digest-reads-title" }, "버전별 읽기"),
+      h("a", { className: "k-ctl", href: sessionsHref(detail.skill.skillId, period) }, "읽은 세션 보기 ↗")),
+    state.kind === "loading" ? h(StateBox, { busy: true }, "불러오는 중…") :
+    state.kind === "no-sources" ? h(StateBox, null, "준비된 활동 출처가 없어 집계하지 않았습니다.") :
+    state.kind === "failed" ? h(StateBox, { live: "alert", action: h("button", { className: "k-ctl", type: "button", onClick: retry }, "다시 시도") }, state.message) :
+    state.data.rows.length === 0 ? h(StateBox, null, incomplete ? EXPIRED_EMPTY_NOTICE : `최근 ${period}일 안에 처음 읽힌 기록이 없습니다.`) :
+      h("table", { className: "digest-reads__table" },
+        h("caption", { className: "sr-only" }, `최근 ${period}일간 각 버전을 처음 읽은 세션과 해당 세션의 누적 읽기 수입니다.`),
         h("thead", null, h("tr", null, h("th", { scope: "col" }, "버전"),
-          h("th", { scope: "col", title: "그 버전을 읽은 서로 다른 세션 수" }, "세션"),
-          h("th", { scope: "col", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, h("span", null, "누적 읽기")))),
-        h("tbody", null, state.data.rows.map(row => {
+          h("th", { scope: "col" }, "처음 읽은 세션"), h("th", { scope: "col" }, "누적 읽기"),
+          onVersion && h("th", { scope: "col" }, "문서"))),
+        h("tbody", null, [...state.data.rows, ...detail.versions.filter(version => !state.data.rows.some(row => row.digest === version.digest))
+          .map(version => ({ digest: version.digest as string, sessions: null, reads: null }))]
+          // The version in use first, then the newest; what is no longer kept goes last.
+          .sort((a, b) => age(b.digest) - age(a.digest)).map(row => {
           const digest = row.digest;
-          const openVersion = onVersion && digest !== null && detail.versions.some(version => version.digest === digest)
-            ? () => onVersion(digest) : undefined;
-          return h("tr", { key: digest ?? "unknown", "data-current": digest === detail.skill.head.digest || undefined },
-            h("td", { "data-field": "버전" }, h("span", { className: "digest-reads__version" }, h("code", null, label(digest)),
-              digest === detail.skill.head.digest && h("span", { className: "digest-reads__current" }, "현재"))),
-            h("td", { "data-field": "세션" }, `${row.sessions}`),
-            h("td", { "data-field": "누적 읽기" }, onVersion === undefined ? `${row.reads}` :
-              h("span", { className: "digest-reads__count" }, h("span", { className: "digest-reads__value" }, `${row.reads}`),
-                h("span", { className: "digest-reads__track", "aria-hidden": true },
-                  h("span", { style: { width: `${maxReads === 0 ? 0 : row.reads / maxReads * 100}%` } })),
-                openVersion && h("button", { className: "digest-reads__open", type: "button",
-                  "aria-label": `${label(digest)} 문서 보기`, onClick: openVersion }, "›"))));
-        })))));
+          return h("tr", { key: digest ?? "unknown", className: "k-box", "data-current": digest === detail.skill.head.digest || undefined },
+            h("td", null, h("b", null, label(digest), digest === detail.skill.head.digest ? " · 현재" : kept(digest) ? " · 보관" : ""), digest !== null && h("code", null, digest.slice(0, 8))),
+            h("td", { "data-field": "처음 읽은 세션", title: "그 버전을 읽은 서로 다른 세션 수" }, `${row.sessions ?? none}`),
+            h("td", { "data-field": "누적 읽기", title: "그 세션들의 누적 읽기 수(기간 밖 읽기 포함)" }, `${row.reads ?? none}`),
+            onVersion && h("td", null, digest !== null && kept(digest) && h("button", { className: "digest-reads__open", type: "button",
+              "aria-label": `${label(digest)} 문서 보기`, onClick: () => onVersion(digest) }, h(KitIcon, { name: "right" }))));
+        }))));
 }
 
 /** 호스팅 세션 화면(스킬 필터 + 기간 + 활동 기간은 최근 활동 기준). 본문은 열지 않는다. */
