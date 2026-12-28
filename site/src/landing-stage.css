@@ -86,7 +86,7 @@
 
 & .glow{position:absolute;inset:-.55em;border-radius:1.4em;background:var(--hot);opacity:0}
 & .face{position:absolute;inset:0;overflow:hidden;border-radius:.85em;background:color-mix(in srgb,var(--surface-dim) calc(var(--dim)*100%),var(--surface));
- box-shadow:inset 0 0 0 1px var(--line-card),0 .08em .16em rgb(22 25 29/calc((1 - var(--dim))*.08)),0 .7em 1.1em -.7em rgb(28 43 58/calc((1 - var(--dim))*.27))}
+ box-shadow:inset 0 0 0 1px var(--line-card),0 .08em .16em light-dark(rgb(22 25 29/calc((1 - var(--dim))*.08)),rgb(0 0 0/calc((1 - var(--dim))*.4))),0 .7em 1.1em -.7em light-dark(rgb(28 43 58/calc((1 - var(--dim))*.27)),rgb(0 0 0/calc((1 - var(--dim))*.667)))}
 & .lit{position:absolute;inset:0;border-radius:inherit;background:var(--blush);box-shadow:inset 0 0 0 2px var(--hot);opacity:0}
 & .face>div{position:absolute;inset:0}
 & .doci{width:1.25em;height:1.5em;fill:none;stroke:var(--hot);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -110,7 +110,7 @@
 /* library, window, plate */
 
 & .panel,& .under{position:absolute;inset:0;border-radius:1.6em}
-& .panel{background:linear-gradient(var(--surface),light-dark(#fafbfc,#1a1e22));overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-panel),inset 0 2px 0 light-dark(#fff,#ffffff0a),0 .1em .2em #16191d14,0 1.6em 2.4em -1.4em #1c2b3a59}
+& .panel{background:linear-gradient(var(--surface),light-dark(#fafbfc,#1a1e22));overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-panel),inset 0 2px 0 light-dark(#fff,#ffffff0a),0 .1em .2em light-dark(#16191d14,#0006),0 1.6em 2.4em -1.4em light-dark(#1c2b3a59,#000c)}
 & .under{inset:1em -.55em -.7em;background:var(--under);box-shadow:inset 0 0 0 1px var(--line-panel)}
 & .panel>div{position:absolute;inset:0}
 & .l-lib{display:flex;justify-content:space-between;align-items:center;height:4.2em;padding:0 1.6em;inset:0 0 auto!important;font-size:1em;font-weight:var(--weight-label);color:var(--sub)}& .l-lib .logo{font-size:1.65em}
