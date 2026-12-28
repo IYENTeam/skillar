@@ -140,6 +140,7 @@ body.dashboard-top-tabs .dashboard-profile__panel .theme-picker__menu button[ari
 .theme-picker__menu .icon { width: 16px; height: 16px; }
 
 body.dashboard-top-tabs > footer.account-footer { display: block; max-width: var(--dash-width); width: calc(100% - 48px); margin: 0 auto; padding: 0 4px 28px; border: 0; background: transparent; color: var(--sub); font: 400 var(--text-small)/1.5 var(--font); }
+body.dashboard-top-tabs > footer.account-footer a { font-weight: 400; }
 body.dashboard-top-tabs > footer.account-footer > .shell { display: flex; flex-wrap: wrap; gap: 24px; width: auto; max-width: none; margin: 0; padding: 0; }
 
 body.dashboard-top-tabs .lf-dialog.lf-dialog--command { border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-panel); font-family: var(--font); }
