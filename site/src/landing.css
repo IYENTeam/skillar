@@ -48,6 +48,7 @@
   --hot-ink-hover: light-dark(#6e2d1e, #f7c3b2);
   --blush: light-dark(#fbede8, #35231e);
   --line: light-dark(#dfe4e8, #2b3137);
+  --control-line: light-dark(#7a838c, #6b747d);
   --line-card: light-dark(#d9dfe4, #333a41);
   --line-panel: light-dark(#d5dce1, #30373d);
   --accent: var(--color-accent);
@@ -160,7 +161,7 @@ code,
   align-items: center;
   gap: 8px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-inner);
   min-height: 44px;
   padding: 8px 15px;
@@ -209,7 +210,7 @@ code,
 .field select {
   color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius-inner);
   min-height: 44px;
   width: 100%;
