@@ -33,15 +33,14 @@ export class SearchToolError extends Error {}
 
 type ErrorMode = "default" | "contextualSearch" | "resourceRead";
 
-export function mcpBackend(env: McpResourceEnv, context: McpContext) {
+export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview: boolean) {
   async function call(path: string, signal: AbortSignal, input?: unknown, errorMode: ErrorMode = "default", discovery = false) {
     signal.throwIfAborted();
     const response = await env.ACTIVITY_SERVICE.fetch(new Request(`https://activity.internal${path}`, {
       method: input === undefined ? "GET" : "POST",
       headers: {
         "content-type": "application/json",
-        ...(path === searchPath && env.MCP_PACK_RECOMMENDATION_PREVIEW === "1" ?
-          { "x-skillar-pack-preview": "1" } : {}),
+        ...(path === searchPath && packPreview ? { "x-skillar-pack-preview": "1" } : {}),
         ...(path === searchPath && discovery ? { "x-skillar-discovery-version": "1" } : {}),
         "x-skillar-principal": JSON.stringify(context.principal),
       },

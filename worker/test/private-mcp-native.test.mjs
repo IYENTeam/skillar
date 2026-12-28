@@ -760,3 +760,40 @@ test("single-skill preview returns one pinned recommendation without changing le
   assert.ok(preview.recommendation.reason.trim());
   assert.equal((await search({ query: "quartz" })).candidates[0].uri, wire(value));
 });
+
+test("only a listed account gets the new search; everyone else is served as before despite flags and version marks", async t => {
+  for (const newSearchAccounts of [null, "", " , ", "account-other,account-a-suffix", "account-other, account-a "]) {
+    const listed = newSearchAccounts?.includes(" account-a ") ?? false, prompts = [];
+    const f = await fixture(t, { newSearchAccounts, singleRecommendationPreview: true, packRecommendationPreview: true,
+      outboundService: async req => {
+        const { messages } = await req.json();
+        prompts.push(messages[0].content);
+        const ids = JSON.parse(messages[1].content).candidates.map(c => c.id);
+        const ranked = ids.map(id => ({ id, reason: "Pinned match" }));
+        return Response.json({ choices: [{ message: { content: JSON.stringify(
+          messages[0].content.includes("short-lowercase-slug")
+            ? { ranked, axes: [{ id: "review", candidates: ids }], read_plan: [{ before_action: "Review", required: ids }] }
+            : ranked) } }] });
+      } });
+    const value = await packet(), { token, connection } = await f.pat();
+    assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+    assert.equal((await f.publish(value)).status, 200);
+    await f.assign(connection.connectionId, value.manifestDigest);
+    const instructions = completed(await f.mcp(token, "server/discover")).instructions;
+    const tool = completed(await f.mcp(token, "tools/list")).tools.find(({ name }) => name === "search_skills");
+    const found = completed(await f.mcp(token, "tools/call", { name: "search_skills",
+      arguments: { current_task: "Review quartz", next_action: "Inspect diff" },
+      _meta: { "sh.skillar/discovery-version": 1 } }, { headers: { "skillar-discovery-version": "1" } })).structuredContent;
+    const missing = await f.mcp(token, "tools/call", { name: "load_skill",
+      arguments: { uri: wire(value).replace("SKILL.md", "missing.md") } });
+    const label = JSON.stringify(newSearchAccounts);
+    assert.equal(prompts.at(-1).includes("short-lowercase-slug"), listed, label);
+    assert.equal(/read_plan/.test(instructions), listed, label);
+    assert.equal(/skill set, pack or read plan/.test(instructions), listed, label);
+    assert.equal(/single recommendation/.test(tool.description), listed, label);
+    assert.equal(/skill set, pack or read plan/.test(JSON.stringify(missing.body)), listed, label);
+    assert.match(JSON.stringify(missing.body), /[Cc]annot be read|not be read|unavailable/, label);
+    assert.deepEqual(Object.keys(found).sort(), listed ? ["discovery", "recommendation", "trace_id"]
+      : ["candidates", "note", "total", "trace_id"], label);
+  }
+});
