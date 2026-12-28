@@ -69,7 +69,7 @@
   .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-mark { grid-area: 1 / 1 / span 2; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-agent { grid-area: 1 / 2; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-when { grid-area: 1 / 3 / auto / span 2; justify-self: end; }
-  .dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { min-height: 24px; font-size: var(--text-small); }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { font-size: var(--text-small); align-items: flex-start; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-src { grid-area: 2 / 2; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table td.hs-num { grid-row: 2; font-size: var(--text-small); }
   .dashboard-top-tabs.hosted-screen .kit .hs-table .hs-num::before { content: attr(data-label); margin-right: 4px; color: var(--quiet); font-weight: 400; }
@@ -101,11 +101,15 @@
 .dashboard-top-tabs.hosted-screen .kit .event-console__tree .trace-event-row[aria-selected="true"] { border-color: var(--hot); background: var(--blush); }
 .dashboard-top-tabs.hosted-screen .kit .event-console__inspector { min-width: 0; height: auto; overflow: visible; border: 0; background: none; }
 .dashboard-top-tabs.hosted-screen .kit .event-inspector:not([hidden]) { height: auto; padding: 18px 20px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report :is(.event-inspector__head strong, .foldbtn, .pe-pill, .pe-muted, .trace-summary__line time, .trace-summary__line dd, .trace-summary__reads code, .trace-event-row__kind, .trace-event-row__skill, .trace-after-read__label, .event-inspector__digest) { font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-after-read__label { color: var(--quiet); opacity: 1; }
 @media (max-width: 1023px) {
   .dashboard-top-tabs.hosted-screen .kit .event-console__split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .dashboard-top-tabs.hosted-screen .kit .trace-summary { padding: 14px; }
+  .dashboard-top-tabs.hosted-screen .kit.hs-report :is(.trace-summary__title button, .event-inspector__head button) { min-width: 44px; min-height: 44px; }
+  .dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { min-height: 44px; }
 }
 /* The shared local views carry their own surface colours; the report takes the page's. */
 body.dashboard-top-tabs.hosted-screen { --page-surface: var(--surface); --page-line: var(--line); }
