@@ -424,6 +424,6 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, agen
       </section>
       {!narrow && <section className="k-box k-pad hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>{panel}</section>}
     </div>
-    <p className="hs-endlink"><a className="k-ctl" href={report}>세션 보고서 열기 ↗</a></p>
+    <p className="hs-endlink"><a className="k-ctl" href={report}>세션 보고서 열기</a></p>
   </section>;
 }

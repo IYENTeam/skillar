@@ -108,3 +108,4 @@
 /* The shared local views carry their own surface colours; the report takes the page's. */
 body.dashboard-top-tabs.hosted-screen { --page-surface: var(--surface); --page-line: var(--line); }
 .dashboard-top-tabs.hosted-screen .kit.hs-report, .dashboard-top-tabs.hosted-screen .kit.hs-report .pe-console { --surface: var(--page-surface); --line: var(--page-line); }
+.dashboard-top-tabs.hosted-screen .kit .hs-endlink a::after { content: "↗" / ""; }
