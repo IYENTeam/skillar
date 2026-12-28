@@ -60,8 +60,8 @@ export function VersionDocument({ preview, retry, digest }: {
     h("p", { className: "skill-document__name" }, h("span", { className: "k-doc" }, h(KitIcon, { name: "doc", size: 20 })), "SKILL.md"),
     h(SegmentedTabs, { id: "document-format", label: "문서 표시",
       tabs: [
-        { id: "formatted", label: "Formatted", content: h(FormattedDocument, { text: preview.document }) },
-        { id: "raw", label: "Raw", content: h(CodeBlock, { value: preview.document, language: "markdown", label: "SKILL.md" }) },
+        { id: "formatted", label: "서식", content: h(FormattedDocument, { text: preview.document }) },
+        { id: "raw", label: "원문", content: h(CodeBlock, { value: preview.document, language: "markdown", label: "SKILL.md" }) },
       ] }));
 }
 

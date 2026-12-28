@@ -5,7 +5,7 @@ import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, useLibraryActivity } from "./acti
 import { knownCount } from "./activity-filters-core.ts";
 import { agentOf } from "../agents.ts";
 import { AgentTile } from "../kit/agent-tile.ts";
-import { KitIcon, StateBox } from "../kit/parts.ts";
+import { KitIcon, Popup, StateBox } from "../kit/parts.ts";
 import { curve } from "../kit/wires.ts";
 import { DigestReadsPanel, useDigestReads } from "./skill-digest-reads.ts";
 
@@ -45,7 +45,7 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
             const value = Number(event.currentTarget.value);
             if (value === 7 || value === 30 || value === 90) onDays(value);
           } }, PERIODS.map(value => h("option", { key: value, value }, `최근 ${value}일`)))),
-      h(SkillReadsHelp, { days })),
+      h(SkillReadsHelp, { days, compact: true })),
     h("section", { "aria-labelledby": "reads-kpi-title" },
       h("h2", { id: "reads-kpi-title" }, "얼마나 읽혔나요"),
       h("p", { className: "k-note" }, "읽기와 검색 노출을 하루 단위로 모은 숫자예요."),
@@ -71,10 +71,14 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
     h(DigestReadsPanel, { detail, reads: digestReads, period: days, incomplete, onVersion }));
 }
 
-export function SkillReadsHelp({ days }: { readonly days: number }) {
-  return h("details", { className: "skill-reads-help" }, h("summary", null, "읽힘 도움말"),
-      h("h3", null, "집계 기준"),
-      h("p", { className: "k-note" }, `최근 ${days}일 일별 집계의 읽힘·노출 횟수입니다. 동의한 보존 기간 안의 기록만 포함하며 90일 보기는 일부만 보일 수 있습니다. 기록이 없는 것이 읽히지 않았다는 뜻은 아닙니다. 본문은 열지 않습니다.`),
-      h("p", { className: "k-note" }, "처음 읽은 세션은 선택 기간에 이 스킬의 어느 버전이든 처음 읽은 세션을 한 번씩 센 수이며, 기간 전에 읽은 버전만 다시 읽은 세션은 포함하지 않습니다."),
-      h("p", { className: "k-note" }, "버전 표는 선택 기간에 각 버전을 처음 읽은 세션을 셉니다. 누적 읽기에는 해당 세션의 기간 밖 읽기도 포함합니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 합과 전체 세션 수는 다를 수 있습니다. 세션 목록은 최근 활동 기준으로 표시합니다. 날짜는 KST입니다."));
+export function SkillReadsHelp({ days, compact = false }: { readonly days: number; readonly compact?: boolean }) {
+  const basis = [
+      h("h3", { key: "title" }, "집계 기준"),
+      h("p", { key: "p1", className: "k-note" }, `최근 ${days}일 일별 집계의 읽힘·노출 횟수입니다. 동의한 보존 기간 안의 기록만 포함하며 90일 보기는 일부만 보일 수 있습니다. 기록이 없는 것이 읽히지 않았다는 뜻은 아닙니다. 본문은 열지 않습니다.`),
+      h("p", { key: "p2", className: "k-note" }, "처음 읽은 세션은 선택 기간에 이 스킬의 어느 버전이든 처음 읽은 세션을 한 번씩 센 수이며, 기간 전에 읽은 버전만 다시 읽은 세션은 포함하지 않습니다."),
+      h("p", { key: "p3", className: "k-note" }, "버전 표는 선택 기간에 각 버전을 처음 읽은 세션을 셉니다. 누적 읽기에는 해당 세션의 기간 밖 읽기도 포함합니다. 한 세션이 여러 버전을 읽으면 버전마다 한 번씩 세므로 표의 합과 전체 세션 수는 다를 수 있습니다. 세션 목록은 최근 활동 기준으로 표시합니다. 날짜는 KST입니다."),
+  ];
+  // Beside the period it is a "?" bubble; elsewhere a line that unfolds.
+  return compact ? h(Popup, { label: "읽힘 도움말", className: "k-help", trigger: "?", children: basis })
+    : h("details", { className: "skill-reads-help" }, h("summary", null, "읽힘 도움말"), ...basis);
 }

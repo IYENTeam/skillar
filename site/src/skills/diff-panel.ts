@@ -8,7 +8,6 @@ import { lineDiff } from "./diff.ts";
 import type { DiffLine } from "./diff.ts";
 import { versionLabel } from "./version-label.ts";
 import { VersionMetricsPanel } from "./version-metrics-panel.ts";
-import { DiffViewer } from "../../../local/dashboard/foundation/viewers";
 
 type Props = {
   readonly detail: PrivateSkillDetail;
@@ -21,6 +20,15 @@ type Comparison =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string; readonly technical: string | null }
   | { readonly kind: "ready"; readonly before: string; readonly after: string; readonly rows: readonly DiffLine[] };
+
+const SIGNS = { same: ["=", "같음"], added: ["+", "추가"], removed: ["−", "삭제"] } as const;
+
+/** One list from top to bottom: a removed line stands above the line that replaced it. */
+function UnifiedDiff({ rows }: { readonly rows: readonly DiffLine[] }) {
+  return h("div", { className: "lf-diff-scroll", tabIndex: 0, role: "region", "aria-label": "SKILL.md 줄별 변경점" },
+    rows.length === 0 ? "변경 없음" : h("ol", { className: "skill-diff" }, rows.map((row, index) => h("li", { key: index, "data-change": row.kind },
+      h("span", { "aria-label": SIGNS[row.kind][1] }, SIGNS[row.kind][0]), " ", h("code", null, row.text)))));
+}
 
 export function VersionDiff({ detail, signal, onUnauthorized, active = true }: Props) {
   const [before, setBefore] = useState(detail.versions.find(v => v.digest !== detail.skill.head.digest)?.digest ?? detail.skill.head.digest);
@@ -57,7 +65,7 @@ export function VersionDiff({ detail, signal, onUnauthorized, active = true }: P
   }, [active, detail.skill.skillId, beforeDigest, afterDigest, signal, retry]);
   const busy = comparison.kind === "loading";
   const rows = comparison.kind === "ready" && comparison.before === beforeDigest && comparison.after === afterDigest
-    ? h(DiffViewer, { rows: comparison.rows }) : null;
+    ? h(UnifiedDiff, { rows: comparison.rows }) : null;
   return h("section", { className: "k-box k-pad version-diff", "aria-labelledby": "diff-title" },
     h("h2", { id: "diff-title" }, "버전 비교"),
     h("p", { className: "k-note" }, "보관된 두 버전의 SKILL.md를 비교합니다. − 삭제, + 추가, = 같은 줄입니다. 게시·현재 버전·고정 상태는 바뀌지 않습니다."),

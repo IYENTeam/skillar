@@ -138,6 +138,13 @@ body.dashboard-top-tabs:has(.kit) > footer.account-footer a { font-weight: 400; 
 .dashboard-top-tabs.hosted-screen .kit .skill-heading-title > h1 { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-top-tabs.hosted-screen .kit #skill-heading-pin { display: inline-flex; color: var(--hot); }
 .dashboard-top-tabs.hosted-screen .kit #skill-heading-actions { flex: none; }
+/* On a phone the name keeps one line and the buttons give way to it. */
+@media (max-width: 640px) {
+  .dashboard-top-tabs.hosted-screen .kit .k-heading:has(.skill-heading-text) { flex-wrap: wrap; }
+  .dashboard-top-tabs.hosted-screen .kit .k-heading .skill-heading-text { flex: 1 0 auto; max-width: 100%; }
+  .dashboard-top-tabs.hosted-screen .kit .skill-heading-title > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .dashboard-top-tabs.hosted-screen .kit #skill-heading-actions { margin-left: auto; }
+}
 @media (max-width: 700px) {
   body.dashboard-top-tabs.hosted-screen > main:is(.kit, :has(.activity-overview)) { padding: 18px 16px 16px; }
   .dashboard-top-tabs.hosted-screen .kit > .app-breadcrumb :is(a, button, summary) { min-height: 44px; }

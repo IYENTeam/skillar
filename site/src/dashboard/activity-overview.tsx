@@ -283,7 +283,9 @@ function ReadStage({ result, arrived, period, periodQuery, now, onRetry }: {
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const skills = result.top.kind === "ready" ? result.top.rows : [];
-  const agents = [...new Map(skills.flatMap(skill => [...skill.agents])).values()];
+  // Whoever read, and whoever only held a session in the period: connected, but with no line.
+  const agents = [...new Map([...skills.flatMap(skill => [...skill.agents]),
+    ...(result.recent ?? []).map(session => agentOf(session.runtime)).filter(agent => agent.id !== "unknown").map(agent => [agent.id, agent] as const)]).values()];
   const newest = result.recent?.find(session => arrived.has(sessionKey(session)));
   const newestSkill = newest?.skills.map(({ skillId }) => skillKey(skillId)).find(key => skills.some(skill => skill.key === key));
   const newestAgent = newest === undefined ? undefined : agentOf(newest.runtime).id;

@@ -161,7 +161,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal, li
           {catalog?.packs.length === 0 && <StateBox>게시된 비공개 팩이 아직 없습니다.</StateBox>}
           {catalog?.packs.map(pack => <section className="k-box k-pad" key={pack.uri} aria-label={pack.display_name}>
             <h2>{pack.display_name}</h2>
-            <dl className="k-kv"><dt>팩 URI</dt><dd><code>{pack.uri}</code></dd><dt>다이제스트</dt><dd><code>{pack.digest}</code></dd></dl>
+            <dl className="k-kv"><dt>팩 URI</dt><dd><code>{pack.uri}</code></dd><dt>다이제스트</dt><dd><code title={pack.digest}>{pack.digest.slice(0, 8)}…</code></dd></dl>
             {draft === null ? <div className="k-acts"><button className="k-ctl" type="button" disabled={busy} onClick={() => startUpdate(pack.digest)}>이 버전으로 바꾸기</button></div>
               : <p className="k-note">{terminal ? "업데이트를 시작하려면 먼저 아래에서 '새 팩 요청'을 선택하세요." : "업데이트를 시작하려면 먼저 아래의 현재 게시 요청을 마무리하세요."}</p>}
           </section>)}

@@ -68,6 +68,8 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
   const kept = (digest: string | null) => digest !== null && detail.versions.some(version => version.digest === digest);
   const label = (digest: string | null) => digest === null ? "버전 알 수 없음" :
     kept(digest) ? versionName(detail, digest) : "보관 밖 버전";
+  const age = (digest: string | null) => digest === detail.skill.head.digest ? Number.MAX_SAFE_INTEGER
+    : detail.versions.find(version => version.digest === digest)?.createdAt ?? 0;
   return h("section", { className: "digest-reads", "aria-labelledby": "digest-reads-title" },
     h("div", { className: "k-colhead" },
       h("h2", { id: "digest-reads-title" }, "버전별 읽기"),
@@ -82,7 +84,9 @@ export function DigestReadsPanel({ detail, reads: { state, retry }, period, inco
           h("th", { scope: "col" }, "처음 읽은 세션"), h("th", { scope: "col" }, "누적 읽기"),
           onVersion && h("th", { scope: "col" }, "문서"))),
         h("tbody", null, [...state.data.rows, ...detail.versions.filter(version => !state.data.rows.some(row => row.digest === version.digest))
-          .map(version => ({ digest: version.digest as string, sessions: null, reads: null }))].map(row => {
+          .map(version => ({ digest: version.digest as string, sessions: null, reads: null }))]
+          // The version in use first, then the newest; what is no longer kept goes last.
+          .sort((a, b) => age(b.digest) - age(a.digest)).map(row => {
           const digest = row.digest;
           return h("tr", { key: digest ?? "unknown", className: "k-box", "data-current": digest === detail.skill.head.digest || undefined },
             h("td", null, h("b", null, label(digest), digest === detail.skill.head.digest ? " · 현재" : kept(digest) ? " · 보관" : ""), digest !== null && h("code", null, digest.slice(0, 8))),
