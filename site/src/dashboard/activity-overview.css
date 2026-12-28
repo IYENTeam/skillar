@@ -106,4 +106,5 @@
   .dashboard-top-tabs.hosted-screen .kit .k-first__agent .k-tile { width: 64px; height: 64px; }
   .dashboard-top-tabs.hosted-screen .kit .k-first__wires { display: none; }
   .dashboard-top-tabs.hosted-screen .kit .k-first__start { margin-top: 16px; padding: 24px 18px; }
+  .dashboard-top-tabs.hosted-screen .kit .activity-overview__shelf h2 a { min-height: 44px; }
 }

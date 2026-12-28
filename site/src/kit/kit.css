@@ -119,6 +119,7 @@
 
 /* Position and page heading */
 body.dashboard-top-tabs.hosted-screen > main:is(.kit, :has(.activity-overview)) { padding: 22px 4px 36px; overflow: visible; }
+body.dashboard-top-tabs:has(.kit) > footer.account-footer a { font-weight: 400; }
 .dashboard-top-tabs.hosted-screen .kit > .app-breadcrumb { margin: -8px 0 4px; color: var(--quiet); font: 400 var(--text-small)/1.5 var(--font); }
 .dashboard-top-tabs.hosted-screen .kit > .app-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: inherit; }
 .dashboard-top-tabs.hosted-screen .kit > .app-breadcrumb :is(li, .skill-crumb, #skill-breadcrumb) { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--quiet); }
