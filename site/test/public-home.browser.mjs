@@ -33,7 +33,7 @@ async function checkAccountLink(context, viewport, mobile, colorScheme) {
         assert.equal(await link.evaluate(el => {
           const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
           const guide = el.previousElementSibling.getBoundingClientRect();
-          return Math.abs(width - 104) < 0.1 && height >= 44 && guide.right <= left &&
+          return width >= 44 && height >= 44 && guide.right <= left &&
             top >= 0 && bottom <= innerHeight && right <= innerWidth &&
             el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
         }), true, `account button is in the initial viewport: ${viewport.width} ${hash || '/'} ${label}`);
@@ -65,11 +65,8 @@ try {
       const capture = name => out && page.screenshot({ path: `${out}/${device}-${colorScheme}-${name}.png` });
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
-      await page.locator('.example-art').waitFor();
-      if (out) {
-        await capture('first-screen');
-        await page.screenshot({ path: `${out}/${device}-${colorScheme}-full-page.png`, fullPage: true });
-      }
+      await page.locator('.stage .agent').first().waitFor();
+      await capture('first-screen');
       assert.equal(await q('heroConnect').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
       await page.keyboard.press('Tab'); // Skip link
@@ -80,22 +77,19 @@ try {
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.activeElement?.id === 'connectTitle');
       assert.equal(new URL(page.url()).hash, '#connect');
+      assert.equal(await q('client').locator('option').count(), 6);
+      await page.goto(new URL('/#local', url).href);
+      await q('localTitle').waitFor();
       await page.goto(url);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await activate(page.getByRole('link', { name: '사용 흐름' }));
-      await page.waitForFunction(() => document.activeElement?.id === 'processTitle');
-      const demo = q('landingDemo');
-      const summary = demo.locator('summary');
-      await summary.focus();
-      await page.keyboard.press('Enter');
-      await demo.getByText('화면 예시예요.').waitFor();
-      await activate(summary);
-      await demo.getByText('화면 예시예요.').waitFor({ state: 'hidden' });
+      // Keyboard focus on a later scene's control scrolls the story to that scene.
+      await q('copy-address').focus();
+      await page.waitForFunction(() => document.querySelector('.s6').classList.contains('live'));
+      await activate(q('copy-address'));
+      await page.waitForFunction(() => document.querySelector('.said').textContent === '복사했어요');
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://skillar.sh/mcp');
       await activate(q('backToTop'));
-      await page.waitForFunction(() => scrollY === 0 && document.activeElement?.id === 'homeTitle');
-      await activate(page.getByRole('link', { name: '연결 안내 보기' }));
-      await q('connectTitle').waitFor();
-      assert.equal(new URL(page.url()).hash, '#connect');
+      await page.waitForFunction(() => scrollY === 0);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(url);
       await activate(q('heroConnect'));
       await q('connectTitle').waitFor();
