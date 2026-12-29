@@ -121,6 +121,10 @@ test("each event answers with its own state", { timeout: 60000 }, async t => {
   ] });
   assert.deepEqual((await f.api("/v1/activity/sessions/event-detail", { ...scope(begin), sessionId: SESSION, includeSkillId: true,
     ...pick("broken", "read_file") })).body, { detail: null });
+  // A search read and found without text says so; one that cannot be read does not.
+  const single = async key => (await f.api("/v1/activity/sessions/event-detail", { ...scope(begin), sessionId: SESSION, includeSkillId: true, ...pick(key) })).body;
+  assert.deepEqual(await single("blank"), { detail: { kind: "search", value: "" } });
+  assert.deepEqual(await single("never-recorded"), { detail: null });
   // A selection that disagrees with the record gets nothing, as in the single route.
   assert.deepEqual(states((await ask(f, begin, [pick("search", "read_file"), pick("private", "load", 2001)])).body),
     { search: "missing", private: "missing" });
