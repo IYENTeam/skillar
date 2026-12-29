@@ -3,7 +3,8 @@ import {
   activityBatchSchema, revisionSchema, timestampSchema,
 } from "./activity-schema.js";
 
-export const ANALYSIS_VERSION = 1;
+// Raise when a report of the same input reads differently: a kept result is reused only within one version.
+export const ANALYSIS_VERSION = 2;
 const runtime = z.enum(["claude-code", "codex", "gemini", "cursor", "omo", "gajae", "openclaw", "unknown"]);
 const status = z.enum(["not_attempted", "in_progress", "succeeded", "failed", "cancelled", "unknown"]);
 const automated = z.enum(["exclude", "include", "only"]);
