@@ -167,17 +167,19 @@ test("native MCP recommends only one authorized pinned pack and reads its member
   const timings = logs.filter(message => message.includes("event: 'mcp_search_activity_timing'"));
   const providers = logs.filter(message => message.includes("event: 'mcp_search_provider_success'"));
   assert.equal(timings.length, 3, "only contextual searches emit timings");
-  assert.equal(providers.length, 3);
+  // The first search had nothing this connection may be offered, so no model was asked.
+  assert.equal(providers.length, 2);
   const id = message => /requestId: '([a-f0-9-]{36})'/.exec(message)?.[1];
   assert.equal(new Set(timings.map(id)).size, 3);
-  assert.deepEqual(timings.map(id).sort(), providers.map(id).sort());
+  assert.ok(providers.every(message => timings.map(id).includes(id(message))));
   for (const [response, version] of [[denied.body.result, false], [search.body.result, false], [extended, true]]) {
     const trace = response.structuredContent.trace_id;
     const matchedTimings = timings.filter(message => message.includes(`traceId: '${trace}'`));
     assert.equal(matchedTimings.length, 1);
     assert.match(matchedTimings[0], new RegExp(`discoveryV1: ${version}`));
     const provider = providers.find(message => id(message) === id(matchedTimings[0]));
-    assert.match(provider, new RegExp(`discoveryV1: ${version}`));
+    if (response === denied.body.result) assert.equal(provider, undefined);
+    else assert.match(provider, new RegExp(`discoveryV1: ${version}`));
   }
   const milestones = ["activityReceivedAtMs", "doDispatchedAtMs", "doFetchAtMs", "doEnteredAtMs",
     "authorityCheckedAtMs", "providerSettingsReadAtMs", "assignmentsReadAtMs", "privateCandidatesReadAtMs",

@@ -288,7 +288,6 @@ export async function selectPrivateSkills<T extends {
   setupHint?: string;
   explain?: boolean;
   discovery?: boolean;
-  resolve?: (candidate: T) => T | null;
 }) {
   const start = Date.now();
   const { query = "", mode, offset, limit } = options.input;
@@ -301,30 +300,21 @@ export async function selectPrivateSkills<T extends {
         automatic: candidate.invocation === "automatic", candidate }));
     },
   });
-  const resolve = (candidate: T) => {
-    const approved = options.resolve === undefined ? candidate : options.resolve(candidate);
-    return mode === "automatic" && approved?.invocation !== "automatic" ? null : approved;
-  };
-  // Provider reasons can mention any offered candidate, not just the selected ones.
-  const hasHiddenMetadata = options.explain && offered.some(candidate =>
-    (mode !== "automatic" || candidate.invocation === "automatic") && resolve(candidate)?.uri !== candidate.uri);
   const seen = new Set<string>();
   const visible = [];
   for (const match of result.matches) {
-    const candidate = resolve(match.candidate);
-    if (candidate === null || seen.has(candidate.uri)) continue;
+    const { candidate } = match;
+    if (seen.has(candidate.uri)) continue;
     seen.add(candidate.uri);
     visible.push({ candidate, match });
   }
-  const restrictedMatch = visible.length === 0 && result.matches.length > 0;
-  const safeReason = (description: string) => `Matches this task: ${description.replace(/\s+/gu, " ").trim().slice(0, 200)}`;
   const plan = result.plan;
   const details = new Map<string, PlanDetail>();
   const draft = plan && assembleDiscovery(plan.selection, id => {
     const wrapper = plan.eligible[id];
-    const selected = wrapper && resolve(wrapper.candidate);
+    const selected = wrapper?.candidate;
     if (!selected || selected.uri.startsWith("pack://private/")) return null;
-    const reason = hasHiddenMetadata ? safeReason(selected.description) : result.reasons?.get(wrapper);
+    const reason = result.reasons?.get(wrapper);
     details.set(JSON.stringify([selected.uri, selected.digest]),
       { invocation: selected.invocation, ...(reason === undefined ? {} : { reason }) });
     return { uri: selected.uri, digest: selected.digest };
@@ -332,12 +322,11 @@ export async function selectPrivateSkills<T extends {
   return {
     ...(draft ? { discovery: draft, planDetail: ({ uri, digest }: { uri: string; digest: string }) =>
       details.get(JSON.stringify([uri, digest])) } : {}),
-    restrictedMatch,
     traceId: crypto.randomUUID(), query, mode, total: visible.length,
     elapsedMs: Date.now() - start,
     candidates: visible.slice(offset, offset + limit).map(({ candidate, match }, i) => {
       const { uri, name, description, invocation, digest } = candidate;
-      const reason = hasHiddenMetadata ? safeReason(description) : result.reasons?.get(match);
+      const reason = result.reasons?.get(match);
       return { uri, name, description, invocation, digest, rank: offset + i + 1, score: 1 / (offset + i + 1),
         matched: [] as string[], ...(reason === undefined ? {} : { reason }) };
     }),
