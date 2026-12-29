@@ -45,6 +45,8 @@ export function configureHostedSources(next: HostedSources | undefined): void {
 }
 /** The host's agent name and tile, when a host drew them. */
 export const hostedAgent = (runtime: string | null) => registry?.agent?.(runtime);
+/** The name of the device an address chooses. */
+export const hostedSourceLabel = (key: string | undefined) => registry?.sources.find(source => source.key === key)?.label;
 /** 출처가 등록된 경우에만 호스팅 색인 목록을 쓴다. 등록이 없으면 기존 목록·리포트 경로를 그대로 둔다. */
 export function useHostedConfigured(): boolean { return useSyncExternalStore(subscribe, () => registry !== undefined); }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

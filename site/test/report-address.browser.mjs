@@ -160,21 +160,33 @@ try {
   }
   await check('connection order', async () => {
     const page = await open(1448, '/connections/');
-    const table = page.locator('.connections-desktop-list .connection-row-name'), cards = page.locator('.connections-mobile-list .connection-row-name');
-    await table.first().waitFor();
+    const names = target => target.locator('ul.conns > li.conn.connection-card .connection-row-name');
+    await names(page).first().waitFor();
     const newest = ['새 브라우저 연결', '중간 토큰'];
-    assert.deepEqual((await table.allTextContents()).slice(0, 2), newest);
+    assert.deepEqual((await names(page).allTextContents()).slice(0, 2), newest);
     await capture(page, 'connections-1448');
-    await page.getByRole('button', { name: '이름' }).first().click();
-    const sorted = await table.allTextContents();
+    await page.locator('#dashboard-profile > summary').click();
+    await page.getByRole('button', { name: '연결 도구', exact: true }).click();
+    await page.locator('.connections-filters > summary').click();
+    const sort = page.locator('.connections-sort');
+    await sort.getByLabel('정렬').selectOption({ label: '이름' });
+    await sort.getByRole('button', { name: '내림차순' }).click();
+    await sort.getByRole('button', { name: '오름차순' }).waitFor();
+    const sorted = await names(page).allTextContents();
+    assert.equal(sorted.length, devices.length + connections.length);
+    assert.deepEqual(sorted, [...sorted].sort((a, b) => a.localeCompare(b, 'ko', { numeric: true })));
+    assert.notDeepEqual(sorted.slice(0, 2), newest);
     await page.setViewportSize({ width: 390, height: 900 });
-    await cards.first().waitFor();
-    assert.deepEqual(await cards.allTextContents(), sorted);
+    await names(page).first().waitFor();
+    assert.deepEqual(await names(page).allTextContents(), sorted);
+    await sort.getByRole('button', { name: '오름차순' }).click();
+    await sort.getByRole('button', { name: '내림차순' }).waitFor();
+    assert.deepEqual(await names(page).allTextContents(), [...sorted].reverse());
     await page.context().close();
     const narrow = await open(390, '/connections/');
-    await narrow.locator('.connections-mobile-list .connection-card').first().waitFor();
+    await names(narrow).first().waitFor();
     await capture(narrow, 'connections-390');
-    assert.deepEqual((await narrow.locator('.connections-mobile-list .connection-row-name').allTextContents()).slice(0, 2), newest);
+    assert.deepEqual((await names(narrow).allTextContents()).slice(0, 2), newest);
     await narrow.context().close();
   });
 } finally { await browser.close(); }

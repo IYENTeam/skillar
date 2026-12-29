@@ -55,8 +55,8 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, ba
         {mark !== undefined && <span className="k-doc"><Icon name="file" /></span>}<code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
       </span>;
     })}</div>}
-    {peek && <dl className="trace-summary__kv">
-      <div><dt>시작</dt><dd>{bounds.startedAt === undefined ? "미측정" : date.format(bounds.startedAt)}</dd></div>
+    {(peek || mark !== undefined) && <dl className="trace-summary__kv">
+      {peek && <div><dt>시작</dt><dd>{bounds.startedAt === undefined ? "미측정" : date.format(bounds.startedAt)}</dd></div>}
       <div><dt>이벤트</dt><dd>{counts.steps}개</dd></div>
       <div><dt>읽기</dt><dd>{counts.loads}회</dd></div>
       <div><dt>세션 연결</dt><dd>{row ? ATTRIBUTION_LABEL[row.attribution] : "미측정"}</dd></div>

@@ -87,6 +87,55 @@ try {
     }
     await page.close();
   }
+  const packDigest = '9c2e51a7'.repeat(8);
+  const pack = { schema_version: 1, kind: 'skill-pack', name: 'release', display_name: 'release', description: 'release', scope: 'release',
+    members: ['scope', 'investigate', 'verify'].map((phase, index) => ({ phase, selection: 'required', when: phase,
+      uri: `skillar://private/${index + 1}2345678-1234-4123-8123-123456789abc/${digest}/SKILL.md` })),
+    uri: 'pack://private/release', digest: packDigest, publication_status: 'published',
+    created_by: 'qa', created_at: 1, updated_by: 'qa', updated_at: 1 };
+  const settings = { ...fixtures,
+    '/api/devices': { devices: [{ deviceId: 'qa-device', createdAt: 1, revokedAt: null, label: 'QA laptop', lastUsedAt: null }] },
+    '/api/devices/qa-device/consent': { version: 1, consent: { mode: 'local-only' } },
+    '/api/dashboard/profiles': { schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [] },
+    '/api/skills/search-provider': { configured: false },
+    '/api/packs/search': { packs: [pack], totalMatches: 1, offset: 0, limit: 5 } };
+  for (const width of [390, 1448]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname in settings) return route.fulfill({ json: settings[url.pathname] });
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, json: { error: 'not_found' } });
+      return route.continue();
+    });
+    await page.goto(`${origin}/dashboard/?view=settings`);
+    await page.locator('.device__consent > summary').click();
+    // Every corner of a consent card chooses it, not only its title.
+    const cards = page.locator('.consent__modes > div');
+    assert.equal(await cards.count(), 3);
+    for (const [x, y] of [[0.02, 0.5], [0.98, 0.06], [0.98, 0.95]]) for (const index of [1, 2, 0]) {
+      const box = await cards.nth(index).boundingBox();
+      await cards.nth(index).click({ position: { x: box.width * x, y: box.height * y } });
+      assert.ok(await cards.nth(index).locator('input').isChecked(), `card ${index} at ${x},${y}`);
+    }
+    const shown = page.locator('.private-packs dd code[title]');
+    assert.equal(await shown.textContent(), `${packDigest.slice(0, 8)}…`);
+    assert.equal(await shown.getAttribute('title'), packDigest);
+    await page.goto(`${origin}/connections/`);
+    await page.locator('.connection-row').first().waitFor();
+    await page.locator('#dashboard-profile > summary').click();
+    await page.locator('#open-connections-tools').click();
+    const filters = page.locator('.connections-filters');
+    await filters.locator('summary').first().click();
+    const search = filters.getByPlaceholder('연결 검색');
+    await search.fill('nothing');
+    await page.locator('.connections-count[title="0개"]').waitFor();
+    await search.fill('');
+    await page.locator('.connections-count[title="1개"]').waitFor();
+    assert.ok(await search.isVisible(), 'clearing the search keeps the filters open');
+    console.log(`${width} settings cards, pack digest and connection filters: pass (mock account and API)`);
+    await page.close();
+  }
 } finally {
   await browser.close();
 }
