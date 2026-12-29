@@ -11,6 +11,10 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
+      output: {
+        // The consent pages the Worker draws (public/mcp-consent.css) load the same font file by this name.
+        assetFileNames: asset => asset.names?.includes('PretendardVariable.woff2') ? 'fonts/[name][extname]' : 'assets/[name]-[hash][extname]',
+      },
       input: {
         landing: 'index.html',
         notFound: '404.html',
