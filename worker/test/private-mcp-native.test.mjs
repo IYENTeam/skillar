@@ -153,15 +153,22 @@ test("IYEN-141: MCP search offers the model only what the connection was assigne
   await bucket.put(`releases/${commit}/inventory.json`, inventory);
   await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
     sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
-  const hidden = await packet("---\nname: deploy\ndescription: Unassigned quartz secret\n---\nHidden body\n");
-  const published = await f.publish(hidden);
-  assert.equal(published.status, 200);
   assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
   const agent = await f.pat();
   const search = async query => completed(await f.mcp(agent.token, "tools/call",
     { name: "search_skills", arguments: { query } })).structuredContent;
 
+  // Control: the same search while the catalog holds only the public skill.
+  const control = await search("quartz");
+  const controlOffered = offered.at(-1);
+  const hidden = await packet("---\nname: deploy\ndescription: Unassigned quartz secret\n---\nHidden body\n");
+  const published = await f.publish(hidden);
+  assert.equal(published.status, 200);
+
   const found = await search("quartz");
+  assert.deepEqual(found.candidates, control.candidates);
+  assert.deepEqual(found.abstained, control.abstained);
+  assert.deepEqual(offered.at(-1), controlOffered);
   assert.deepEqual(found.candidates.map(c => c.uri), [`skill://public/${commit}/skillar/public/${path}`]);
   assert.equal(found.abstained, undefined);
   assert.deepEqual(offered.at(-1).map(c => c.description), ["Public quartz guide"]);
