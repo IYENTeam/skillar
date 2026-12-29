@@ -131,7 +131,8 @@ export async function readSessionEventDetail(env: ContentEnv, principal: IngestP
     if (skillId === undefined) return unknown;
     detail = { kind, value: null };
   } else {
-    const value = eventValue(kind, event.data_json);
+    let value = eventValue(kind, event.data_json);
+    if (value === null && kind === "search" && fieldsSchema.parse(JSON.parse(event.data_json)).query === "") value = "";
     if (value === undefined || (value === null && skillId === undefined)) return unknown;
     detail = { kind, value };
   }

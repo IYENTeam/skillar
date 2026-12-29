@@ -41,9 +41,10 @@ export function createTrace(ctx: FactContext): Pick<FactStore, "trace"> { return
             const chosen = cands.filter((c) => c.chosen).map((c) => c.uri);
             const query = typeof data.query === "string" ? data.query : "";
             const abstained = data.abstained as { reason: string } | undefined;
+            const asked = query ? `"${query}"` : "(검색 글은 남기지 않았어요)";
             const summary = abstained
-              ? `search "${query}" abstained (${abstained.reason}) in ${Number(data.elapsedMs ?? 0)} ms`
-              : `search "${query}" -> ${cands.length} candidates in ${Number(data.elapsedMs ?? 0)} ms`;
+              ? `search ${asked} abstained (${abstained.reason}) in ${Number(data.elapsedMs ?? 0)} ms`
+              : `search ${asked} -> ${cands.length} candidates in ${Number(data.elapsedMs ?? 0)} ms`;
             return { ts: e.ts, kind: e.kind, summary, detail: { ...data, kind: "search", traceId, chosen, candidates: cands } };
           }
           case "load": {
