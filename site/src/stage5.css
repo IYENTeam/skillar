@@ -28,7 +28,10 @@ body.login-route.dashboard-top-tabs main.account-main { display: block; min-heig
 .dashboard-top-tabs .login-card .button.primary { min-height: 52px; justify-content: center; border-radius: var(--r-button); background: var(--ink); color: var(--on-ink); font-weight: var(--weight-button); width: 100%; }
 .dashboard-top-tabs .login-card .button.primary:hover { background: var(--ink-hover); }
 .dashboard-top-tabs .login-card details { text-align: left; font-size: 14px; color: var(--sub); }
-.dashboard-top-tabs .login-card summary { min-height: 44px; display: flex; align-items: center; gap: 4px; }
+.dashboard-top-tabs.hosted-screen .login-card details > summary { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: fit-content; height: auto; min-height: 44px; padding: 0; background: none; color: var(--sub); font: 400 14px/1.5 var(--font); }
+.dashboard-top-tabs.hosted-screen .login-card details > summary:hover { background: none; color: var(--ink); }
+.dashboard-top-tabs .login-card summary::before { content: "›" / ""; }
+.dashboard-top-tabs .login-card details[open] > summary::before { transform: rotate(90deg); }
 .dashboard-top-tabs .login-next { display: grid; gap: 8px; justify-items: center; text-align: center; max-width: 560px; margin: 36px auto 0; padding: 0; border: 0; background: transparent; }
 .login-next h2 { font-size: var(--text-card); }
 .login-next p { color: var(--sub); }
@@ -43,7 +46,6 @@ body.login-route:has(#signed-in:not([hidden])) .login-next { display: none; }
 body.login-route:has(#signed-in:not([hidden])) .login-stage { display: grid; grid-template-columns: minmax(0, 480px); margin-top: 12px; }
 body.login-route:has(#signed-in:not([hidden])) .login-card { width: auto; text-align: left; border-radius: var(--r-card); box-shadow: var(--shadow-card); border-color: var(--line-card); }
 body.login-route:has(#signed-in:not([hidden])) .login-card-brand { display: none; }
-.account-title { font-size: var(--text-screen); }
 .account-profile { background: transparent; border: 0; padding: 0; margin: 0; }
 .account-profile h2 { font-size: var(--text-card); margin: 0; }
 .dashboard-top-tabs .account-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 0; font-size: 14px; overflow-wrap: anywhere; }
@@ -66,15 +68,16 @@ body.login-route:has(#signed-in:not([hidden])) .login-card-brand { display: none
 
 /* Signed out there is nothing to navigate to yet. */
 body.login-route:has(#signed-in[hidden]) header :is(.dashboard-tabs, #app-jump, .dashboard-profile) { display: none; }
-body.login-route:has(#signed-in:not([hidden])) #account-title { position: static; width: auto; height: auto; clip: auto; overflow: visible; grid-row: 1; font-size: var(--text-screen); }
+body.login-route:has(#signed-in:not([hidden])) #account-title { position: static; width: auto; height: auto; margin: 0; clip: auto; clip-path: none; overflow: visible; color: var(--ink); font-size: var(--text-screen); }
 body.login-route:has(#signed-in:not([hidden])) main.account-main { display: grid; grid-template-columns: minmax(0, 480px); justify-content: center; align-content: start; }
 .login-route .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .login-route #auth-recovery[hidden], .login-route #auth-result[hidden], .login-route #session-status:empty { display: none; }
 body.login-route:has(#signed-in[hidden]) .app-breadcrumb { display: none; }
 body.login-route:has(#signed-in:not([hidden])) .app-breadcrumb { justify-self: start; width: 100%; grid-column: 1; }
 body.login-route:has(#signed-in:not([hidden])) main.account-main { grid-template-columns: minmax(0, 1fr); }
-body.login-route:has(#signed-in:not([hidden])) .login-stage, body.login-route:has(#signed-in:not([hidden])) #account-title { width: min(480px, 100%); justify-self: center; }
-.dashboard-top-tabs .login-card details, .dashboard-top-tabs .login-card summary { background: transparent; }
+body.login-route:has(#signed-in:not([hidden])) .login-stage { width: min(480px, 100%); justify-self: center; }
+.dashboard-top-tabs .login-card details { padding: 0; border: 0; background: transparent; }
+.dashboard-top-tabs .login-card #signed-in form { width: 100%; max-width: none; }
 .dashboard-top-tabs .login-next h2 { font-size: var(--text-card); margin: 0; }
 
 /* connections */
@@ -107,13 +110,13 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage, body.login-route:ha
 .dashboard-connections-main .connections-command { display: flex; gap: 12px; align-items: center; background: var(--surface-field); border-radius: var(--r-card); padding: 10px 10px 10px 16px; margin-top: 8px; }
 .dashboard-connections-main .connections-command > svg { flex: none; }
 .dashboard-connections-main #mcp-command { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; font: 14px ui-monospace, monospace; }
-.dashboard-connections-main .connections-command button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--surface); }
+.dashboard-top-tabs .dashboard-connections-main .connections-command button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--surface); }
 .dashboard-connections-main .conn-two p.connections-consent-note { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--quiet); }
 .dashboard-connections-main .connections-consent-note svg { flex: none; }
 .dashboard-connections-main .conn-two .connections-token-form { margin-top: 14px; border-top: 1px solid var(--line); }
 .dashboard-connections-main .connections-token-form .panel { border: 0; box-shadow: none; padding: 14px 0 0; background: transparent; }
 .dashboard-connections-main .connections-list-section { margin-top: 28px; }
-.dashboard-connections-main .connections-count { margin-left: 8px; color: var(--quiet); font-weight: 400; }
+.dashboard-connections-main .connections-count { min-inline-size: 0; padding: 0; background: none; color: var(--quiet); font-weight: 400; }
 .conns { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .dashboard-connections-main .conn { display: grid; grid-template-columns: 28px minmax(0, 200px) 70px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 76px; margin: 0; padding: 12px 18px; background: var(--surface); border: 1px solid var(--line-card); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
 .conn__icon { display: flex; color: var(--sub); }
@@ -140,7 +143,7 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage, body.login-route:ha
   .dashboard-connections-main .connections-command { flex-wrap: wrap; }
   .dashboard-connections-main .connections-command > svg { display: none; }
   .dashboard-connections-main #mcp-command { flex: 1 1 100%; }
-  .dashboard-connections-main .connections-command button { margin-left: auto; min-height: 44px; }
+  .dashboard-top-tabs .dashboard-connections-main .connections-command button { margin-left: auto; min-height: 44px; }
   .dashboard-connections-main .conn .connection-row-actions button { min-height: 44px; }
 }
 .dashboard-top-tabs .app-breadcrumb :is(details, summary) { background: transparent; }
@@ -198,6 +201,13 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage, body.login-route:ha
 
 /* consent choices, shared by approval and device settings */
 .dashboard-top-tabs .consent__group { border: 0; padding: 0; margin: 18px 0 0; min-width: 0; }
+.dashboard-top-tabs .consent .consent__modes { display: grid; gap: 8px; }
+.dashboard-top-tabs .consent .consent__modes > div { position: relative; padding: 14px 16px; border: 1px solid var(--line-control); border-radius: var(--r-card); }
+.dashboard-top-tabs .consent .consent__modes > div:has(:checked) { border-color: var(--hot); background: var(--blush); }
+.dashboard-top-tabs .consent .consent__modes > div:has(:focus-visible) { outline: 2px solid var(--hot); outline-offset: 2px; }
+.dashboard-top-tabs .consent .consent__modes > div > label { min-height: 0; padding: 0; color: var(--ink); font-weight: 700; }
+.dashboard-top-tabs .consent .consent__modes .choice__detail { padding: 0; }
+.dashboard-top-tabs .consent .consent__modes > div > label::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
 .dashboard-top-tabs .consent__group legend { font-size: 14px; font-weight: 700; margin-bottom: 8px; padding: 0; }
 .dashboard-top-tabs .consent :is(.choice, .consent__group > div > label) { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding-top: 10px; font-size: 14px; }
 .dashboard-top-tabs .consent input:is([type="checkbox"], [type="radio"]) { width: 18px; height: 18px; flex: none; margin: 2px 0 0; accent-color: var(--hot); }
@@ -209,3 +219,6 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage, body.login-route:ha
 .dashboard-top-tabs .consent summary::before { content: "›"; color: var(--quiet); }
 .dashboard-top-tabs .consent details[open] > summary::before { content: "⌄"; }
 .dashboard-top-tabs .set details > summary, .dashboard-top-tabs #pending-approval details > summary { background: transparent !important; border: 0; padding-inline: 0; }
+
+/* Controls keep the control line of the design; the shared hosted rules draw them lighter. */
+.dashboard-top-tabs :is(.dashboard-connections-main, .login-card, .set, .set ~ .dash-workspace) :is(.button.secondary, .text-field, textarea, select, .connections-search__box) { border-color: var(--line-control); }

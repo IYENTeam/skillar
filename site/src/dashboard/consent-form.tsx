@@ -82,7 +82,7 @@ export function ConsentForm({ deviceId, version, consent, initialDraft, signal, 
 
   return (
     <form className="consent" onSubmit={submit} aria-describedby={id("scope")}>
-      <fieldset className="consent__group" disabled={busy}>
+      <fieldset className="consent__group consent__modes" disabled={busy}>
         <legend>이 기기가 업로드할 수 있는 것</legend>
         {MODES.map(mode => (
           <div key={mode.value}>
