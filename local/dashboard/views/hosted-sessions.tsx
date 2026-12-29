@@ -379,7 +379,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label, agen
   const agent = row ? agentOf(row.runtime) : undefined;
   const facts = active && <dl className="k-kv"><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
     {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
-    {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl>;
+    {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value === "" ? "검색 글은 남기지 않았어요" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl>;
   const panel = <>{active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3>{facts}</>}
     {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}</>;
   return <section className="kit hs-detail" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
