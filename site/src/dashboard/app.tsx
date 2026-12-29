@@ -1,5 +1,5 @@
 import { updateProfileInitials } from "./profile-initials";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardProfile, DashboardProfiles, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
 import { configureApi } from "../../../local/dashboard/api";
 import { createCloudApi } from "../../../local/dashboard/cloud";
@@ -7,6 +7,9 @@ import type { CloudApi } from "../../../local/dashboard/cloud";
 import { App as LocalViews } from "../../../local/dashboard/main";
 import { UploadOffEmpty } from "../../../local/dashboard/views/sessions";
 import { configureHostedSources } from "../../../local/dashboard/views/hosted-sessions";
+import { agentOf } from "../agents";
+import { AgentTile } from "../kit/agent-tile";
+import "./sessions.css";
 import type { SessionUser } from "../../lib/account.ts";
 import { ACTIVITY_DISABLED_MESSAGE, describeFailure, failureOf, isActivityDisabled, isUnauthorized, readProfiles, readSession } from "./api";
 import type { SessionState } from "./api";
@@ -99,6 +102,7 @@ type SignedInProps = {
 function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills", overviewOnly }: SignedInProps) {
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
+  const picked = useRef(false);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
   const [devices, reloadDevices] = useLoad(loadDevices, "기기 읽기", signal, onUnauthorized);
   const reload = () => {
@@ -152,6 +156,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         api: createCloudApi({ deviceId: profile.deviceId, sourceDomain: profile.sourceDomain, label }, { signal, onUnauthorized }) };
     });
     configureHostedSources({
+      agent: runtime => { const agent = agentOf(runtime); return { name: agent.name, tile: createElement(AgentTile, { agent }) }; },
       sources: apis.map(item => ({ key: item.key, label: item.label, index: item.api.sessionIndex })),
     });
     return () => { configureHostedSources(undefined); for (const item of apis) item.api.dispose(); };
@@ -196,8 +201,20 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
-      {!overviewOnly && emptyView !== "sessions" && <SearchProviderSettings key={user.email} signal={signal} />}
       {!overviewOnly && <>
+      {emptyView !== "sessions" && <div className="set">
+        <h1 className="set__title">설정</h1>
+        <SearchProviderSettings key={user.email} signal={signal} />
+        <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
+          <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
+          <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
+          <DevicesSection devices={(devices.data ?? []).map(device => ({ ...device,
+            disconnect: profiles.data?.devices.find(row => row.deviceId === device.deviceId)?.disconnect }))} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
+            settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
+            signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
+        </section>
+        <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
+      </div>}
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
         {hasViewableSources && !allSources && <aside className="dash-sources" aria-label="활동 출처">
@@ -206,6 +223,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
             <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}
               message={loadMessage(profiles, "출처를 읽는 중\u2026")} onSelect={profile => {
                 if (sourcePicker.current) sourcePicker.current.open = false;
+                picked.current = true;
                 onSelect(profile, devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null);
               }} onReload={reload} />
           </details>
@@ -226,25 +244,14 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
             </section>
           )}
           {!allSources && selected !== null && current !== null && (
-            <SnapshotSection profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
+            <SnapshotSection key={profileKey(selected)} picked={picked.current} profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
               commands={
                 <CommandsDisclosure key={profileKey(selected)} profile={current} sourcesBusy={profiles.status === "loading"} sourcesLoad={sourcesLoad}
                   signal={signal} onRefreshSources={reloadProfiles} onUnauthorized={onUnauthorized} />
-              }>
-              <LocalViews key={profileKey(selected)} embedded />
-            </SnapshotSection>
+              } />
           )}
         </div>
       </div>
-      {emptyView !== "sessions" && <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
-        <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
-        <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
-        <DevicesSection devices={(devices.data ?? []).map(device => ({ ...device,
-          disconnect: profiles.data?.devices.find(row => row.deviceId === device.deviceId)?.disconnect }))} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
-          settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
-          signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
-        <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
-      </section>}
       </>}
     </>
   );

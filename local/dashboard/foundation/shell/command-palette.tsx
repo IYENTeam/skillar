@@ -9,20 +9,23 @@ export type Command = {
 };
 
 /** Exactly one caller owns visibility and the global shortcut subscription. */
-export function CommandPalette({ id, commands, onClose }: {
+export function CommandPalette({ id, commands, onClose, title = "화면 이동", inputLabel = "이동할 화면",
+  placeholder = "화면 이름 검색", inputIcon = "search" }: {
   readonly id: string; readonly commands: readonly Command[]; readonly onClose: () => void;
+  readonly title?: string; readonly inputLabel?: string; readonly placeholder?: string;
+  readonly inputIcon?: "search" | false;
 }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const choices = commands.filter(item => item.label.toLocaleLowerCase("ko").includes(query.trim().toLocaleLowerCase("ko")));
   const enabled = choices.filter(item => !item.disabled);
   const current = enabled[active];
-  return <Dialog id={id} open title="화면 이동" size="command" onClose={onClose} initialFocusId={`${id}-input`}>
+  return <Dialog id={id} open title={title} size="command" onClose={onClose} initialFocusId={`${id}-input`}>
     <div className="lf-command">
-      <Input id={`${id}-input`} label="이동할 화면" type="text" role="combobox" variant="command"
+      <Input id={`${id}-input`} label={inputLabel} type="text" role="combobox" variant="command" icon={inputIcon}
         aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={current ? `${id}-option-${current.id}` : undefined}
-        autoComplete="off" placeholder="화면 이름 검색" value={query}
+        autoComplete="off" placeholder={placeholder} value={query}
         onInput={event => { setQuery(event.currentTarget.value); setActive(0); }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;

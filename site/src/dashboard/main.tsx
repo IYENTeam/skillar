@@ -29,6 +29,8 @@ function boot(): void {
   controller = new AbortController();
   const settings = new URLSearchParams(location.search).get("view") === "settings" ||
     ["#search-provider", "#dashboard-management"].includes(location.hash);
+  // Settings is reached from the profile menu, not from a tab.
+  if (settings) document.querySelector(".dashboard-tabs [aria-current]")?.removeAttribute("aria-current");
   render(<Dashboard signal={controller.signal} overviewOnly={!settings} />, mount);
 }
 

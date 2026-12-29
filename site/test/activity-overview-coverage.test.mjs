@@ -229,7 +229,7 @@ test("overview leaves an actual chart gap and distinguishes missing, zero, and m
   const paths = byTag(container, "path").filter(node => node.getAttribute("class") === "trend-line trend-searches");
   assert.equal(paths.length, 2);
   assert.match(paths[0].getAttribute("d"), /^M [\d.]+ 100 C /);
-  assert.match(paths[1].getAttribute("d"), /^M [\d.]+ 5 C /);
+  assert.match(paths[1].getAttribute("d"), /^M [\d.]+ 4 C /);
   assert.match(container.textContent, /그래프의 빈 구간과 표의 —/);
 });
 
@@ -249,7 +249,8 @@ test("overview shows an exclusion without fetching any revoked source contents",
     signal: new AbortController().signal, onUnauthorized() {},
   });
   await waitFor(dom, () => container.textContent.includes("집계 제외"), "excluded historical activity");
-  assert.deepEqual(byTag(container, "dd").map(node => node.textContent), Array(4).fill("—"));
+  assert.equal(byTag(container, "dd").length, 0);
+  assert.match(container.textContent, /쓰는 에이전트를 연결해 보세요/);
   assert.doesNotMatch(container.textContent, /집계 중/);
   assert.equal(requests.length, 1);
   assert.match(requests[0], /^\/api\/dashboard\/profiles\?fromMs=\d+&toMs=\d+$/);

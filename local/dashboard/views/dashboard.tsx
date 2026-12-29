@@ -1,5 +1,7 @@
 import { api, isPartial } from "../api";
-import { buildHash, serializeFilter, skillName, type ViewProps } from "../state";
+import { useHostedConfigured } from "./hosted-sessions";
+import { useSkillLabel } from "../components/skill-names";
+import { buildHash, serializeFilter, skillKey, type ViewProps } from "../state";
 import { summarizeRequests } from "../../src/request-status.js";
 import { AnalysisEmpty, AnalysisError, AnalysisToolbar, AnalysisWidget, Metric, PartialNotice, conditions, useAnalysisReport } from "../components/analysis";
 import { observedRequests, requestsInRange } from "./analysis-data";
@@ -21,6 +23,8 @@ export function DashboardView({ route, live, embedded, navigate }: ViewProps) {
     const traces = await observedRequests(rows);
     return { rows, skills, traces, filter: route.filter };
   }, embedded || api.mode === "cloud" ? live.seq : 0);
+  const hosted = useHostedConfigured();
+  const skillLabel = useSkillLabel();
   const data = report.snapshot?.value;
   const requestsMeasured = (data?.traces.results.length ?? 0) > 0;
   const records = data ? data.traces.results.flatMap(result =>
@@ -57,7 +61,7 @@ export function DashboardView({ route, live, embedded, navigate }: ViewProps) {
     }
   }
   const weekMax = Math.max(1, ...[...weekly.values()].flat());
-  const nameOf = (uri: string) => data?.skills.find(skill => skill.uri === uri)?.name ?? skillName(uri);
+  const nameOf = (uri: string) => data?.skills.find(skill => skill.uri === uri)?.name ?? skillLabel(uri);
   const sort = route.analysisSort ?? "-reads";
   const top = [...reads.keys()].map(uri => ({ uri, name: nameOf(uri), count: reads.get(uri) ?? 0 }))
     .sort((a, b) => (sort.replace(/^-/, "") === "name" ? a.name.localeCompare(b.name, "ko") : a.count - b.count) * (sort.startsWith("-") ? -1 : 1));
@@ -84,7 +88,8 @@ export function DashboardView({ route, live, embedded, navigate }: ViewProps) {
               const digest = digests.get(row.uri);
               const weeks = weekly.get(row.uri) ?? [0, 0, 0, 0];
               const sessions = readSessions.get(row.uri)?.size ?? 0;
-              const href = buildHash({ view: "sessions", filter: { ...data.filter, skill: [row.uri], loadStatus: ["succeeded"] } });
+              // The hosted session index finds private skills only; the list below finds every skill of the report.
+              const href = buildHash({ view: hosted && skillKey(row.uri) === row.uri ? "dashboard" : "sessions", src: route.src, filter: { ...data.filter, skill: [row.uri], loadStatus: ["succeeded"] } });
               return <tr key={row.uri}>
                 <td><a href={href} title={row.uri}>{row.name}</a></td>
                 <td>{digest ? <code title={`버전 다이제스트 ${digest}`}>@{digest.replace(/^sha256:/, "").slice(0, 8)}</code> : <span className="pe-muted">—</span>}</td>

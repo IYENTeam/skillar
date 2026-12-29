@@ -20,24 +20,12 @@
     --glass-rim: #8f9685;
   }
 }
-body.app-glass.app-shell:not(.dashboard-top-tabs) > .app-topbar.shell,
 .app-glass .dashboard-quick-nav {
   background: var(--glass-opaque);
   border-color: var(--glass-rim);
 }
-/* Keep the fixed desktop navigation out of the backdrop-filter containing block. */
-body.app-glass.app-shell > .app-topbar.shell { position: relative; z-index: 4; background: transparent; }
-body.app-glass.app-shell > .app-topbar.shell::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--glass-opaque);
-  pointer-events: none;
-}
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
-    body.app-glass.app-shell > .app-topbar.shell::before,
     .app-glass .dashboard-quick-nav {
       background: var(--glass-tint);
       backdrop-filter: blur(var(--glass-blur));
@@ -45,7 +33,6 @@ body.app-glass.app-shell > .app-topbar.shell::before {
   }
 }
 @media (forced-colors: active) {
-  body.app-glass.app-shell > .app-topbar.shell::before,
   .app-glass .dashboard-quick-nav { background: Canvas; backdrop-filter: none; }
 }
 .app-glass .dash-management { padding-top: var(--lf-space-4); }

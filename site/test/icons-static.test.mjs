@@ -15,7 +15,8 @@ test("connections page static icons come from the shared icon map", () => {
   const html = page("connections/index.html");
   expectIcon(html.match(/<button id="app-jump"[\s\S]*?<\/button>/)?.[0] ?? "", "search", "검색 버튼");
   expectIcon(html.match(/<button[^>]+data-copy-command="[^"]+"[\s\S]*?<\/button>/)?.[0] ?? "", "copy", "명령 복사");
-  expectIcon(html.match(/<form[^>]+action="\/auth\/logout"[\s\S]*?<\/form>/)?.[0] ?? "", "log-out", "로그아웃");
+  // The approved design draws sign-out as text only.
+  assert.ok(!(html.match(/<form[^>]+action="\/auth\/logout"[\s\S]*?<\/form>/)?.[0] ?? "").includes("<svg"));
   expectIcon(html.match(/<summary><svg class="disclosure"[\s\S]*?<\/summary>/)?.[0] ?? "", "chevron-right", "OAuth 안내 화살표");
   for (const [theme, icon] of [["system", "monitor"], ["light", "sun"], ["dark", "moon"]]) {
     const button = html.match(new RegExp(`<button[^>]+data-theme-value="${theme}"[\\s\\S]*?</button>`))?.[0] ?? "";
@@ -43,7 +44,8 @@ test("login and 404 static icons come from the shared icon map", () => {
   expectIcon(login, "arrow-up-right", "문서 링크");
   expectIcon(login, "arrow-up-right", "로그인 문제 문의 링크");
   assert.ok(!login.includes("문의 ↗"), "로그인 문제 문의 링크에 문자 화살표가 남아 있습니다");
-  expectIcon(login, "shield", "계정 정보와 기록 범위");
+  // The approved design draws this disclosure as one text line with "›".
+  assert.match(login, /<summary>계정 정보와 기록 범위<\/summary>/);
   expectIcon(login, "arrow-right", "Google로 계속하기");
   expectIcon(page("404.html"), "house", "홈으로");
 });

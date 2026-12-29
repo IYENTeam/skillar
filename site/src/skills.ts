@@ -7,7 +7,6 @@ import "./dashboard/astryx-source.css";
 import "../../local/dashboard/design/skillar-theme/dist/theme.css";
 import "./skills/skills.css";
 import "./ui/ui.css";
-import "./skills/hosted-skills.css";
 import {createElement as h} from "react";
 import { SkillsApp } from "./skills/app.ts";
 

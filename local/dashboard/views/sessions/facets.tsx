@@ -1,13 +1,15 @@
 import type { SessionListRow } from "../../api";
 import type { FlowListEntry } from "../../../src/types.js";
 import { REQUEST_STATUSES, hasStatus, type RequestStatus } from "../../../src/request-status.js";
-import { RUNTIME_IDS, RUNTIME_LABEL, STATE_LABEL, skillName, type ViewProps } from "../../state";
+import { RUNTIME_IDS, RUNTIME_LABEL, STATE_LABEL, type ViewProps } from "../../state";
+import { useSkillLabel } from "../../components/skill-names";
 import { readSkills } from "./model";
 import { TableFacet } from "../../foundation/table/facets";
 
 export function SessionFacets({ rows, route, navigate, flows }: Pick<ViewProps, "route" | "navigate"> & {
   readonly rows: readonly SessionListRow[]; readonly flows?: readonly FlowListEntry[];
 }) {
+  const skillLabel = useSkillLabel();
   const runtimes = (value: string) => rows.filter(row => row.runtime === value).length;
   // Mirrors matchesFilter: a row without request summaries counts as unknown.
   const statuses = (op: "search" | "load", value: RequestStatus) =>
@@ -20,7 +22,7 @@ export function SessionFacets({ rows, route, navigate, flows }: Pick<ViewProps, 
       selected={route.workspace ? [route.workspace] : []} change={values => navigate({ ...route, peek: undefined, workspace: values === undefined || values.length === 0 ? undefined : values[0] })} />}
     <TableFacet label="실행 환경" choices={RUNTIME_IDS.map(value => ({ value, label: RUNTIME_LABEL[value], count: runtimes(value) })).filter(choice => choice.count > 0)}
       selected={route.filter.runtime} change={values => navigate({ ...route, peek: undefined, filter: { ...route.filter, runtime: values } })} />
-    <TableFacet label="읽은 스킬" choices={skills.map(value => ({ value, label: skillName(value), count: rows.filter(row => readSkills(row).includes(value)).length }))}
+    <TableFacet label="읽은 스킬" choices={skills.map(value => ({ value, label: skillLabel(value), count: rows.filter(row => readSkills(row).includes(value)).length }))}
       selected={route.filter.skill} change={values => navigate({ ...route, peek: undefined, filter: { ...route.filter, skill: values } })} />
   </aside>;
 }

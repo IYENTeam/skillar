@@ -123,7 +123,7 @@ async function workspaceFixture(t, { query = "", response, phase = "ready", conn
   const mounted = await mount(t, ConnectionsWorkspace, props);
   t.after(() => Object.assign(globalThis, previous));
   return { ...mounted, win, props,
-    rows: () => byTag(mounted.container, "tbody").flatMap(body => byTag(body, "tr")),
+    rows: () => all(mounted.container, node => node.className?.includes?.("connection-card")),
     restore: async url => act(() => {
       navigate(null, "", url);
       win.dispatchEvent(new Event("popstate"));
@@ -184,14 +184,13 @@ test("explicit cleared and selected status facets survive URL restoration", asyn
   // Then
   assert.equal(fixture.rows().length, 1);
   assert.equal(byTag(fixture.rows()[0], "button")[0].getAttribute("data-id"), "expired");
-  assert.equal(byTag(fixture.container, "th")[0].getAttribute("aria-sort"), "ascending");
 });
 
 test("connection counts wait for a pending device list", async t => {
   // Given
   const pending = Promise.withResolvers();
   const fixture = await workspaceFixture(t, { response: pending.promise });
-  assert.equal(byTag(fixture.container, "caption").length, 0);
+  assert.equal(all(fixture.container, node => node.className === "conns").length, 0);
   assert.equal(fixture.rows().length, 0);
   // When
   await act(() => pending.resolve(Response.json({
@@ -201,32 +200,30 @@ test("connection counts wait for a pending device list", async t => {
   })));
   await waitFor(fixture.dom, () => fixture.rows().length === 2, "settled combined rows");
   // Then
-  assert.equal(byTag(fixture.container, "caption").length, 1);
+  assert.equal(all(fixture.container, node => node.className === "conns").length, 1);
   assert.equal(fixture.rows().length, 2);
 });
 
 test("connection counts remain hidden while the MCP list reloads", async t => {
   // Given
   const fixture = await workspaceFixture(t, { phase: "loading" });
-  assert.equal(byTag(fixture.container, "caption").length, 0);
+  assert.equal(all(fixture.container, node => node.className === "conns").length, 0);
   // When
   await fixture.show({ ...fixture.props, model: { ...fixture.props.model, phase: "ready" } });
   await waitFor(fixture.dom, () => fixture.rows().length === 2, "both settled lists");
   // Then
-  assert.equal(byTag(fixture.container, "caption").length, 1);
+  assert.equal(all(fixture.container, node => node.className === "conns").length, 1);
 });
 
-test("the cards keep the order of the table, by default and after a sort", async t => {
+test("the cards keep the chosen order, by default and after a sort", async t => {
   // Given: the server sends the devices first, but the token connection is newer
   const fixture = await workspaceFixture(t);
   await waitFor(fixture.dom, () => fixture.rows().length === 2, "active rows");
-  const table = () => fixture.rows().map(row => byTag(row, "button")[0].getAttribute("data-id"));
-  const cards = () => all(fixture.container, node => node.className === "connection-card")
-    .map(card => byTag(card, "button")[0].getAttribute("data-id"));
+  const ids = () => fixture.rows().map(card => byTag(card, "button")[0].getAttribute("data-id"));
   // Then
-  assert.deepEqual(cards(), ["active", "device:test"]);
-  for (const direction of ["ascending", "descending"]) for (const sort of ["name", "created"]) {
-    await fixture.restore(`https://skillar.sh/connections/?sort=${sort}&direction=${direction}`);
-    assert.deepEqual(cards(), table(), `${sort} ${direction}`);
-  }
+  assert.deepEqual(ids(), ["active", "device:test"]);
+  await fixture.restore("https://skillar.sh/connections/?sort=created&direction=ascending");
+  assert.deepEqual(ids(), ["device:test", "active"]);
+  await fixture.restore("https://skillar.sh/connections/?sort=created&direction=descending");
+  assert.deepEqual(ids(), ["active", "device:test"]);
 });

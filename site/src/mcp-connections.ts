@@ -1,6 +1,7 @@
 import { agentShelfPath, agentShelfSchema } from "../../shared/dist/agent-shelf.js";
 import { removalOutcome, storedRemoval, storeRemoval } from "./removal-result.ts";
 import type { RemovalTarget, RemovalView } from "./removal-result.ts";
+import { knownAgent, requestedAgent } from "./agents.ts";
 import { z } from "zod";
 import { mcpConnectionsSchema, mcpPatRequestSchema, mcpPatResponseSchema } from "../../shared/dist/mcp-auth.js";
 import type { McpConnectionSummary } from "../../shared/dist/mcp-auth.js";
@@ -188,6 +189,8 @@ async function mount(): Promise<void> {
   const listStatus = q<HTMLElement>("#list-status");
   const skeleton = q<HTMLElement>("#connections-loading"), toast = q<HTMLElement>("#connections-toast");
   const agent = q<HTMLSelectElement>("#mcp-agent"), command = q<HTMLElement>("#mcp-command");
+  const requested = requestedAgent(location.search);
+  if (requested === "claude" || requested === "codex") agent.value = requested;
   let model = initialModel;
   let removal = storedRemoval();
   let removalInFlight: string | null = null;
@@ -204,7 +207,13 @@ async function mount(): Promise<void> {
   function canDismissRemoval() {
     return removal !== null && present !== null && !checking && removalInFlight !== removal.id;
   }
+  const agentTile = document.querySelector<HTMLElement>("#mcp-agent-tile");
   const renderCommand = () => {
+    const tool = knownAgent(agent.value === "codex" ? "codex" : "claude");
+    if (agentTile !== null && agentTile.dataset["agentKind"] !== tool.id) {
+      agentTile.dataset["agentKind"] = tool.id;
+      agentTile.replaceChildren(...(tool.icon === null ? [tool.name] : [Object.assign(document.createElement("img"), { src: tool.icon, alt: "" })]));
+    }
     command.textContent = model.resource === null ? "" : agent.value === "codex"
       ? `codex mcp add skillar --url ${model.resource}`
       : `claude mcp add --transport http skillar ${model.resource}`;

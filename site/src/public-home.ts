@@ -1,4 +1,6 @@
 import { sessionResponseSchema } from "../lib/account";
+import { knownAgent, requestedAgent } from "./agents.ts";
+import { startStage } from "./landing/stage.js";
 
 const endpoint = "https://skillar.sh/mcp";
 const jsonConfig = (entry: Record<string, string>) =>
@@ -51,7 +53,7 @@ const home = element("home");
 const connect = element("connect");
 const local = element("local");
 const header = element("homeBar");
-const accountLink = element<HTMLAnchorElement>("homeAccount");
+const accountLinks = document.querySelectorAll<HTMLAnchorElement>("a.home-account");
 
 async function updateAccountLink() {
   let signedIn = false;
@@ -69,8 +71,10 @@ async function updateAccountLink() {
   } catch {
     // Keep sign-in reachable when the session lookup fails.
   }
-  accountLink.href = signedIn ? "/dashboard/" : "/login/";
-  accountLink.textContent = signedIn ? "대시보드" : "로그인";
+  accountLinks.forEach((link) => {
+    link.href = signedIn ? "/dashboard/" : "/login/";
+    link.textContent = signedIn ? "대시보드" : "로그인";
+  });
 }
 
 void updateAccountLink();
@@ -105,6 +109,11 @@ function updateSetup() {
   });
   toggleHelp(false);
 }
+const requested = requestedAgent(location.search);
+if (requested !== null) {
+  const { name } = knownAgent(requested);
+  if (clients.some((client) => client.name === name)) select.value = name;
+}
 select.addEventListener("change", updateSetup);
 updateSetup();
 element("fallbackSetup").hidden = true;
@@ -137,7 +146,7 @@ readExample.addEventListener("toggle", () => {
   if (!readExample.open) return;
   const bounds = readExample.getBoundingClientRect();
   if (
-    bounds.top < header.getBoundingClientRect().bottom ||
+    bounds.top < 0 ||
     bounds.bottom > innerHeight
   ) {
     readExample.scrollIntoView({ block: "center" });
@@ -150,73 +159,18 @@ function render(moveFocus: boolean) {
   const next = hash === "#connect" ? connect : hash === "#local" ? local : home;
   const changed = currentSection !== next;
   currentSection = next;
-  if (next !== home) home.classList.remove("play-hero-motion");
   for (const section of [home, connect, local]) section.hidden = section !== next;
+  // The scroll story carries its own menu; the guide pages use the plain bar.
+  header.hidden = next === home;
   element("backToTop").hidden = next !== home;
-  element("guideFooterLinks").hidden = next === home;
-  if (changed || hash === "#home" || hash === "#homeBar" || hash === "#processTitle") {
-    const isProcess = next === home && hash === "#processTitle";
+  if (changed || hash === "#home") {
     const target = element(
-      next === connect ? "connectTitle" : next === local ? "localTitle" :
-      isProcess ? "processTitle" : "homeTitle",
+      next === connect ? "connectTitle" : next === local ? "localTitle" : "homeTitle",
     );
-    if (isProcess) target.scrollIntoView();
-    else scrollTo(0, 0);
+    scrollTo(0, 0);
     if (moveFocus) target.focus({ preventScroll: true });
   }
 }
 render(false);
 addEventListener("hashchange", () => render(true));
-
-function startHomeMotion() {
-  const preference = matchMedia("(prefers-reduced-motion: reduce)");
-  if (preference.matches) return;
-
-  if (!home.hidden) {
-    home.classList.add("play-hero-motion");
-    home.querySelector('[data-hero-tile="accent"]')?.addEventListener("animationend", () => {
-      home.classList.remove("play-hero-motion");
-    }, { once: true });
-  }
-  if (!("IntersectionObserver" in window) || !Element.prototype.animate) return;
-
-  const icons = Array.from(home.querySelectorAll(".step-icon, .step-tiles"));
-  const active = new Set<Animation>();
-  const revealThreshold = 0.25;
-  const observer = new IntersectionObserver((entries) => {
-    if (preference.matches) return;
-    for (const { target, intersectionRatio } of entries) {
-      if (intersectionRatio < revealThreshold) continue;
-      observer.unobserve(target);
-      target.classList.remove("pending-step-motion");
-
-      const step = icons.indexOf(target);
-      const art = step >= 0 ? target : target.querySelector(".example-sheet");
-      if (!art) continue;
-      const animation = art.animate(
-        step >= 0
-          ? [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }]
-          : [{ transform: "translateY(-7px)" }, { transform: "none" }],
-        { duration: 390, delay: step >= 0 ? step * 120 : 0, easing: "ease-out", fill: "backwards" },
-      );
-      active.add(animation);
-      void animation.finished.then(() => active.delete(animation), () => active.delete(animation));
-    }
-  }, { threshold: revealThreshold });
-
-  for (const icon of icons) {
-    icon.classList.add("pending-step-motion");
-    observer.observe(icon);
-  }
-  const exampleArt = home.querySelector(".example-art");
-  if (exampleArt) observer.observe(exampleArt);
-
-  preference.addEventListener("change", ({ matches }) => {
-    if (!matches) return;
-    observer.disconnect();
-    for (const animation of active) animation.cancel();
-    for (const icon of icons) icon.classList.remove("pending-step-motion");
-    home.classList.remove("play-hero-motion");
-  });
-}
-startHomeMotion();
+startStage(home);

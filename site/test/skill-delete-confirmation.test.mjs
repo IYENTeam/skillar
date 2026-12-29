@@ -32,7 +32,7 @@ function fakeApi(t, onDelete = () => ({ deleted: true })) {
     calls.push(call);
     const json = payload => ({ ok: true, status: 200, json: async () => payload });
     if (method === "GET" && url === routes.skill(skillId)) return json(detail);
-    if (method === "GET" && url === routes.version(skillId, head.digest)) return json(exported);
+    if (method === "GET" && [routes.version(skillId, head.digest), routes.version(skillId, older)].includes(url)) return json(exported);
     if (method === "DELETE" && url === routes.skill(skillId)) return json(await onDelete(call));
     if (method === "DELETE" && url === routes.version(skillId, older)) return json({ ...detail, versions: detail.versions.slice(0, 1) });
     throw new Error(`Unexpected request ${method} ${url}`);
@@ -51,6 +51,8 @@ async function mountPanel(t, onDelete) {
   };
   const { dom, container } = await mount(t, SkillPanel, props);
   await waitFor(dom, () => buttonNamed(container, "새 버전 게시")[0], "the skill panel to finish loading");
+  // The delete card sits in the tools view behind the "⋯" button.
+  await act(() => buttonNamed(container, "⋯")[0].click());
   return { dom, api, container, events, deleted: deleted.promise, changed: changed.promise };
 }
 

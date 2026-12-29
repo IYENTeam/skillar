@@ -140,8 +140,6 @@ try {
     await assertConfigured();
     assert.equal(await keyField.inputValue(), '');
     assert.equal(await deleteButton.locator('svg[aria-hidden="true"]').count(), 1);
-    const actions = settings.locator('.search-provider__actions');
-    assert.equal(await actions.evaluate(el => getComputedStyle(el).borderTopStyle), 'solid');
     const [saveBox, deleteBox] = await Promise.all([saveButton.boundingBox(), deleteButton.boundingBox()]);
     if (viewport.width === 390) {
       assert.ok(saveBox.height >= 44 && deleteBox.height >= 44);
@@ -150,10 +148,11 @@ try {
       assert.equal(saveBox.y, deleteBox.y);
       assert.ok(deleteBox.x >= saveBox.x + saveBox.width);
     }
-    for (const button of [saveButton, deleteButton]) {
-      const bg = el => getComputedStyle(el).backgroundColor;
-      assert.notEqual(await button.evaluate(bg), await keyField.evaluate(bg));
-    }
+    // The approved design fills the save button and draws the delete button with a line only.
+    const bg = el => getComputedStyle(el).backgroundColor;
+    assert.notEqual(await saveButton.evaluate(bg), await keyField.evaluate(bg));
+    assert.ok(await deleteButton.evaluate(el => getComputedStyle(el).borderTopStyle === 'solid' &&
+      getComputedStyle(el).borderTopColor !== getComputedStyle(el).backgroundColor));
     await keyField.press('Tab');
     await assertFocus(saveButton);
     await page.keyboard.press('Tab');

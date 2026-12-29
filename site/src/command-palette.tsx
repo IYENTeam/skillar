@@ -44,7 +44,7 @@ export function mountCommandPalette(opener: HTMLButtonElement): () => void {
         window.removeEventListener("keydown", shortcut);
       };
     }, []);
-    return open ? <CommandPalette id="app-command" onClose={() => setOpen(false)} commands={
+    return open ? <CommandPalette id="app-command" title="이동" inputLabel="이동할 곳 검색" placeholder="" inputIcon={false} onClose={() => setOpen(false)} commands={
       destinations.map(([id, label, href]) => ({ id, label, onSelect: () => window.location.assign(href) }))
     } /> : null;
   }

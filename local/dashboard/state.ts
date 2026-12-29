@@ -32,7 +32,9 @@ export type Route = {
   readonly format?: "formatted" | "raw"; readonly attributes?: boolean;
   readonly analysisSort?: string; readonly analysisQuery?: string; readonly facet?: string;
   /** 호스팅 세션 목록: 기간(7|30|60|all)과 현재 쪽의 시작 커서(base64url JSON). 둘 다 새로고침·공유에서 유지된다. */
-  readonly period?: string; readonly cur?: string; readonly src?: string;
+  readonly period?: string; readonly cur?: string;
+  /** The key of the chosen device on the hosted session list and on the hosted records page (#/dashboard). */
+  readonly src?: string;
   readonly noRead?: boolean;
   /** Hosted session report: the key of the device that has the session. */
   readonly source?: string;
@@ -274,12 +276,12 @@ export function buildHash(route: Route): string {
   if (route.sort) parts.push(`sort=${route.sort}`);
   if (route.workspace) parts.push(`ws=${encodeURIComponent(route.workspace)}`);
   if (route.density) parts.push(`density=${route.density}`);
-  if (route.view === "sessions" && route.peek) parts.push(`peek=${encodeURIComponent(route.peek)}`);
+  if ((route.view === "sessions" || route.view === "dashboard") && route.peek) parts.push(`peek=${encodeURIComponent(route.peek)}`);
   if (route.analysisSort) parts.push(`asort=${encodeURIComponent(route.analysisSort)}`);
   if (route.analysisQuery) parts.push(`aq=${encodeURIComponent(route.analysisQuery)}`);
   if (route.facet) parts.push(`facet=${encodeURIComponent(route.facet)}`);
   if (route.view === "sessions" && route.period && route.period !== "7") parts.push(`period=${route.period}`);
-  if (route.view === "sessions" && route.src) parts.push(`src=${encodeURIComponent(route.src)}`);
+  if ((route.view === "sessions" || route.view === "dashboard") && route.src) parts.push(`src=${encodeURIComponent(route.src)}`);
   if (route.view === "trace" && route.source) parts.push(`source=${encodeURIComponent(route.source)}`);
   if (route.view === "sessions" && route.noRead) parts.push("noRead=1");
   if (route.view === "sessions" && route.cur) parts.push(`cur=${route.cur}`);

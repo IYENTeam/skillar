@@ -5,9 +5,11 @@ import { tableStyles } from "./styles";
 
 export type FacetChoice<T extends string> = { readonly value: T; readonly label: string; readonly count: number };
 
-export function TableFacet<T extends string>({ label, choices, selected = [], change }: {
+export function TableFacet<T extends string>({ label, choices, selected = [], change, searchAbove = 0 }: {
   readonly label: string; readonly choices: readonly FacetChoice<T>[]; readonly selected?: readonly T[];
   readonly change: (values: T[] | undefined) => void;
+  /** The box to look for a value is drawn only when there are more values than this. */
+  readonly searchAbove?: number;
 }) {
   tableStyles();
   const [expanded, setExpanded] = useState(true);
@@ -20,8 +22,8 @@ export function TableFacet<T extends string>({ label, choices, selected = [], ch
     </span></legend>
     {expanded && <>
       <div className="lf-facet-values">
-        <TextInput label={`${label} 값 찾기`} type="search" placeholder="값 찾기"
-          value={query} onChange={setQuery} />
+        {choices.length > searchAbove && <TextInput label={`${label} 값 찾기`} type="search" placeholder="값 찾기"
+          value={query} onChange={setQuery} />}
         {shown.map(choice => <div className="lf-facet-choice" key={choice.value}>
           <Checkbox size="sm" label={choice.label} title={choice.value} checked={selected.includes(choice.value)}
             onChange={event => {

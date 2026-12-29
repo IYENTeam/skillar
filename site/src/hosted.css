@@ -46,7 +46,6 @@
   background-position: right 6px center, right 2px center;
   background-size: 4px 4px; background-repeat: no-repeat;
 }
-.hosted-screen .hs-timeline-bar > select { padding-inline-end: 26px; }
 .hosted-screen :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible {
   outline: var(--lf-focus-width) solid var(--lf-primary-accent); outline-offset: var(--lf-focus-offset);
 }
@@ -117,20 +116,9 @@
 .hosted-screen .connection-row { min-height: var(--lf-control-height); min-width: var(--lf-control-height); align-items: center; }
 .hosted-screen #mcp-command { padding: var(--lf-space-3); background: var(--lf-muted); border-radius: var(--lf-radius-md); }
 .hosted-screen .connections-toolbar { align-items: center; }
-.hosted-screen .connections-grid .ui-table td { line-height: var(--lf-leading-sm); }
-.hosted-screen .connections-grid .ui-table .ui-pill { line-height: var(--lf-leading-xs); }
 .hosted-screen .connections-token-form, .hosted-screen .connections-pairing { padding: 0; background: transparent; }
 .hosted-screen .not-found { min-height: calc(100dvh - var(--lf-space-16)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-block: var(--lf-space-6); gap: var(--lf-space-3); }
 .hosted-screen .not-found :is(p,.cluster) { margin: 0; }
 .hosted-screen .not-found .cluster { justify-content: center; gap: var(--lf-space-2); }
 .hosted-screen:has(.not-found) > .header { min-height: var(--lf-space-16); padding-block: var(--lf-space-2); }
-.hosted-screen .connections-grid .ui-table .ui-table-scroll { overflow-x: auto; }
-.hosted-screen .connections-mobile-list { display: none; }
-@media (max-width: 720px) {
-  .hosted-screen .connections-desktop-list { display: none; }
-  .hosted-screen .connections-mobile-list { display: block; }
-  .hosted-screen .connections-mobile-list .connection-card { margin-block: var(--lf-space-3); padding: var(--lf-space-3); border: var(--lf-border-width) solid var(--lf-border); border-radius: var(--lf-radius-md); }
-  .hosted-screen .connections-mobile-list dl { margin: 0; }
-  .hosted-screen .connections-mobile-list dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--lf-space-2); align-items: center; }
-  .hosted-screen .connections-mobile-list dd { margin: 0; overflow-wrap: anywhere; }
-}
+

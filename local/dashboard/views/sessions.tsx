@@ -179,7 +179,9 @@ function withOpened(rows: SessionListRow[], opened: PickerRow | undefined): Pick
 const WORKSPACE_MISSING = "선택한 작업 공간을 찾을 수 없습니다";
 const LIVE_REFRESH_DEBOUNCE_MS = 300;
 
-export function SessionsView({ route, navigate, live, embedded = false, detail = false, onRows }: ViewProps & {
+export function SessionsView({ route, navigate, live, embedded = false, detail = false, records = false, onRows }: ViewProps & {
+  /** The hosted records page: every column, and a row opens the report of the session. */
+  readonly records?: boolean;
   readonly detail?: boolean; readonly onRows?: (rows: SessionListRow[]) => void;
 }) {
   sessionsStyles();
@@ -320,7 +322,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   } else if (rows.length === 0) {
     body = <NoSessionsEmpty />;
   } else {
-    body = <SessionTable rows={ordered} route={route} navigate={navigate} />;
+    body = <SessionTable rows={ordered} route={route} navigate={navigate} records={records} />;
   }
 
   return (

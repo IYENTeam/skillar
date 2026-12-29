@@ -7,8 +7,9 @@
       name="description"
       content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
     />
-    <meta name="theme-color" content="#171916" />
-    <meta property="og:title" content="skillar — 당신을 위한 에이전트 팩토리" />
+    <meta name="theme-color" content="#f0f3f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1215" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="skillar. 모든 에이전트가 함께 쓰는 스킬" />
     <meta
       property="og:description"
       content="한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다."
@@ -20,12 +21,12 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="skillar — 당신을 위한 에이전트 팩토리"
+      content="skillar. 모든 에이전트가 함께 쓰는 스킬"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://skillar.sh/og.png" />
     <link rel="canonical" href="https://skillar.sh/" />
-    <title>skillar — 당신을 위한 에이전트 팩토리</title>
+    <title>skillar. 모든 에이전트가 함께 쓰는 스킬</title>
     <script>
       try {
         document.documentElement.dataset.theme =
@@ -39,112 +40,33 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="/src/landing-stage.css" />
   </head>
   <body>
     <a class="skip" href="#content">본문으로 건너뛰기</a>
-    <header id="homeBar" class="home-bar">
+    <header id="homeBar" class="home-bar" hidden>
       <nav class="landing-nav" aria-label="주 메뉴">
-        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
-        <div class="home-nav-actions">
-          <a class="home-guide" href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
-          <a class="factory-button home-account" id="homeAccount" href="/login/">로그인</a>
-        </div>
+        <a class="logo" href="#home" aria-label="skillar 홈">skillar<i>.</i></a>
+        <a href="#connect">연결 안내 <span aria-hidden="true">↗</span></a>
+        <a class="btn home-account" href="/login/">로그인</a>
       </nav>
     </header>
     <main id="content" tabindex="-1">
       <section id="home" aria-labelledby="homeTitle">
-        <div class="factory-hero">
-          <div class="hero-copy">
-            <svg class="hero-tiles" aria-hidden="true" width="210" height="154" viewBox="0 0 210 154">
-              <g fill="#fcf8f5" stroke="#70574d" stroke-width="1.25" stroke-linejoin="round">
-                <path data-hero-tile="lower" vector-effect="non-scaling-stroke" d="m36 121 74-34 65 16-74 35Z"/>
-                <path data-hero-tile="accent" vector-effect="non-scaling-stroke" d="m36 86 74-34 65 16-74 35Z" fill="#cd654b"/>
-                <path data-hero-tile="upper" vector-effect="non-scaling-stroke" d="m36 51 74-34 65 16-74 35Z"/>
-              </g>
-              <path vector-effect="non-scaling-stroke" d="m172 10 9-8m-2 16 8-7M11 141l9-10m-1 17 8-9" fill="none" stroke="#a17b6d" stroke-width="1.25" stroke-linecap="round"/>
-            </svg>
-            <h1 id="homeTitle" tabindex="-1">당신을 위한 에이전트 팩토리</h1>
-            <p>한 번 연결하면, 내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
-              <a class="factory-button" id="heroConnect" href="#connect">
-              에이전트에 연결
-              <svg class="hero-cta-arrow" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true">
-                <path d="M2 10h17m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </a>
-          </div>
-          <a class="home-jump" href="#processTitle">사용 흐름 <span aria-hidden="true">↓</span></a>
-        </div>
-
-        <section class="factory-flow factory-wrap" aria-labelledby="processTitle">
-          <h2 id="processTitle" tabindex="-1">스킬은 이렇게 쓰여요</h2>
-          <ol class="factory-steps">
-            <li>
-              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
-                <rect class="step-link-neutral" x="12" y="43" width="49" height="25" rx="12.5" transform="rotate(-33 36.5 55.5)"/>
-                <rect class="step-link-accent" x="38" y="24" width="49" height="25" rx="12.5" transform="rotate(-33 62.5 36.5)"/>
-                <path d="m94 12 9-3m-7 10 10-1M12 74l-8 4m11 1-7 6"/>
-              </svg>
-              <h3>도구 연결</h3>
-              <p>내 에이전트에 Skillar를 연결해요.</p>
-            </li>
-            <li>
-              <svg class="step-icon" viewBox="0 0 112 88" aria-hidden="true">
-                <path d="M72 36c16 0 27 9 27 21 0 5-2 9-5 12l2 9-11-5c-4 1-8 2-12 2-15 0-27-8-27-19"/>
-                <path class="step-face" d="M44 13c20 0 36 12 36 27S64 65 44 65c-6 0-11-1-16-3l-11 6 3-12c-7-5-11-11-11-17 0-15 16-26 35-26Z"/>
-                <g class="step-chat-dots">
-                  <circle cx="32" cy="39" r="2.5"/>
-                  <circle cx="44" cy="39" r="2.5"/>
-                  <circle cx="56" cy="39" r="2.5"/>
-                </g>
-              </svg>
-              <h3>작업 요청</h3>
-              <p>평소처럼 할 일을 말해요.</p>
-            </li>
-            <li>
-              <img class="step-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
-              <h3>스킬 적용</h3>
-              <p>에이전트가 맞는 스킬을 찾아요.</p>
-            </li>
-          </ol>
-        </section>
-
-        <section class="factory-example factory-wrap" aria-labelledby="exampleTitle">
-          <div class="example-copy">
-            <p class="example-label">사용 예시</p>
-            <h2 id="exampleTitle"><span class="example-quote-open" aria-hidden="true">“</span>PR 변경 내용을<br class="example-break" /> 정리해 줘.<span class="example-quote-close" aria-hidden="true">”</span></h2>
-            <p>에이전트가 PR 요약 스킬을 찾아<br class="example-break" /> 변경 사항을 정리해요.</p>
-            <details class="factory-demo" id="landingDemo">
-              <summary><span aria-hidden="true">▷</span><span class="demo-open-label">시연 보기</span><span class="demo-close-label">시연 닫기</span></summary>
-              <div class="demo-result">
-                <p><strong>화면 예시예요.</strong> 실제 PR이나 연결 상태를 조회하지 않아요.</p>
-                <p>예시 응답: 로그인 실패 메시지를 정리했고, 재시도 흐름을 확인하는 테스트를 추가했어요.</p>
-              </div>
-            </details>
-          </div>
-          <svg class="example-art" aria-hidden="true" width="350" height="230" viewBox="0 0 350 230">
-            <g stroke="#79594d" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
-              <path class="example-shadow" d="m34 163 201-112 101 54-201 112Z" stroke="none"/>
-              <g class="example-sheet">
-                <path d="m11 119 204-110 124 69-204 114Z" fill="#fffaf6"/>
-                <g transform="matrix(1 -.55 1 .55 104 102)" fill="none" stroke="#c6745e" stroke-width="2.4">
-                  <path d="M5 8v12m14-12a8 8 0 0 1-8 8H5"/>
-                  <circle cx="5" cy="5" r="3"/>
-                  <circle cx="19" cy="5" r="3"/>
-                  <circle cx="5" cy="23" r="3"/>
-                </g>
-                <path d="m147 124 66-36m-53 46 93-51m-80 61 71-39" fill="none" stroke-width="1.8"/>
-              </g>
-              <path d="m297 24 7-10m-2 17 8-5M21 199l-8 9m15-3-5 9" fill="none"/>
-            </g>
-          </svg>
-        </section>
-
-        <section class="factory-connect factory-wrap" aria-labelledby="factoryConnectTitle">
-          <img class="connect-tiles" src="/home/factory-tiles.svg" alt="" width="210" height="154" />
-          <h2 id="factoryConnectTitle">내 에이전트에 연결하기</h2>
-          <p>한 번만 연결하면 다음 작업부터 바로 쓸 수 있어요.</p>
-          <a class="factory-button" href="#connect">연결 안내 보기 <span aria-hidden="true">↗</span></a>
-        </section>
+  <div class="stage">
+    <div class="ground" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <nav class="top" aria-label="주 메뉴"><a class="logo" href="#home" data-top aria-label="skillar 홈">skillar<i>.</i></a><a href="#connect">연결 안내 <span aria-hidden="true">↗</span></a><a class="btn home-account" href="/login/">로그인</a></nav>
+    <div class="flow" aria-hidden="true"></div>
+    <section class="s s0 live"><h1 id="homeTitle" tabindex="-1">모든 에이전트가 <br class="ph">함께 쓰는 스킬</h1><p>한 번 연결하면, <br class="ph">내 에이전트가 작업에 맞는 스킬을 찾습니다.</p>
+      <a class="cta" id="heroConnect" href="#connect">에이전트에 연결 →</a></section>
+    <section class="s s1"><h2>스킬은 일하는 방법을 적은 문서예요</h2><p>SKILL.md 파일 하나에 언제, 어떻게 일할지 적어 둬요.</p></section>
+    <section class="s s2"><h2>평소처럼 말하면 돼요</h2><p>에이전트가 맞는 스킬을 찾아요.</p></section>
+    <section class="s s3"><h2>쓰던 도구에서 같은 스킬을 써요</h2></section>
+    <section class="s s4"><h2>무엇을 <br class="pcb">읽었는지 <br>볼 수 있어요</h2><p>활동 기록은 기본으로 꺼져 있고, 연결마다 따로 동의해요.</p></section>
+    <section class="s s5"><h2>쓸 버전은 연결마다 정해요</h2><p>새 버전이 나와도 저절로 바뀌지 않아요. 바꿀 때는 직접 골라요.</p></section>
+    <section class="s s6"><h2>주소 하나로 시작해요</h2><p>한 번만 연결하면 다음 작업부터 바로 쓸 수 있어요.</p>
+      <div class="join"><div class="addr"><code>https://skillar.sh/mcp</code><button type="button" id="copy-address">복사</button><span class="said" role="status"></span></div><a class="cta" href="#connect">연결 안내 보기 ↗</a></div></section>
+  </div>
       </section>
       <section id="connect" class="wrap page" aria-labelledby="connectTitle">
         <p class="eyebrow">연결 가이드</p>
@@ -384,14 +306,10 @@
       </section>
     </main>
     <footer class="home-footer">
-      <div class="factory-wrap">
-        <a class="home-wordmark" href="#home" aria-label="skillar 홈">skillar<span>.</span></a>
-        <a class="home-jump" id="backToTop" href="#homeBar">맨 위로 <span aria-hidden="true">↑</span></a>
-        <nav class="guide-footer-links" id="guideFooterLinks" aria-label="관련 링크" hidden>
-          <a href="/skills/">스킬</a> ·
-          <a href="https://github.com/IYENTeam/skillar">GitHub</a>
-        </nav>
-      </div>
+      <a class="logo" href="#home" aria-label="skillar 홈">skillar<i>.</i></a>
+      <a href="/skills/">스킬</a>
+      <a href="https://github.com/IYENTeam/skillar">GitHub</a>
+      <a href="#home" id="backToTop">맨 위로 <span aria-hidden="true">↑</span></a>
     </footer>
     <script type="module" src="/src/public-home.ts"></script>
   </body>

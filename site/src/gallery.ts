@@ -6,7 +6,6 @@ import "./dashboard/dashboard.css";
 import "./ui/ui.css";
 import "./skills/skills.css";
 import "./hosted.css";
-import "./skills/hosted-skills.css";
 import { mountGallery } from "../../local/dashboard/foundation/gallery";
 
 const root = document.getElementById("gallery-root");

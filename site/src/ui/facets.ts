@@ -23,7 +23,7 @@ export function FacetPanel({ title, scope, groups, selected, onChange }: {
         h("legend", null, h("span", { className: "lf-facet-heading" }, group.label)),
         h("p", { className: "note" }, group.disabledNote))
       : h(TableFacet<string>, {
-        key: group.id, label: group.label,
+        key: group.id, label: group.label, searchAbove: 8,
         choices: group.values.map(value => ({ value: value.id, label: value.label, count: value.count })),
         selected: selected[group.id] ?? [], change: values => onChange(group.id, values ?? []),
       })));

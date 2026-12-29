@@ -150,7 +150,7 @@ if (breadcrumb && skills) {
     const revision = Array.from(skills.querySelectorAll('.skill__facts dt'))
       .find(label => label.textContent === '현재 리비전')?.nextElementSibling;
     const name = title?.textContent?.trim();
-    breadcrumb.hidden = !window.location.hash.startsWith('#skill/') || !name;
+    breadcrumb.hidden = !skills.querySelector('.skill--full') || !name;
     const entity = breadcrumb.querySelector('[data-skill-name]');
     const version = breadcrumb.querySelector<HTMLElement>('[data-skill-version]');
     if (entity) entity.textContent = name ?? '';
@@ -196,4 +196,24 @@ if (dashboard) {
     }
   });
   syncTabs();
+}
+
+const themes = document.querySelector<HTMLElement>('#theme-menu');
+if (themes) {
+  const setTheme = (value: string) => {
+    document.documentElement.dataset['theme'] = value;
+    try {
+      localStorage.setItem('skillar-theme', value);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      // The theme remains usable when browser storage is blocked.
+    }
+    themes.querySelectorAll<HTMLButtonElement>('[data-theme-value]').forEach(item =>
+      item.setAttribute('aria-pressed', String(item.dataset['themeValue'] === value)));
+  };
+  setTheme(document.documentElement.dataset['theme'] || 'system');
+  themes.addEventListener('click', event => {
+    const item = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-theme-value]') : null;
+    if (item) setTheme(item.dataset['themeValue'] ?? 'system');
+  });
 }
