@@ -26,7 +26,7 @@ test("native ReportFlow completes pinned stats with encrypted inputs/results and
   assert.equal(response.value.inputRevision.sequence, 0);
   assert.equal(response.value.inputRevision.journalThrough, begin.cut);
   assert.equal(response.value.inputRevision.runtimeSequence, 1);
-  assert.equal(response.value.analysisVersion, 1);
+  assert.equal(response.value.analysisVersion, 2);
   assert.equal(response.value.coverage.complete, true);
   assert.equal(response.status.pending, false);
   assert.equal((await f.rows("SELECT count(*) AS n FROM report_jobs WHERE state='complete'"))[0].n, 1);

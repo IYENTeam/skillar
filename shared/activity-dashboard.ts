@@ -175,7 +175,8 @@ export const dashboardSessionEventDetailRequestSchema = sessionEventSelectionSch
   profile: dashboardSourceSchema, requestId: z.string().uuid(),
 });
 const sessionEventDetailSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("search"), value: z.string().min(1).max(16_384) }),
+  // An empty value says the record was read and holds no search text; an unreadable record has no detail at all.
+  z.strictObject({ kind: z.literal("search"), value: z.string().max(16_384) }),
   z.strictObject({ kind: z.literal("read_file"), value: z.string().min(1).max(16_384).nullable() }),
   z.strictObject({ kind: z.literal("load"), value: z.null() }),
 ]);

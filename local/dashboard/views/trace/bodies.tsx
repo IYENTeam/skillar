@@ -37,10 +37,11 @@ function SaveEvalButton({ detail }: { detail: SearchDetail }) {
   const saved = state.status === "saved";
   return (
     <div className="tl__save">
-      <button type="button" className="btn" data-save-eval={state.status} disabled={state.status === "saving" || saved} onClick={save}>
+      <button type="button" className="btn" data-save-eval={state.status} disabled={!detail.query || state.status === "saving" || saved} onClick={save}>
         {saved && <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>}
         {saved ? "평가 사례로 저장됨" : state.status === "saving" ? "저장 중\u2026" : "평가 사례로 저장"}
       </button>
+      {!detail.query && <span className="tl__meta">검색 글이 없어 저장할 수 없어요</span>}
       {api.mode === "fixtures" && <span className="tl__meta">예시: 저장되지 않음</span>}
       {state.status === "error" && <span className="tl__err" role="alert">저장하지 못했습니다: {state.message}</span>}
     </div>
@@ -59,7 +60,7 @@ function SearchBody({ detail }: { detail: SearchDetail }) {
       <span>{detail.elapsedMs === undefined ? "측정 안 됨" : formatMs(detail.elapsedMs)}</span>
         <span>{countText}</span>
       </p>
-      <blockquote className="tl__query">{detail.query || <span className="tl__dim">(검색어 없음)</span>}</blockquote>
+      <blockquote className="tl__query">{detail.query || <span className="tl__dim">검색 글은 남기지 않았어요</span>}</blockquote>
       {detail.abstained ? (
         <div className="tl__abstain" data-abstained={detail.abstained.reason}>
           <div className="tl__abstain-head">
