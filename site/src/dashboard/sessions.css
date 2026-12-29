@@ -102,12 +102,19 @@
 .dashboard-top-tabs.hosted-screen .kit .event-console__inspector { min-width: 0; height: auto; overflow: visible; border: 0; background: none; }
 .dashboard-top-tabs.hosted-screen .kit .event-inspector:not([hidden]) { height: auto; padding: 18px 20px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
 .dashboard-top-tabs.hosted-screen .kit.hs-report :is(.event-inspector__head strong, .foldbtn, .pe-pill, .pe-muted, .trace-summary__line time, .trace-summary__line dd, .trace-summary__reads code, .trace-event-row__kind, .trace-event-row__skill, .trace-after-read__label, .event-inspector__digest) { font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-event-row__clock { margin-right: 10px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__reads .pe-pill { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-card); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--shadow-card); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__reads .pe-pill code { padding: 0; color: var(--ink); font: 400 var(--text-small)/1.5 var(--font); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__reads .k-doc svg { width: 14px; height: 14px; }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .event-inspector .k-kv { margin: 0 0 12px; }
 .dashboard-top-tabs.hosted-screen .kit.hs-report .trace-after-read__label { color: var(--quiet); opacity: 1; }
 @media (max-width: 1023px) {
   .dashboard-top-tabs.hosted-screen .kit .event-console__split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .dashboard-top-tabs.hosted-screen .kit .trace-summary { padding: 14px; }
+  .dashboard-top-tabs.hosted-screen .kit .event-console__tree .trace-event-row { flex-wrap: wrap; align-content: center; row-gap: 2px; padding: 8px 12px; }
+  .dashboard-top-tabs.hosted-screen .kit .event-console__tree .trace-event-row__summary { order: 5; flex: 0 0 100%; min-width: 0; text-align: left; }
   .dashboard-top-tabs.hosted-screen .kit.hs-report :is(.trace-summary__title button, .event-inspector__head button) { min-width: 44px; min-height: 44px; }
   .dashboard-top-tabs.hosted-screen .kit .hs-table .rowlink { min-height: 44px; }
 }

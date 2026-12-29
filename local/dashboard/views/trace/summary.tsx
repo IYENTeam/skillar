@@ -52,7 +52,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, ba
       const digest = facts.readDigests[uri];
       const short = digest === undefined ? undefined : digest.replace(/^sha256:/, "").slice(0, 7);
       return <span className="pe-pill" key={uri} title={digest === undefined ? uri : `${uri}\n버전 다이제스트 ${digest}`}>
-        <code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
+        {mark !== undefined && <span className="k-doc"><Icon name="file" /></span>}<code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
       </span>;
     })}</div>}
     {peek && <dl className="trace-summary__kv">

@@ -144,10 +144,10 @@ const kst = text => Date.parse(`${text}+09:00`);
 const quiet = keys => keys.map(entityKey => ({ entityKey, state: "missing" }));
 const pick = async (container, kind) => input(byTag(container, "select").find(node => node.getAttribute("aria-label") === "이벤트 종류"), kind, "change");
 
-test("a session within one Korean day has no date line", async t => {
+test("a session within one Korean day shows that day once, above the first row", async t => {
   // 00:30 and 23:30 in Seoul are two different days in UTC.
   const f = await open(t, [event("a", "search", kst("2026-12-23T00:30:00")), event("b", "load", kst("2026-12-23T23:30:00"))], quiet);
-  assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "00:30:00", "23:30:00"]);
 });
 
 test("a session over two Korean days shows the date of the first row and where the day changes", async t => {
@@ -174,7 +174,7 @@ test("a filter that hides the first day still shows that the rows are of a later
 test("loading more events adds the date line only where the day changes", async t => {
   const f = await open(t, [event("a", "search", kst("2026-12-23T23:50:00"))], quiet,
     [event("b", "search", kst("2026-12-23T23:55:00")), event("c", "load", kst("2026-12-24T00:10:00")), event("d", "load", kst("2026-12-24T00:20:00"))]);
-  assert.deepEqual(lines(f.container), ["23:50:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00"]);
   await choose(byTag(f.container, "button").find(node => node.textContent === "이벤트 더 보기"));
   await waitFor(f.dom, () => f.rows().length === 4, "second page");
   assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00", "23:55:00", "2026. 12. 24.", "00:10:00", "00:20:00"]);
@@ -190,11 +190,11 @@ test("the first row shows its date when the heading has a later one, also before
   assert.deepEqual(lines(f.container), ["2026. 12. 23.", "23:50:00", "2026. 12. 24.", "00:10:00"]);
 });
 
-test("a one-day session with a heading date has no date line", async t => {
+test("a one-day session shows its date line even though the heading has the day", async t => {
   const f = await open(t, [event("a", "search", kst("2026-12-23T00:30:00")), event("b", "load", kst("2026-12-23T23:30:00"))], quiet,
     [], kst("2026-12-23T23:30:00"));
   await f.settle();
-  assert.deepEqual(lines(f.container), ["00:30:00", "23:30:00"]);
+  assert.deepEqual(lines(f.container), ["2026. 12. 23.", "00:30:00", "23:30:00"]);
 });
 
 test("a session that went past midnight after the list was read still dates the rows of the new day", async t => {

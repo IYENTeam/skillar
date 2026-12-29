@@ -154,7 +154,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
       {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
       {report && <UnresolvedLoadNotice loads={report.unattributedLoads} names={skillNames} />}
       {!partial && counts.searches === 0 && (report?.unattributedLoads.count ?? 0) === 0 && <NeverConsulted counts={counts} />}
-      <EventConsole source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
+      <EventConsole clock={api.mode === "cloud" && embedded} source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
     </section></SkillNames.Provider>
   );
 }

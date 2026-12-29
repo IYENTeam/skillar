@@ -285,9 +285,12 @@ export function App({ embedded = false }: AppOptions = {}) {
             {!hostedList && route.view === "sessions" && route.peek && <SessionPeek {...props} rows={sessionRows} />}
             {hostedReport && <a className="k-text hs-back" href={buildHash({ ...route, view: "sessions", sessionId: undefined, event: undefined })}>← 세션으로 돌아가기</a>}
             {route.view === "trace" && <TraceView {...props} key={route.sessionId} />}
+            {hostedReport && <p className="hs-endlink"><a className="k-ctl" href={buildHash({ view: "dashboard", filter: route.filter })}>스킬 읽기 표와 요청문 목록 보기</a></p>}
           </div>
         )}
         {route.view === "dashboard" && <DashboardView {...props} />}
+        {/* On the web the approved session screens have no first-prompt list, so it stays here with the skill table. */}
+        {route.view === "dashboard" && api.mode === "cloud" && embedded && hostedConfigured && <SessionsView {...props} detail onRows={setSessionRows} />}
         {route.view === "not-found" && <section className="empty">
           {embedded ? <h2>페이지를 찾을 수 없습니다</h2> : <h1>페이지를 찾을 수 없습니다</h1>}
           <p>주소가 올바르지 않거나 더 이상 사용할 수 없는 화면입니다. 세션 목록에서 다시 시작하세요.</p>
