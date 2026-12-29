@@ -107,6 +107,8 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   readonly model: Model; readonly operationMessage: string; readonly onUnauthorized: () => void;
 }) {
   const [view, setView] = useState(readView);
+  // Only the arriving address opens the filters: clearing them must not close the panel under the reader.
+  const [filtersOpen] = useState(() => view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성");
   const [selected, select] = usePeekSelection("connection");
   const [devices, setDevices] = useState<readonly DeviceState[]>([]);
   const [loading, setLoading] = useState(true);
@@ -246,7 +248,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
   };
   const filterTarget = document.getElementById("connections-filter-tools");
   const deviceTarget = document.getElementById("connections-device-tools");
-  const filters = h("details", { className: "connections-filters", open: view.q !== "" || view.kind.length > 0 || view.status.join() !== "활성" || undefined },
+  const filters = h("details", { className: "connections-filters", open: filtersOpen || undefined },
       h("summary", null, iconEl("chevron-right", 16, "icon disclosure"), iconEl("funnel"), "검색 및 필터"),
       h("label", { className: "connections-search" }, h("span", { className: "sr-only" }, "연결 검색"),
         h("span", { className: "connections-search__box" }, iconEl("search"),
