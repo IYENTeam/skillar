@@ -9,8 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import {
   PRIVATE_SKILL_SERVICE_PREFIX, PRIVATE_SEARCH_PROVIDER_MODEL_HEADER, PRIVATE_SKILL_MAX_URI_LENGTH,
-  privateSkillIdSchema, privateSkillDigestSchema, parsePrivateSkillUri,
-} from "../../../shared/private-skills.ts";
+  privateSkillIdSchema, privateSkillDigestSchema, } from "../../../shared/private-skills.ts";
 import { requestPrincipal, requireAuthority } from "./authority.ts";
 import { PrivateSkillError, privateHeaders } from "./contracts.ts";
 import type { CatalogEnv } from "./contracts.ts";
@@ -139,7 +138,6 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       let offeredPacks: Awaited<ReturnType<typeof packEntries>> = [];
       const assignments = mcpSearch ? await mcpSearchAssignments(store) : null;
       timing?.mark("assignmentsReadAtMs");
-      const approved = assignments === null ? null : new Map(assignments);
       const checkAssignments = async () => {
           if (assignments !== null && JSON.stringify(assignments) !== JSON.stringify(await mcpSearchAssignments(store))) {
             throw new PrivateSkillError(409, "assignments_changed");
@@ -149,7 +147,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       const correlation = timing ? { requestId: timing.requestId, discoveryV1: discoveryEnabled } : {};
       let failure: Omit<Extract<ProviderDiagnostic, { outcome: "failure" }>, "outcome"> | undefined;
       try {
-        const { total, restrictedMatch, discovery, planDetail, ...result } = await selectPrivateSkills({ settings,
+        const { total, discovery, planDetail, ...result } = await selectPrivateSkills({ settings,
           input: packPreview ? { ...input, offset: 0, limit: 1 } : input, publicOnly: true, requireQuery: true,
           signal: request.signal, setupHint: dashboardProviderHint, explain: mcpSearch, discovery: discoveryEnabled,
           ...(observed ? {
@@ -165,10 +163,9 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
               }
             },
           } : {}),
-          resolve: entry => approved === null || entry.uri.startsWith(publicSkillPrefix) || entry.uri.startsWith("pack://private/") ? entry
-            : approved.get(parsePrivateSkillUri(entry.uri).skillId) ?? null,
           candidates: async () => {
-            const entries = discoveryEnabled && assignments !== null ? assignments.map(([, entry]) => entry) : await store.projection();
+            // The model is offered only what an MCP connection may read: nothing unassigned can be named, ranked or counted.
+            const entries = assignments !== null ? assignments.map(([, entry]) => entry) : await store.projection();
             timing?.mark("privateCandidatesReadAtMs");
             const bucket = mcpSearch ? this.env.PUBLIC_SKILLS_BUCKET : undefined;
             const publicEntries = bucket === undefined ? [] : await publicSearchEntries(bucket).catch(error => {
@@ -216,8 +213,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           ...(composed === undefined ? {} : { discovery: composed.discovery,
             ...(composed.recommendation ? { discoveryRecommendation: composed.recommendation } : {}) }),
           ...(packRecommendation === undefined ? {} : { packRecommendation }),
-          ...(restrictedMatch ? { abstained: { reason: "permission_denied",
-            hint: "Matching skills were excluded because this connection does not have permission to use them." } } : {}),
+          ...(result.abstained?.reason === "no_overlap" && hasSearchProvider(settings)
+            ? { abstained: { reason: "no_overlap", hint: "검색 결과가 없습니다. 다른 검색어로 다시 시도해 주세요." } } : {}),
         } : result;
         timing?.mark("responseAssembledAtMs");
         timing?.correlate(result.traceId);

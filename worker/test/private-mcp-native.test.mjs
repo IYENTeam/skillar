@@ -134,6 +134,75 @@ test("MCP search and reads refresh publication versions and deletion without a d
   assert.ok((await f.mcp(issued.token, "resources/read", { uri: wire(second) })).body.error);
 });
 
+test("IYEN-141: MCP search offers the model only what the connection was assigned", async t => {
+  const offered = [];
+  const f = await fixture(t, { publicCatalog: true, outboundService: async req => {
+    offered.push(JSON.parse((await req.clone().json()).messages.at(-1).content).candidates);
+    return fixtureSearchResponse(req);
+  } });
+  const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
+  const commit = "c".repeat(40), release = "public-fixture";
+  const original = "---\nname: deploy\ndescription: Public quartz guide\n---\nPublic content\n";
+  const digest = value => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+  const path = "deploy/SKILL.md", uri = `skill://skillar/public/${path}`;
+  const file = { path, uri, digest: digest(original), size: Buffer.byteLength(original) };
+  const inventory = JSON.stringify({ schema_version: 1, commit, release, aliases: {}, files: [file], skills: [{
+    uri, frontmatter: { name: "deploy", description: "Public quartz guide" }, resources: [file],
+  }] });
+  await bucket.put(`releases/${commit}/${path}`, original);
+  await bucket.put(`releases/${commit}/inventory.json`, inventory);
+  await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
+    sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
+  assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+  const agent = await f.pat();
+  const search = async query => completed(await f.mcp(agent.token, "tools/call",
+    { name: "search_skills", arguments: { query } })).structuredContent;
+
+  // Control: the same search while the catalog holds only the public skill.
+  const control = await search("quartz");
+  const controlOffered = offered.at(-1);
+  const hidden = await packet("---\nname: deploy\ndescription: Unassigned quartz secret\n---\nHidden body\n");
+  const published = await f.publish(hidden);
+  assert.equal(published.status, 200);
+
+  const found = await search("quartz");
+  assert.deepEqual(found.candidates, control.candidates);
+  assert.deepEqual(found.abstained, control.abstained);
+  assert.deepEqual(offered.at(-1), controlOffered);
+  assert.deepEqual(found.candidates.map(c => c.uri), [`skill://public/${commit}/skillar/public/${path}`]);
+  assert.equal(found.abstained, undefined);
+  assert.deepEqual(offered.at(-1).map(c => c.description), ["Public quartz guide"]);
+  assert.ok(!JSON.stringify(offered).includes("Unassigned quartz secret"));
+
+  // A later version of an assigned skill is as unassigned as another skill.
+  await f.assign(agent.connection.connectionId, hidden.manifestDigest);
+  const next = await packet("---\nname: deploy\ndescription: Unapproved next version\n---\nNext body\n");
+  assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
+  await search("quartz");
+  assert.deepEqual(offered.at(-1).map(c => c.description).sort(), ["Public quartz guide", "Unassigned quartz secret"]);
+});
+
+test("IYEN-141: a match only among unassigned skills answers like no match at all", async t => {
+  const offered = [];
+  const f = await fixture(t, { accounts: ["a", "b"], outboundService: async req => {
+    offered.push(JSON.parse((await req.clone().json()).messages.at(-1).content).candidates);
+    return fixtureSearchResponse(req);
+  } });
+  assert.equal((await f.publish(await packet())).status, 200);
+  for (const who of ["a", "b"]) assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv, browser(who))).status, 200);
+  const unassigned = await f.pat();
+  const nothing = (await f.manage("POST", { name: "B", expiresInDays: 1, recordActivity: false }, browser("b"))).body;
+  const answers = [];
+  for (const agent of [unassigned, nothing]) {
+    const { trace_id, elapsedMs, ...answer } = completed(await f.mcp(agent.token, "tools/call",
+      { name: "search_skills", arguments: { query: "quartz" } })).structuredContent;
+    answers.push(answer);
+  }
+  assert.deepEqual(answers[0], answers[1]);
+  assert.deepEqual(answers[0].abstained, { reason: "no_overlap", hint: "검색 결과가 없습니다. 다른 검색어로 다시 시도해 주세요." });
+  assert.ok(offered.every(candidates => candidates.length === 0));
+});
+
 test("the same connection rechecks assignments and never falls forward from the approved version", async t => {
   const f = await fixture(t, { accounts: ["a", "b"], outboundService: async req => {
     const { messages } = await req.clone().json();
@@ -171,7 +240,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.equal(approved.uri, wire(first));
   assert.ok(approved.reason);
   const denied = await search(a2, "quartz");
-  assert.equal(denied.abstained.reason, "permission_denied");
+  assert.equal(denied.abstained.reason, "no_overlap");
   assert.deepEqual(denied.candidates, []);
   assert.ok(!JSON.stringify(denied).includes(first.manifestDigest));
   assert.deepEqual(completed(await f.mcp(a2.token, "resources/list")).resources, []);
@@ -213,7 +282,7 @@ test("the same connection rechecks assignments and never falls forward from the 
   assert.deepEqual(externalError(missing), { status: 200, body: { jsonrpc: "2.0", error: {
     code: -32602, message: `Resource cannot be read. Repeating the same request will not help. ${recovery}`,
   } } });
-  assert.equal((await search(a1, "quartz")).abstained.reason, "permission_denied");
+  assert.equal((await search(a1, "quartz")).abstained.reason, "no_overlap");
 });
 
 test("private MCP cannot read another account's registered skill or reuse a revoked token", async t => {
@@ -555,9 +624,10 @@ test("hosted task search filters semantic matches before returning ranks, reason
           { before_action: "Write report", required: publicIds }],
       }) } }] });
     }
-    const selected = data.candidates.filter(c => c.description === "Current rollout guide" ||
+    const selected = data.candidates.filter(c => c.description === "Approved quartz guide" ||
       (data.query.endsWith(fallback.next_action) && c.name === "published-original"));
-    return Response.json({ choices: [{ message: { content: JSON.stringify(selected.map(({ id }) => ({ id, reason }))) } }] });
+    return Response.json({ choices: [{ message: { content: JSON.stringify(selected.map(({ id, name }) =>
+      ({ id, reason: name === "published-original" ? "Shared quartz guide fits." : reason }))) } }] });
   } });
   const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
   const commit = "c".repeat(40), release = "public-fixture";
@@ -597,13 +667,12 @@ test("hosted task search filters semantic matches before returning ranks, reason
   assert.equal(approved.total, 1);
   assert.equal(approved.candidates[0].uri, wire(first));
   assert.equal(approved.candidates[0].name, "private-a");
-  assert.equal(approved.candidates[0].reason, "Matches this task: Approved quartz guide");
+  assert.equal(approved.candidates[0].reason, reason);
   assert.ok(!JSON.stringify(approved).includes("Current rollout guide"));
   const denied = await search(unassigned.token, match);
   assert.equal(denied.total, 0);
   assert.deepEqual(denied.candidates, []);
-  assert.deepEqual(denied.abstained, { reason: "permission_denied",
-    hint: "Matching skills were excluded because this connection does not have permission to use them." });
+  assert.deepEqual(denied.abstained, { reason: "no_overlap", hint: "검색 결과가 없습니다. 다른 검색어로 다시 시도해 주세요." });
   assert.equal((await search(foreign.body.token, match)).abstained.reason, "no_overlap");
   const alternative = await search(unassigned.token, { ...fallback, limit: 1 });
   assert.deepEqual(alternative.candidates.map(c => c.name), ["published-original"]);
@@ -618,16 +687,15 @@ test("hosted task search filters semantic matches before returning ranks, reason
       assert.ok(!serialized.includes(hidden));
     }
   }
-  const expected = (account, args) => ({
+  const expected = (account, args, assigned = []) => ({
     url: account === "a" ? `${fixtureSearchEnv.SKILLAR_SEARCH_BASE_URL}/chat/completions` : "https://provider-b.example.com/v1/chat/completions",
     query: `Current task: ${args.current_task}\nNext action: ${args.next_action}`, mode: "discovery",
-    candidates: [
-      account === "a" ? { id: 0, name: "private-a-current", description: "Current rollout guide", automatic: true }
-        : { id: 0, name: "private-b", description: "Private quartz b", automatic: true },
-      { id: 1, name: "published-original", description: "Shared quartz guide", automatic: true },
-    ],
+    candidates: [...assigned, { name: "published-original", description: "Shared quartz guide", automatic: true }]
+      .map((candidate, id) => ({ id, ...candidate })),
   });
-  assert.deepEqual(requests, [expected("a", match), expected("a", match), expected("b", match), expected("a", fallback)]);
+  // Only the assigned version is offered: not the newer one, and nothing to a connection without assignments.
+  assert.deepEqual(requests, [expected("a", match, [{ name: "private-a", description: "Approved quartz guide", automatic: true }]),
+    expected("a", match), expected("b", match), expected("a", fallback)]);
   const publicUri = alternative.candidates[0].uri;
   assert.equal(publicUri, `skill://public/${commit}/skillar/public/${path}`);
   const read = completed(await f.mcp(unassigned.token, "resources/read", { uri: publicUri }));
