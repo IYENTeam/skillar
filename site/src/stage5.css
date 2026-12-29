@@ -177,7 +177,6 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage { width: min(480px, 
 .dashboard-top-tabs .set ~ .dash-workspace { margin-top: 28px; }
 @media (max-width: 900px) { .dashboard-top-tabs .set { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
 .dashboard-top-tabs .set .search-provider .search-provider__model { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 0; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 14px; }
-.dashboard-top-tabs .set .search-provider__model > * { display: contents; }
 .dashboard-top-tabs .set .search-provider__model dt { color: var(--quiet); }
 .dashboard-top-tabs .set .search-provider__model dd { margin: 0; font-weight: 400; }
 .dashboard-top-tabs .set .search-provider__actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; padding: 0; border: 0; }

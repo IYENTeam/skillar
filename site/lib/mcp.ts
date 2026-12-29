@@ -120,28 +120,26 @@ export async function mcpPagesBoundary(request: Request, env: McpPagesEnv): Prom
   if (new URL(request.url).pathname !== "/oauth/authorize" || response.status < 400 ||
       !request.headers.get("accept")?.includes("text/html")) return response;
   const message = response.status === 401 ?
-    "Your sign-in ended before this connection was approved. Sign in from Connections, then start the connection again in your agent." :
+    "승인하기 전에 로그인이 끝났어요. 연결 목록에서 로그인한 뒤 에이전트에서 연결을 다시 시작하세요." :
     response.status >= 500 ?
-      "The connection service is unavailable. Return to Connections, then try starting the connection again in your agent." :
-      "This approval request is invalid or has expired. Start the connection again in your agent to get a new approval request.";
-  return new Response(`<!doctype html><html lang="en"><head>
+      "연결 서비스를 쓸 수 없어요. 연결 목록으로 돌아간 뒤 에이전트에서 연결을 다시 시작해 보세요." :
+      "승인 요청이 잘못됐거나 시간이 지났어요. 에이전트에서 연결을 다시 시작하면 새 승인 요청을 받아요.";
+  return new Response(`<!doctype html><html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Connection not completed - skillar</title>
+<meta name="robots" content="noindex,nofollow"><title>연결하지 못했어요 - skillar</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/mcp-consent.css">
-</head><body><a class="skip" href="#main">Skip to content</a>
-<header><a class="wordmark" href="/login/" aria-label="skillar account">
-<img class="wordmark-light" src="/wordmark-light.svg" width="120" height="24" alt="">
-<img class="wordmark-dark" src="/wordmark-dark.svg" width="120" height="24" alt=""></a>
-<a href="/connections/">Your connections</a></header>
-<main id="main"><p class="eyebrow">PRIVATE MCP CONNECTION</p>
-<h1>Connection not<br>completed.</h1><p>${message}</p>
-<p class="note">Review your connections before retrying. Restart in your agent rather than resubmitting this page.</p>
-<div class="actions"><a class="primary" href="/connections/">Return to connections</a></div></main>
-<footer><a href="/skills/">Your private skills</a><a href="/login/">Account</a></footer>
+</head><body class="failed"><a class="skip" href="#main">본문으로 건너뛰기</a>
+<header><a class="wordmark" href="/login/" aria-label="skillar 계정">skillar<i>.</i></a>
+<a href="/connections/">연결 목록</a></header>
+<main id="main"><p class="eyebrow">비공개 MCP 연결</p>
+<h1>연결하지 못했어요</h1><p>${message}</p>
+<p class="note">다시 시도하기 전에 연결 목록을 확인하세요. 이 페이지를 다시 보내지 말고 에이전트에서 시작하세요.</p>
+<div class="actions"><a class="primary" href="/connections/">연결 목록으로 돌아가기</a></div></main>
+<footer><a href="/skills/">내 스킬</a><a href="/login/">계정</a></footer>
 </body></html>`, {
     status: response.status,
     headers: { ...noStore, "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY",
-      "content-security-policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "content-security-policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     },
   });
 }
