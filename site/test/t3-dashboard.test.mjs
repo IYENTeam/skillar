@@ -7,6 +7,8 @@ const { Dashboard, SignedIn, HomeChecklist } = await loadViews(`
   export * from "./site/src/dashboard/app.tsx";
   export * from "./site/src/dashboard/home-checklist.tsx";
 `, { signedIn: true, cloud: true });
+// Without a chosen cloud source the local API listens through an EventSource.
+globalThis.EventSource ??= class { addEventListener() {} close() {} };
 const user = { sub: "fixture", email: "fixture@example.test", name: "예시", picture: "", createdAt: 1, lastLogin: 1 };
 const signal = new AbortController().signal;
 const profile = { deviceId: "device-test", sourceDomain: "source-test", sourceSequence: 1, journalThrough: 1,
@@ -124,7 +126,7 @@ test("selected-source refresh failure exposes retry and stale facts without losi
   assert.equal(all(container, node => node.getAttribute("data-stale") === "true").length, 0);
 });
 
-test("a single live source opens its record automatically and mounts the embedded local views", async t => {
+test("a single live source opens its record automatically with links to its sessions", async t => {
   // Given
   globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, refresh() {} });
   t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
@@ -132,8 +134,45 @@ test("a single live source opens its record automatically and mounts the embedde
   const { dom, container } = await mount(t, Dashboard, { signal });
   // When: no click — the only live source is selected automatically
   await waitFor(dom, () => all(container, node => node.id === "snapshot-title")[0], "auto-opened record");
-  // Then: the snapshot panel appears; the embedded local app labels its own views (세션/스킬)
-  assert.ok(all(container, node => node.localName === "h2" && node.id === "snapshot-title")[0]);
+  // Then: the panel links to the session screens with this device chosen and draws no table of its own
+  const hrefs = all(container, node => node.localName === "a" && node.getAttribute("href")?.startsWith("/sessions/")).map(node => node.getAttribute("href"));
+  assert.deepEqual(hrefs, ["/sessions/#/sessions?period=all&src=device-test%3Asource-test", "/sessions/#/dashboard?src=device-test%3Asource-test"]);
+  assert.equal(all(container, node => node.getAttribute("class") === "dash-embed").length, 0);
+  // And: a record that opened by itself does not take the focus
+  assert.notEqual(dom.activeElement?.id, "snapshot-title");
+});
+
+test("the open record asks for its reports, and again for each rebuild", async t => {
+  // Given
+  const asked = [], listeners = new Set();
+  const ask = kind => async () => { asked.push(kind); return []; };
+  globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, sessions: ask("sessions"), stats: ask("stats"),
+    refresh() { for (const listener of listeners) listener.onRefresh?.(); },
+    events(listener) { listeners.add(listener); return () => listeners.delete(listener); } });
+  t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
+    url === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
+  const { dom, container } = await mount(t, Dashboard, { signal });
+  await waitFor(dom, () => all(container, node => node.id === "snapshot-title")[0], "auto-opened record");
+  assert.deepEqual(asked, ["sessions", "stats"]);
+  // When
+  await act(() => buttonNamed(container, "보고서 다시 만들기")[0].click());
+  // Then
+  assert.deepEqual(asked, ["sessions", "stats", "sessions", "stats"]);
+});
+
+test("a source the user picks takes the focus to its record", async t => {
+  // Given: two live sources, so none opens by itself
+  globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, refresh() {} });
+  const second = { ...profile, deviceId: "device-second", sourceDomain: "source/second" };
+  t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
+    url === routes.profiles ? Response.json(response([profile, second])) : Response.json({ devices: [] }));
+  const { dom, container } = await mount(t, Dashboard, { signal });
+  await waitFor(dom, () => buttonNamed(container, "기록 보기")[1], "two sources");
+  // When
+  await act(() => buttonNamed(container, "기록 보기")[1].click());
+  // Then
+  assert.equal(dom.activeElement.id, "snapshot-title");
+  assert.ok(all(container, node => node.getAttribute("href") === "/sessions/#/sessions?period=all&src=device-second%3Asource_second")[0]);
 });
 
 test("source loading transitions through failure and retry to explicit choice among multiple live sources", async t => {

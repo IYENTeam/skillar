@@ -1,7 +1,9 @@
 import type {ReactNode as ComponentChildren} from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DashboardProfile, DashboardReportStatus } from "../../../shared/dist/activity-dashboard.js";
-import { availabilityCopy, formatWhen, profileKey, shortId, snapshotLines } from "./status";
+import { api } from "../../../local/dashboard/api";
+import { buildHash } from "../../../local/dashboard/state";
+import { availabilityCopy, formatWhen, profileKey, shortId, snapshotLines, sourceKey } from "./status";
 import type { RequestFailure } from "./status";
 
 type SourcesProps = {
@@ -71,19 +73,31 @@ export function SourcesSection({ profiles, selectedKey, busy, message, onSelect,
   );
 }
 
+/** The reports whose state this page shows: asked for once, and again when the user rebuilds them or an upload arrives. */
+function useReports() {
+  useEffect(() => {
+    const ask = () => { void Promise.allSettled([api.sessions({}), api.stats({})]); };
+    ask();
+    return api.events({ onRefresh: ask, onSession: ask });
+  }, []);
+}
+
 type SnapshotProps = {
+  /** Only a source the user picked takes the focus; one that opened by itself leaves it where it is. */
+  readonly picked: boolean;
   readonly profile: DashboardProfile;
   readonly report: DashboardReportStatus | null;
   readonly failure: RequestFailure | null;
   readonly onRebuild: () => void;
   readonly onClose: () => void;
   readonly commands: ComponentChildren;
-  readonly children: ComponentChildren;
 };
 
-export function SnapshotSection({ profile, report, failure, onRebuild, onClose, commands, children }: SnapshotProps) {
+export function SnapshotSection({ profile, report, failure, onRebuild, onClose, picked, commands }: SnapshotProps) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => heading.current?.focus(), [profileKey(profile)]);
+  useLayoutEffect(() => { if (picked) heading.current?.focus(); }, [profileKey(profile)]);
+  useReports();
+  const src = sourceKey(profile);
   return (
     <section className="panel snapshot" aria-labelledby="snapshot-title">
       <div className="panel__head">
@@ -94,6 +108,10 @@ export function SnapshotSection({ profile, report, failure, onRebuild, onClose, 
         </div>
       </div>
       <p className="note">읽기 기록은 작업 성공을 뜻하지 않습니다.</p>
+      <p className="snapshot__links">
+        <a href={`/sessions/${buildHash({ view: "sessions", filter: {}, period: "all", src })}`}>이 기기의 세션 보기</a>
+        <a href={`/sessions/${buildHash({ view: "dashboard", filter: {}, src })}`}>스킬 읽기 표와 요청문 목록 보기</a>
+      </p>
       <details className="snapshot__inspector">
         <summary>출처 상태 및 원격 작업</summary>
         <p className="note">새 업로드가 도착하면 보고서가 새로 고쳐집니다. 수집 시각과 보고서 시각은 최신 여부를 보여 주며, 실시간 연결이 출처 기기가 실행 중이라는 뜻은 아닙니다.</p>
@@ -108,7 +126,6 @@ export function SnapshotSection({ profile, report, failure, onRebuild, onClose, 
         </dl>
         {commands}
       </details>
-      <div className="dash-embed">{children}</div>
     </section>
   );
 }

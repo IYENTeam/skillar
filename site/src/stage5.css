@@ -222,3 +222,17 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage { width: min(480px, 
 
 /* Controls keep the control line of the design; the shared hosted rules draw them lighter. */
 .dashboard-top-tabs :is(.dashboard-connections-main, .login-card, .set, .set ~ .dash-workspace) :is(.button.secondary, .text-field, textarea, select, .connections-search__box) { border-color: var(--line-control); }
+
+/* settings: the records of one device */
+.dashboard-top-tabs .set ~ .dash-workspace :is(.dash-sources, .snapshot) { margin: 0; padding: 20px 22px; border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); min-width: 0; }
+.dashboard-top-tabs .set ~ .dash-workspace .dash-sources { padding-block: 8px; }
+.dashboard-top-tabs .set ~ .dash-workspace :is(.dash-sources, .snapshot) .button.secondary { min-height: 40px; border-radius: var(--r-button); background: var(--surface); color: var(--ink); }
+.dashboard-top-tabs .set ~ .dash-workspace :is(.dash-sources, .snapshot) .panel { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.dashboard-top-tabs .set ~ .dash-workspace .source { border: 1px solid var(--line-card); border-radius: var(--r-card); background: var(--surface-dim); }
+.dashboard-top-tabs.hosted-screen .set ~ .dash-workspace details { padding: 0; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .set ~ .dash-workspace details > summary { display: flex; align-items: center; gap: 8px; height: auto; min-height: 44px; padding: 0; background: none; color: var(--sub); font: 400 14px/1.5 var(--font); }
+.dashboard-top-tabs .set ~ .dash-workspace summary::before { content: "›" / ""; }
+.dashboard-top-tabs .set ~ .dash-workspace details[open] > summary::before { transform: rotate(90deg); }
+.dashboard-top-tabs .set ~ .dash-workspace .snapshot #snapshot-title { margin: 0; font-size: var(--text-card); }
+.dashboard-top-tabs .snapshot__links { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 8px 0 0; padding: 0; }
+.dashboard-top-tabs .snapshot__links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--hot-ink); font-size: 14px; font-weight: 600; text-decoration: underline; }

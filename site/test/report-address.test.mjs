@@ -216,3 +216,26 @@ test("moving between the reports of two devices never asks the wrong one, and th
   await go("#/sessions");
   await waitFor(f.dom, () => all(f.container, node => node.hasAttribute("data-hosted-session")).length === 2, "list of both devices");
 });
+
+test("the records address opens its device, keeps it on the way to a report and refuses an unknown one", async t => {
+  const f = await open(t, "#/dashboard?src=second%3Adomain_a");
+  await waitFor(f.dom, () => f.text().includes("출처: 기기"), "records page");
+  await settle(400);
+  assert.deepEqual([...new Set(f.asked)], ["second"]);
+  assert.equal(all(f.container, node => node.getAttribute("role") === "tab")[0].getAttribute("href"), "#/sessions?src=second%3Adomain_a");
+  const g = await open(t, "#/sessions/s1?source=second%3Adomain_a");
+  await waitFor(g.dom, g.report, "report");
+  assert.equal(link(g.container, "스킬 읽기 표와 요청문 목록 보기").getAttribute("href"), "#/dashboard?src=second%3Adomain_a");
+  const h = await open(t, "#/dashboard?src=gone%3Adomain_a");
+  await waitFor(h.dom, () => h.text().includes("어느 기기의 보고서인지 알 수 없습니다"), "notice");
+  assert.deepEqual(h.asked, []);
+});
+
+test("the session list address of a device shows only that device, also for old sessions", async t => {
+  const f = await open(t, "#/sessions?period=all&src=second%3Adomain_a", { holders: ["first", "second"] });
+  await waitFor(f.dom, () => all(f.container, node => node.getAttribute("data-hosted-session") !== null)[0], "session");
+  // The session is from 1970, so only the whole period shows it.
+  assert.deepEqual(all(f.container, node => node.getAttribute("data-hosted-session") !== null).map(node => node.getAttribute("data-hosted-session")), ["second:domain_a/s1"]);
+  const select = all(f.container, node => node.localName === "select" && node.getAttribute("aria-label") === "출처")[0];
+  assert.equal(select.value, "second:domain_a");
+});

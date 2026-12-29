@@ -43,7 +43,7 @@ export async function loadViews(exports, instrument = {}) {
       setup(builder) {
         builder.onResolve({ filter: /^(react|react-dom|scheduler)(\/.*)?$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
         if (instrument.cloud) builder.onLoad({ filter: /local\/dashboard\/cloud\.ts$/ }, () => ({
-          contents: "export const createCloudApi = (...args) => globalThis.__t10Cloud(...args);", loader: "ts",
+          contents: "export const createCloudApi = (...args) => ({ sessions: async () => [], stats: async () => ({}), events: () => () => undefined, ...globalThis.__t10Cloud(...args) });", loader: "ts",
         }));
         if (instrument.cloud) builder.onLoad({ filter: /local\/dashboard\/main\.tsx$/ }, () => ({
           contents: "export const App = () => null;", loader: "tsx",

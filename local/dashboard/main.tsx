@@ -7,15 +7,16 @@ import type { Filter } from "../src/types.js";
 import { api, fixtureVariant, isPartial, type LiveState, type SessionListRow } from "./api";
 import {
   DOW_LABEL, FILTER_KEYS, RUNTIME_LABEL, STATE_LABEL, buildHash, parseHash, skillName, withoutFilterKey,
-  type FilterKey, type LiveInfo, type Route, type View,
+  type FilterKey, type LiveInfo, type Route, type View, type ViewProps,
 } from "./state";
 import { SessionsView } from "./views/sessions";
 import { retentionCopy } from "../../shared/report-retention";
-import { HostedSessionsView, useHostedConfigured } from "./views/hosted-sessions";
+import { HostedSessionsView, hostedSourceLabel, useHostedConfigured } from "./views/hosted-sessions";
 import { TraceView } from "./views/trace";
 import { DashboardView } from "./views/dashboard";
 import { LocalShell } from "./components/local-shell";
 import { SessionPeek } from "./views/session-peek";
+import { SkillNames, useSkillNames } from "./components/skill-names";
 
 function useRoute(): [Route, (next: Route) => void] {
   const [route, setRoute] = useState<Route>(() => parseHash(location.hash));
@@ -122,6 +123,12 @@ const VIEW_LABEL: Record<View, string> = {
   dashboard: "스킬", sessions: "세션", trace: "세션", "not-found": "페이지를 찾을 수 없습니다",
 };
 
+/** The report of one device: its skill table, and its sessions with first prompts, text search and the filters the session index does not have. */
+function HostedRecords(props: ViewProps & { readonly onRows: (rows: SessionListRow[]) => void }) {
+  return <SkillNames.Provider value={useSkillNames()}><DashboardView {...props} />
+    <div className="kit hs-records"><SessionsView {...props} records /></div></SkillNames.Provider>;
+}
+
 const TABS: { view: View; label: string }[] = [
   { view: "sessions", label: VIEW_LABEL.sessions },
   { view: "dashboard", label: VIEW_LABEL.dashboard },
@@ -146,6 +153,7 @@ export function App({ embedded = false }: AppOptions = {}) {
   const hostedList = route.view === "sessions" && api.mode === "cloud" && embedded === true && hostedConfigured;
   // The hosted report has its own back link; the local shell's tabs and session picker stay on the desktop.
   const hostedReport = route.view === "trace" && api.mode === "cloud" && embedded === true && hostedConfigured;
+  const hostedRecords = route.view === "dashboard" && api.mode === "cloud" && embedded === true && hostedConfigured;
   const Header = embedded ? "div" : "header";
   const Content = embedded || route.view === "sessions" || route.view === "trace" ? "div" : "main";
   useLayoutEffect(() => {
@@ -250,7 +258,7 @@ export function App({ embedded = false }: AppOptions = {}) {
             {TABS.map((tab) => (
               <a key={tab.view} id={`skillar-local-tab-${tab.view}`} role="tab" aria-controls="skillar-local-panel"
                 aria-selected={activeTab === tab.view} tabIndex={activeTab === tab.view || activeTab === "not-found" ? 0 : -1}
-                className="tab" href={buildHash({ view: tab.view, filter: route.filter })} aria-current={activeTab === tab.view ? "page" : undefined}>
+                className="tab" href={buildHash({ view: tab.view, filter: route.filter, src: route.src })} aria-current={activeTab === tab.view ? "page" : undefined}>
                 {tab.label}
               </a>
             ))}
@@ -265,7 +273,7 @@ export function App({ embedded = false }: AppOptions = {}) {
           </div>
         </div>
         <div className="wrap"><p className="local-location" aria-label="현재 위치">
-          <span>출처: {embedded ? (hostedList ? "출처 전체" : "선택한 출처") : api.mode === "fixtures" ? "예시 기록" : "이 기기"}</span>
+          <span>출처: {embedded ? (hostedList ? "출처 전체" : hostedSourceLabel(route.src) ?? "선택한 출처") : api.mode === "fixtures" ? "예시 기록" : "이 기기"}</span>
           {" · "}{VIEW_LABEL[activeTab]}{route.view === "trace" && <> › <code>{route.sessionId}</code></>}
         </p></div>
       </Header>}
@@ -285,12 +293,12 @@ export function App({ embedded = false }: AppOptions = {}) {
             {!hostedList && route.view === "sessions" && route.peek && <SessionPeek {...props} rows={sessionRows} />}
             {hostedReport && <a className="k-text hs-back" href={buildHash({ ...route, view: "sessions", sessionId: undefined, event: undefined })}>← 세션으로 돌아가기</a>}
             {route.view === "trace" && <TraceView {...props} key={route.sessionId} />}
-            {hostedReport && <p className="hs-endlink"><a className="k-ctl" href={buildHash({ view: "dashboard", filter: route.filter })}>스킬 읽기 표와 요청문 목록 보기</a></p>}
+            {hostedReport && <p className="hs-endlink"><a className="k-ctl" href={buildHash({ view: "dashboard", filter: route.filter, src: route.source })}>스킬 읽기 표와 요청문 목록 보기</a></p>}
           </div>
         )}
-        {route.view === "dashboard" && <DashboardView {...props} />}
-        {/* On the web the approved session screens have no first-prompt list, so it stays here with the skill table. */}
-        {route.view === "dashboard" && api.mode === "cloud" && embedded && hostedConfigured && <SessionsView {...props} detail onRows={setSessionRows} />}
+        {route.view === "dashboard" && !hostedRecords && <DashboardView {...props} />}
+        {/* On the web the approved session screens have no first prompts, text search or request filters, so they stay here with the skill table. */}
+        {hostedRecords && <HostedRecords {...props} onRows={setSessionRows} />}
         {route.view === "not-found" && <section className="empty">
           {embedded ? <h2>페이지를 찾을 수 없습니다</h2> : <h1>페이지를 찾을 수 없습니다</h1>}
           <p>주소가 올바르지 않거나 더 이상 사용할 수 없는 화면입니다. 세션 목록에서 다시 시작하세요.</p>

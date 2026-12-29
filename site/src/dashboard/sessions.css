@@ -122,3 +122,35 @@
 body.dashboard-top-tabs.hosted-screen { --page-surface: var(--surface); --page-line: var(--line); }
 .dashboard-top-tabs.hosted-screen .kit.hs-report, .dashboard-top-tabs.hosted-screen .kit.hs-report .pe-console { --surface: var(--page-surface); --line: var(--page-line); }
 .dashboard-top-tabs.hosted-screen .kit .hs-endlink a::after { content: "↗" / ""; }
+
+/* The records page: the report's session list with first prompts, text search and request filters, in the page's look. */
+.dashboard-top-tabs.hosted-screen .kit.hs-records { --surface: var(--page-surface); --line: var(--page-line); margin-top: 28px; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table-frame { overflow: visible; border: 0; background: none; box-shadow: none; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table { display: block; width: 100%; border: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table :is(thead, tbody) { display: grid; gap: 10px; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table thead { margin-bottom: 4px; background: none; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table tr { display: grid; grid-template-columns: 130px 110px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: center; padding: 0 16px; border: 1px solid transparent; background: none; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table tbody tr { padding-block: 10px; border-color: var(--line-card); border-radius: var(--r-card); background: var(--page-surface); box-shadow: var(--shadow-card); cursor: pointer; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table tbody tr:is(:hover, :focus-within) { border-color: var(--hot); }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table :is(th, td) { display: block; width: auto; min-width: 0; height: auto; padding: 0; border: 0; background: none; font: 400 var(--text-small)/1.5 var(--font); }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table__duration { display: block; color: var(--quiet); }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table .rowlink { display: grid; align-content: center; height: auto; min-height: 44px; font: 400 var(--text-dense)/1.5 var(--font); }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table .rowlink > span { -webkit-line-clamp: 2; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table .rowlink > code { color: var(--quiet); overflow-wrap: anywhere; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table__skills .pe-pill { height: auto; white-space: normal; }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table :is(span, code, small) { font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .hs-records .session-table__skills code { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .dashboard-top-tabs.hosted-screen .hs-records .session-table thead { display: none; }
+  .dashboard-top-tabs.hosted-screen .hs-records .session-table tr { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .dashboard-top-tabs.hosted-screen .hs-records .session-table :is(.cell-started, .cell-runtime) { grid-column: auto; grid-row: auto; }
+  .dashboard-top-tabs.hosted-screen .hs-records .session-table :is(.cell-reads, .cell-prompt, .cell-search) { grid-column: 1 / -1; grid-row: auto; }
+  .dashboard-top-tabs.hosted-screen .hs-records .session-table :is(.cell-reads, .cell-search)::before { content: attr(data-label); display: block; color: var(--quiet); }
+}
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__kv { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 12px 0 0; padding: 0; border: 0; }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__kv > div { display: flex; gap: 8px; margin: 0; padding: 0; border: 0; font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__kv :is(dt, dd) { font-size: var(--text-small); }
+.dashboard-top-tabs.hosted-screen .kit.hs-report .trace-summary__kv dt { color: var(--quiet); }
+.dashboard-top-tabs.hosted-screen .kit.hs-records div:has(> input:is([type="search"], [type="text"])) { min-height: 40px; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--page-surface); box-shadow: none; }
+.dashboard-top-tabs.hosted-screen .kit.hs-records div > input:is([type="search"], [type="text"]) { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.dashboard-top-tabs.hosted-screen .kit.hs-records .pe-button:not(.pe-icon-button) { border-color: var(--line-control); }

@@ -5,7 +5,7 @@ import { EmptyState } from "../../../local/dashboard/foundation/widgets/messages
 import { buildHash, parseHash } from "../../../local/dashboard/state";
 import { availabilityCopy, sourceKey } from "./status";
 
-/** What the address asks for. "list" is every address that is not one session report. */
+/** What the address asks for. "list" is every address that is not about one device. */
 export type ReportAddress =
   | { readonly kind: "list" | "checking" | "unknown" }
   | { readonly kind: "open" | "unavailable"; readonly profile: DashboardProfile }
@@ -49,10 +49,12 @@ export function useReportAddress(
     return () => controller.abort();
   }, [search, attempt]);
 
-  if (sessionId === undefined) return { kind: "list" };
+  // The records page (skills and first prompts) shows one device too. Without a device it keeps the open one.
+  const key = sessionId !== undefined ? route.source : enabled && route.view === "dashboard" ? route.src : undefined;
+  if (sessionId === undefined && key === undefined) return { kind: "list" };
   if (profiles === null) return { kind: "checking" };
-  if (route.source !== undefined) {
-    const profile = profiles.find(item => sourceKey(item) === route.source);
+  if (key !== undefined) {
+    const profile = profiles.find(item => sourceKey(item) === key);
     return profile === undefined ? { kind: "unknown" } : { kind: profile.availability === "ready" ? "open" : "unavailable", profile };
   }
   if (only !== undefined) return { kind: "open", profile: only };

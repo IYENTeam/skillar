@@ -102,6 +102,7 @@ type SignedInProps = {
 function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, onRebuild, onUnauthorized, emptyView = "skills", overviewOnly }: SignedInProps) {
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
+  const picked = useRef(false);
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
   const [devices, reloadDevices] = useLoad(loadDevices, "기기 읽기", signal, onUnauthorized);
   const reload = () => {
@@ -222,6 +223,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
             <SourcesSection profiles={list} selectedKey={selected === null ? null : profileKey(selected)} busy={profiles.status === "loading"}
               message={loadMessage(profiles, "출처를 읽는 중\u2026")} onSelect={profile => {
                 if (sourcePicker.current) sourcePicker.current.open = false;
+                picked.current = true;
                 onSelect(profile, devices.data?.find(device => device.deviceId === profile.deviceId)?.label ?? null);
               }} onReload={reload} />
           </details>
@@ -242,13 +244,11 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
             </section>
           )}
           {!allSources && selected !== null && current !== null && (
-            <SnapshotSection profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
+            <SnapshotSection key={profileKey(selected)} picked={picked.current} profile={current} report={report} failure={failure} onRebuild={onRebuild} onClose={closeRecord}
               commands={
                 <CommandsDisclosure key={profileKey(selected)} profile={current} sourcesBusy={profiles.status === "loading"} sourcesLoad={sourcesLoad}
                   signal={signal} onRefreshSources={reloadProfiles} onUnauthorized={onUnauthorized} />
-              }>
-              <LocalViews key={profileKey(selected)} embedded />
-            </SnapshotSection>
+              } />
           )}
         </div>
       </div>
