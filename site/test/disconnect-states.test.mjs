@@ -50,9 +50,7 @@ async function connections(t, viewport, options) {
   const { dom, container } = await mount(t, ConnectionsWorkspace, { model: { phase: "ready", connections: [] },
     operationMessage: "", onUnauthorized: () => assert.fail("unexpected unauthorized response") });
   t.after(() => Object.assign(globalThis, previous));
-  const list = () => viewport === "desktop"
-    ? byTag(container, "tbody").flatMap(body => byTag(body, "tr")).find(row => row.textContent.includes(name))
-    : all(container, node => node.className === "connection-card").find(card => card.textContent.includes(name));
+  const list = () => all(container, node => node.className?.includes?.("connection-card")).find(card => card.textContent.includes(name));
   const detail = () => byTag(container, "dialog")[0];
   const click = label => act(async () => { buttonNamed(container, label)[0].click(); });
   const open = async () => {
