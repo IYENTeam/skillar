@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -166,4 +167,10 @@ test("login ignores a next target outside the allowed screens", t => {
   page(t, { login: true, search: "?next=https://attacker.test/", pathname: "/login/", anchors: [link] });
   // Then the Google button keeps its default destination.
   assert.equal(link.href, "/auth/google");
+});
+
+test("the sign-in page does not link to the example section the home page no longer has", async () => {
+  const html = await readFile(new URL("../login/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /#example/);
+  assert.match(html, /href="\/connections\/"/);
 });
