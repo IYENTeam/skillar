@@ -127,7 +127,7 @@ export async function mcpPagesBoundary(request: Request, env: McpPagesEnv): Prom
   return new Response(`<!doctype html><html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>연결하지 못했어요 - skillar</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/mcp-consent.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/mcp-consent.css?v=9d17541dbb7a">
 </head><body class="failed"><a class="skip" href="#main">본문으로 건너뛰기</a>
 <header><a class="wordmark" href="/login/" aria-label="skillar 계정">skillar<i>.</i></a>
 <a href="/connections/">연결 목록</a></header>

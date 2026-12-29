@@ -32,7 +32,7 @@ export function consentPage(
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="description" content="비공개 skillar MCP 연결을 확인해요.">
 <title>MCP 연결 허용 - skillar</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/mcp-consent.css">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/mcp-consent.css?v=9d17541dbb7a">
 </head><body><a class="skip" href="#main">본문으로 건너뛰기</a>
 <header><a class="wordmark" href="/login/" aria-label="skillar 계정">skillar<i>.</i></a>
 <a href="/connections/">연결 목록</a></header>
