@@ -33,8 +33,7 @@ export function SessionTable({ rows, route, navigate, records = false }: Pick<Vi
   const columnLabel = (column: SessionColumn | HostedColumn): string =>
     column === "device" ? HOSTED_COLUMN_LABEL.device : COLUMN_LABEL[column as SessionColumn];
   const sort = route.sort ?? "-started";
-  const select = (row: SessionListRow): Route => records ? { view: "trace", sessionId: row.id, source: route.src, filter: route.filter }
-    : { ...route, view: "sessions", peek: row.id, event: undefined };
+  const select = (row: SessionListRow): Route => ({ ...route, view: records ? "dashboard" : "sessions", peek: row.id, event: undefined });
   function cell(row: SessionListRow, column: SessionColumn | HostedColumn): ComponentChildren {
     switch (column) {
       case "device": {

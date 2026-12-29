@@ -276,7 +276,7 @@ export function buildHash(route: Route): string {
   if (route.sort) parts.push(`sort=${route.sort}`);
   if (route.workspace) parts.push(`ws=${encodeURIComponent(route.workspace)}`);
   if (route.density) parts.push(`density=${route.density}`);
-  if (route.view === "sessions" && route.peek) parts.push(`peek=${encodeURIComponent(route.peek)}`);
+  if ((route.view === "sessions" || route.view === "dashboard") && route.peek) parts.push(`peek=${encodeURIComponent(route.peek)}`);
   if (route.analysisSort) parts.push(`asort=${encodeURIComponent(route.analysisSort)}`);
   if (route.analysisQuery) parts.push(`aq=${encodeURIComponent(route.analysisQuery)}`);
   if (route.facet) parts.push(`facet=${encodeURIComponent(route.facet)}`);

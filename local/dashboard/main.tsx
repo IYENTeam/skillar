@@ -124,9 +124,11 @@ const VIEW_LABEL: Record<View, string> = {
 };
 
 /** The report of one device: its skill table, and its sessions with first prompts, text search and the filters the session index does not have. */
-function HostedRecords(props: ViewProps & { readonly onRows: (rows: SessionListRow[]) => void }) {
+function HostedRecords(props: ViewProps) {
+  const [rows, setRows] = useState<SessionListRow[]>([]);
   return <SkillNames.Provider value={useSkillNames()}><DashboardView {...props} />
-    <div className="kit hs-records"><SessionsView {...props} records /></div></SkillNames.Provider>;
+    <div className="kit hs-records pe-sessions-region"><SessionsView {...props} records onRows={setRows} />
+      {props.route.peek && <SessionPeek {...props} rows={rows} />}</div></SkillNames.Provider>;
 }
 
 const TABS: { view: View; label: string }[] = [
@@ -298,7 +300,7 @@ export function App({ embedded = false }: AppOptions = {}) {
         )}
         {route.view === "dashboard" && !hostedRecords && <DashboardView {...props} />}
         {/* On the web the approved session screens have no first prompts, text search or request filters, so they stay here with the skill table. */}
-        {hostedRecords && <HostedRecords {...props} onRows={setSessionRows} />}
+        {hostedRecords && <HostedRecords {...props} />}
         {route.view === "not-found" && <section className="empty">
           {embedded ? <h2>페이지를 찾을 수 없습니다</h2> : <h1>페이지를 찾을 수 없습니다</h1>}
           <p>주소가 올바르지 않거나 더 이상 사용할 수 없는 화면입니다. 세션 목록에서 다시 시작하세요.</p>
