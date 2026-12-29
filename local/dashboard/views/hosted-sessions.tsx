@@ -459,7 +459,7 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pi
       <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
         {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
           {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
-          {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? (detailKind === "search" ? "검색 글은 남기지 않았어요" : "미확인")}</dd></>}</dl></>}
+          {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value === "" ? "검색 글은 남기지 않았어요" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
         {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
       </section>
       <footer className="hs-detail-footer"><a className="pe-button" href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
