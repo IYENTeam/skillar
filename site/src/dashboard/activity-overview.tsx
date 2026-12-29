@@ -337,12 +337,12 @@ function ReadStage({ result, arrived, period, periodQuery, now, onRetry }: {
     return () => { live = false; chip.remove(); };
   }, [landing?.session, drawn]);
   const hot = landing !== null && landed === landing.session ? landing : null;
-  return <div className="activity-overview__stage" ref={stage}>
+  return <div className="activity-overview__stage" data-no-agents={agents.length === 0 || undefined} ref={stage}>
     <Wires wires={wires.map(wire => wire.key === hot?.wire ? { ...wire, hot: true } : wire)} />
-    <section className="activity-overview__agents" aria-label="스킬을 읽은 에이전트">
+    {agents.length > 0 && <section className="activity-overview__agents" aria-label="스킬을 읽은 에이전트">
       {agents.map(agent => <AgentLink key={agent.id} agent={agent}>{hot?.agent === agent.id &&
         <span key="got" className="k-got">{skills.find(skill => skill.key === hot.skill)?.name}</span>}</AgentLink>)}
-    </section>
+    </section>}
     <section className="activity-overview__under" aria-labelledby="activity-popular-title">
       <div className="activity-overview__shelf">
         <div className="k-colhead"><h2 id="activity-popular-title"><a href="/skills/">많이 읽힌 스킬 <span aria-hidden="true">↗</span></a></h2><small>읽기</small></div>
