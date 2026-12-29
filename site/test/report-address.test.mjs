@@ -239,3 +239,11 @@ test("the session list address of a device shows only that device, also for old 
   const select = all(f.container, node => node.localName === "select" && node.getAttribute("aria-label") === "출처")[0];
   assert.equal(select.value, "second:domain_a");
 });
+
+test("the records address keeps the session preview with its device", async t => {
+  globalThis.CSS ??= { escape: value => value };
+  const f = await open(t, "#/dashboard?src=second%3Adomain_a&peek=second%3Adomain_a%2Fs1", { holders: ["first", "second"] });
+  await waitFor(f.dom, () => all(f.container, node => node.getAttribute("data-pe-screen") === "sessions-peek")[0], "preview");
+  assert.ok(all(f.container, node => node.getAttribute("aria-label") === "다음 세션")[0]);
+  assert.match(link(f.container, "전체 화면").getAttribute("href"), /source=second%3Adomain_a/);
+});
