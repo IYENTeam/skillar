@@ -2,22 +2,19 @@
 // 시작 시각은 session_facts에 실제 행이 있을 때만 보이고, 없으면 "시작 알 수 없음"이다. 최근 활동(마지막
 // 이벤트) 시각은 별도 열로만 보이며 시작으로 읽히지 않게 한다. 요청문·상태·토큰·자동 실행·소요 시간은
 // 이 색인에 없으므로 열 자체를 두지 않는다(값을 지어내지 않는다). 본문은 리포트 화면 링크로만 연다.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SESSION_EVENT_DETAILS_MAX, type SessionEventDetailsItem } from "../../../shared/activity-dashboard";
 import { ApiError } from "../api";
 import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "../cloud";
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
 import { Icon } from "../components/icons";
-import { installStyles } from "../charts/sankey";
 import { IconButton } from "../foundation/controls/buttons";
-import { TimePeriodSelect } from "../foundation/controls/date-range";
-import { TableRow, TableToolbar } from "../foundation/table/parts";
-import { tableStyles } from "../foundation/table/styles";
+import { TableRow } from "../foundation/table/parts";
 import { Alert, EmptyState, StatusMessage } from "../foundation/widgets/messages";
 import { useSkillNames } from "../components/skill-names";
+import { useNarrow } from "../components/use-narrow";
 import { NO_HOSTED_FAILURES, RUNTIME_LABEL, buildHash, hostedFailedSources, hostedSkillLabel, recordHostedFailures, skillKey, type HostedFailureKind, type Route, type ViewProps } from "../state";
 import { formatActivity, kstActivityWindow, kstDay } from "../time";
-import { sessionsStyles } from "./sessions/styles";
 
 type Row = MergedRow;
 type EventRow = SessionIndexEvents["events"][number];
@@ -27,7 +24,7 @@ const clock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "
 const day = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 const full = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 export const runtimeLabel = (runtime: string | null): string =>
-  runtime === null || runtime === "unknown" ? "실행 환경 미제공" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
+  runtime === null || runtime === "unknown" ? "알 수 없는 에이전트" : (RUNTIME_LABEL as Record<string, string>)[runtime] ?? runtime;
 export const KIND_LABEL: Record<string, string> = {
   session_start: "세션 시작", prompt: "요청문", search: "검색", load: "스킬 읽기", read_file: "파일 읽기",
   native_skill: "기본 스킬", llm_call: "모델 호출", tool_call: "도구 호출", session_end: "세션 종료",
@@ -36,12 +33,18 @@ export const KIND_LABEL: Record<string, string> = {
 export const kindLabel = (kind: string | null): string => kind === null ? "종류 알 수 없음" : KIND_LABEL[kind] ?? kind;
 
 /** 호스트(app.tsx)가 보기 가능한 출처마다 색인 읽기 수단을 등록한다. */
-export type HostedSources = { readonly sources: readonly SourceIndex[] };
+export type HostedSources = {
+  readonly sources: readonly SourceIndex[];
+  /** The host draws agent names and tiles; without it a row shows the recorded name only. */
+  readonly agent?: (runtime: string | null) => { readonly name: string; readonly tile: ReactNode };
+};
 let registry: HostedSources | undefined;
 const listeners = new Set<() => void>();
 export function configureHostedSources(next: HostedSources | undefined): void {
   registry = next; for (const listener of listeners) listener();
 }
+/** The host's agent name and tile, when a host drew them. */
+export const hostedAgent = (runtime: string | null) => registry?.agent?.(runtime);
 /** 출처가 등록된 경우에만 호스팅 색인 목록을 쓴다. 등록이 없으면 기존 목록·리포트 경로를 그대로 둔다. */
 export function useHostedConfigured(): boolean { return useSyncExternalStore(subscribe, () => registry !== undefined); }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -58,48 +61,6 @@ export const showRowsRead = (): boolean => {
   if (devFromUrl) return true;
   try { return localStorage.getItem("skillar-dev-rows") === "1"; } catch { return false; }
 };
-
-installStyles("hosted-sessions", `
-.hs-list[hidden]{display:none}
-.hs-title{margin:0 0 16px;font-size:clamp(26px,4vw,36px);letter-spacing:-.04em}
-.hs-summary,.hs-unknown{color:var(--ink-2);font-size:12px}
-.hs-partial{margin:0 0 8px}
-.hs-source,.hs-runtime,.hs-shortcut{display:inline-flex;align-items:center;gap:6px;min-height:44px}
-.hs-list select,.hs-detail select{min-height:40px;max-width:100%;padding:4px 8px;border:1px solid var(--lf-border);border-radius:8px;background:var(--lf-modal);color:inherit}
-.hs-shortcut input{accent-color:var(--accent);margin:0}
-.hs-src{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hs-counts{font-variant-numeric:tabular-nums}
-.hs-skills{display:block;min-width:0;padding-inline-end:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--lf-font-mono,monospace)}
-.hs-pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;font-size:12px;color:var(--ink-2)}
-.hs-rows{font-size:11px;color:var(--ink-3);text-align:right}
-.session-table .cell-hscounts{width:12%}
-.hs-detail{min-width:0;overflow-wrap:anywhere}
-.hs-detail .hs-title{margin-top:16px}
-.hs-detail-summary{display:flex;gap:8px;margin:12px 0 24px}
-.hs-detail-summary span{border:1px solid var(--lf-border);padding:6px 10px;border-radius:6px}
-.hs-detail-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
-.hs-detail-grid>section{min-width:0}
-.hs-detail-grid h2{margin:0;font-size:18px}
-.hs-detail-grid dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px}.hs-detail-grid dd{margin:0}
-.hs-timeline-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-.hs-timeline{list-style:none;padding:0;margin:12px 0}
-.hs-timeline button{display:flex;align-items:center;gap:12px;width:100%;padding:8px;min-height:44px;text-align:left;border:0;border-bottom:1px solid var(--lf-border);background:transparent;color:inherit}
-.hs-timeline button[aria-pressed=true]{background:var(--lf-muted);box-shadow:inset 2px 0 var(--accent)}
-.hs-timeline time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
-.hs-timeline .hs-event-badge{flex:none}
-.hs-timeline-date{margin:0;padding:12px 8px 6px;border-bottom:1px solid var(--lf-border);color:var(--ink-2);font-size:14px}
-.hs-event-text{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);color:var(--ink)}
-@media(max-width:767px){.hs-detail-grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:639px){
-  .session-table.hs-table tr{display:grid;grid-template-columns:minmax(88px,42%) minmax(0,1fr);gap:4px 8px;padding:12px 4px}
-  .session-table-frame.lf-table-surface .session-table.hs-table td{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;min-height:20px}
-  .session-table.hs-table td::before{content:attr(data-label);color:var(--ink-2)}
-  .session-table.hs-table td .rowlink{min-height:44px}
-  .hs-timeline button{flex-wrap:wrap;align-content:center}
-  .hs-event-text{flex-basis:100%;font-family:inherit;font-weight:700}
-}
-
-`);
 
 function encodeCursor(cursor: MergedCursor): string {
   return btoa(JSON.stringify(cursor)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -135,16 +96,16 @@ function eventText(item: SessionEventDetailsItem | undefined, names: ReadonlyMap
     ? hostedSkillLabel(item.skillUri, names) : undefined;
 }
 
-/** 행 높이를 고르게 두려고 한 개만 글자로 보인다(스킬 필터 중이면 그 스킬). 나머지 이름은 title에 둔다. */
+/** 스킬 필터 중이면 그 스킬을 먼저, 최대 두 개를 조각으로 보인다. 모든 이름은 title에 둔다. */
 function ReadSkill({ skills, filtered, names }: { readonly skills: Row["skills"]; readonly filtered: string | undefined; readonly names: ReadonlyMap<string, string> }) {
   const labels = [...new Map(skills.map(s => [skillKey(s.skillId), s.skillId])).values()]
     .sort((a, b) => Number(filtered !== undefined && b.includes(filtered)) - Number(filtered !== undefined && a.includes(filtered)))
     .map(id => hostedSkillLabel(id, names));
-  return <span className="hs-skills" title={labels.join(", ")}>{labels[0]}</span>;
+  return <span className="hs-skills" title={labels.join(", ")}>{labels.slice(0, 2).map(label => <span key={label} className="k-chip"><span className="k-doc"><Icon name="file" /></span>{label}</span>)}
+    {labels.length > 2 && <span className="k-chip" aria-hidden="true">+{labels.length - 2}</span>}</span>;
 }
 
 export function HostedSessionsView({ route, navigate }: ViewProps) {
-  sessionsStyles(); tableStyles();
   const hosted = useSyncExternalStore(subscribe, () => registry);
   const skillNames = useSkillNames();
   const now = Date.now();
@@ -239,88 +200,87 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
   const clear = () => { setRuntimes([]); const { skill: _skill, ...rest } = route.filter; navigate({ ...route, filter: rest, noRead: undefined, period: "7", src: undefined, cur: undefined, peek: undefined }); };
   const runtimeChoices = (options ?? []).filter(o => o.runtime !== null)
     .map(o => ({ value: o.runtime as string, label: runtimeLabel(o.runtime), count: o.sessions }));
+  const agentOf = (runtime: string | null) => hosted.agent?.(runtime) ?? { name: runtimeLabel(runtime), tile: null };
+  const setSkillOff = () => { const { skill: _s, ...rest } = route.filter; navigate({ ...route, filter: rest, cur: undefined, peek: undefined }); };
   const first = page * PAGE_SIZE + 1;
   const anchored = anchor !== null;
   const detailOpen = Boolean(route.peek);
-  return <><section hidden={detailOpen} className="sessions-console pe-console hs-list" data-pe-screen="sessions-table" aria-busy={busy}>
-    <div className="dashboard-body-hero"><img src="/dashboard-art/sessions.png" alt="" /><h1 className="hs-title" ref={listHeading} tabIndex={-1}>세션</h1>
-      <TimePeriodSelect label="기간(최근 활동 기준)" hideLabel icon="calendar" value={period}
-        options={[{ value: "all", label: "전체 기간" }, { value: "custom", label: "지정 기간", disabled: true },
-          { value: "7", label: "최근 7일" }, { value: "30", label: "최근 30일" },
-          { value: "60", label: "최근 60일" }, { value: "90", label: "최근 90일" }]}
-        onChange={days => { if (days === "7" || days === "30" || days === "60" || days === "90" || days === "all") setPeriod(days); }} />
+  return <><section hidden={detailOpen} className="kit hs-list" data-pe-screen="sessions-table" aria-busy={busy}>
+    <div className="k-heading"><h1 ref={listHeading} tabIndex={-1}>세션</h1>
+      <span className="k-select"><select aria-label="기간(최근 활동 기준)" value={period} onChange={event => setPeriod(event.currentTarget.value as typeof period)}>
+        <option value="all">전체 기간</option><option value="custom" disabled>지정 기간</option>
+        <option value="7">최근 7일</option><option value="30">최근 30일</option><option value="60">최근 60일</option><option value="90">최근 90일</option>
+      </select></span>
     </div>
-    <div className="session-toolbar"><TableToolbar>
-      <label className="hs-source"><span className="sr-only">출처</span><select value={sourceKey ?? ""} aria-label="출처" onChange={event => setSourceKey(event.currentTarget.value || null)}>
+    <div className="hs-bar">
+      <label className="hs-source k-select"><span className="sr-only">출처</span><select value={sourceKey ?? ""} aria-label="출처" onChange={event => setSourceKey(event.currentTarget.value || null)}>
         <option value="">출처 전체</option>
         {hosted.sources.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
       </select></label>
-      <label className="hs-runtime"><span className="sr-only">실행 환경</span><select value={runtimes[0] ?? ""} onChange={event => {
+      <label className="hs-runtime k-select"><span className="sr-only">실행 환경</span><select value={runtimes[0] ?? ""} onChange={event => {
         const runtime = event.currentTarget.value;
         setRuntimes(runtime ? [runtime] : []);
       }}>
         <option value="">실행 환경 전체</option>
-        {runtimeChoices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+        {runtimeChoices.map(choice => <option key={choice.value} value={choice.value}>{agentOf(choice.value).name}</option>)}
       </select></label>
       <label className="hs-shortcut"><input type="checkbox" checked={shortcut} onChange={event => navigate({ ...route, noRead: event.currentTarget.checked || undefined, cur: undefined, peek: undefined })} />검색 있음 · 읽기 없음</label>
-      <span className="session-toolbar__count" role="status">{total === undefined ? "세는 중…" : `세션 ${total.toLocaleString("ko-KR")}개`}</span>
-      {skillId !== undefined && <span className="hs-chip" role="status">스킬 {hostedSkillLabel(`skill://private/${skillId}/`, skillNames)} 읽은 세션만
-        <button type="button" className="pe-button" aria-label="스킬 필터 해제" onClick={() => { const { skill: _s, ...rest } = route.filter; navigate({ ...route, filter: rest, cur: undefined, peek: undefined }); }}>해제</button></span>}
-    </TableToolbar></div>
-    {failed.length > 0 && <div className="hs-partial"><Alert variant="warning" announce>
-      {`출처 ${failed.length}개(${failed.map(labelOf).join(", ")})를 불러오지 못해 빠져 있습니다. 아래 목록과 개수는 전체가 아닙니다.`}
-      {" "}<button type="button" className="btn" onClick={() => { setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button></Alert></div>}
-    {error && <Alert variant="destructive" announce action={<button type="button" className="btn" onClick={() => { setError(undefined); setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button>}>
-      {error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</Alert>}
-    <div className="hs-body">
-      <div className="session-results" tabIndex={-1} aria-label="세션 기록">
-        {busy && list === undefined && <StatusMessage level="DEFAULT" announce message="세션 불러오는 중…" />}
-        {list !== undefined && rows.length === 0 && (hasFilter
-          ? <EmptyState title="조건에 맞는 세션이 없습니다" description="기간을 늘리거나 필터를 해제하세요."
-              action={<button type="button" className="btn" onClick={clear}>필터 해제</button>} />
-          : <EmptyState title="아직 기록된 세션이 없습니다" description="올린 기록에 이벤트가 있으면 여기에 나타납니다. 출처 기기에서 최신 기록을 올리고 출처를 다시 불러오세요." />)}
-        {rows.length > 0 && <div className="sessions__frame session-table-frame lf-table-surface" data-density={route.density ?? "compact"}>
-          <table className="sessions session-table hs-table" data-density={route.density ?? "compact"}>
-            <caption className="sr-only">세션 기록. 최근 활동이 늦은 순입니다.</caption>
-            <thead><tr>
-              <th scope="col" className="cell-hsactive" aria-sort="descending">최근 활동 <span aria-hidden="true">↓</span></th>
-              <th scope="col" className="cell-hsruntime">실행 환경</th>
-              <th scope="col" className="cell-hssource">출처</th>
-              <th scope="col" className="cell-hscounts">검색</th>
-              <th scope="col" className="cell-hscounts">읽기</th>
-              <th scope="col" className="cell-hsskills">읽은 스킬</th>
-            </tr></thead>
-            <tbody>{rows.map(row => <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
-              <td className="cell-hsactive" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
-                <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatActivity(row.lastEventMs, now)}</time><span className="hs-row-arrow" aria-hidden="true">›</span></a></td>
-              <td className="cell-hsruntime" data-label="실행 환경">{row.runtime === null ? <span className="hs-unknown">{runtimeLabel(row.runtime)}</span> : <span className="hs-runtime-name"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m5 0h4"/></svg>{runtimeLabel(row.runtime)}</span>}</td>
-              <td className="cell-hssource" data-label="출처"><span className="hs-src" title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
-              <td className="cell-hscounts hs-counts" data-label="검색">{row.searches}</td>
-              <td className="cell-hscounts hs-counts" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>
-              <td className="cell-hsskills" data-label="읽은 스킬">{row.skills.length === 0 ? <span className="hs-unknown" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
-                : <ReadSkill skills={row.skills} filtered={skillId} names={skillNames} />}</td>
-            </TableRow>)}</tbody>
-          </table>
-        </div>}
-        {rows.length > 0 && <nav className="hs-pager" aria-label="표 페이지" aria-busy={busy}>
-          <span role="status">{anchored ? `공유된 위치에서 이어서 ${rows.length}개` : total === undefined ? `${first}–${first + rows.length - 1}` : `${first}–${first + rows.length - 1} / ${total.toLocaleString("ko-KR")}`}</span>
-          <IconButton label="이전" icon="chevronLeft" variant="outline" disabled={busy || page === 0} onClick={() => setPage(page - 1)} />
-          <IconButton label="다음" icon="chevronRight" variant="outline" disabled={busy || list?.nextCursor === null || list === undefined} onClick={() => setPage(page + 1)} />
-        </nav>}
-        {showRowsRead() && <p className="hs-rows" data-testid="rows-read">D1 읽은 행(화면별): {Object.entries(rowsRead.current).map(([k, v]) => `${k} ${v ?? "알 수 없음"}`).join(" · ")}</p>}
-      </div>
+      {skillId !== undefined && <span className="hs-chip" role="status"><span className="k-chip">스킬 {hostedSkillLabel(`skill://private/${skillId}/`, skillNames)} 읽은 세션만</span>
+        <button type="button" className="k-ctl" aria-label="스킬 필터 해제" onClick={setSkillOff}>해제</button></span>}
+      <span className="hs-count" role="status">{total === undefined ? "세는 중…" : `세션 ${total.toLocaleString("ko-KR")}개`}</span>
+    </div>
+    {failed.length > 0 && <div className="hs-partial k-box k-pad" role="alert">
+      <p>{`출처 ${failed.length}개(${failed.map(labelOf).join(", ")})를 불러오지 못해 빠져 있습니다. 아래 목록과 개수는 전체가 아닙니다.`}</p>
+      <button type="button" className="k-ctl" onClick={() => { setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button></div>}
+    {error && <div className="k-box k-state" role="alert"><p>{error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</p>
+      <button type="button" className="k-ctl" onClick={() => { setError(undefined); setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button></div>}
+    <div className="session-results" tabIndex={-1} aria-label="세션 기록">
+      {busy && list === undefined && <div className="hs-loading" role="status"><span className="sr-only">세션 불러오는 중…</span><span className="k-skel" /><span className="k-skel" /><span className="k-skel" /></div>}
+      {list !== undefined && rows.length === 0 && <div className="k-box k-state">{hasFilter
+        ? <><h2>조건에 맞는 세션이 없습니다</h2><p>기간을 늘리거나 필터를 해제하세요.</p><button type="button" className="k-ctl" onClick={clear}>필터 해제</button></>
+        : <><h2>아직 기록된 세션이 없습니다</h2><p>올린 기록에 이벤트가 있으면 여기에 나타납니다. 출처 기기에서 최신 기록을 올리고 출처를 다시 불러오세요.</p></>}</div>}
+      {rows.length > 0 && <table className="hs-table">
+        <caption className="sr-only">세션 기록. 최근 활동이 늦은 순입니다.</caption>
+        <thead><tr>
+          <th scope="col"><span className="sr-only">에이전트 그림</span></th>
+          <th scope="col">실행 환경</th>
+          <th scope="col" aria-sort="descending">최근 활동 <span aria-hidden="true">↓</span></th>
+          <th scope="col">출처</th>
+          <th scope="col">검색</th>
+          <th scope="col">읽기</th>
+          <th scope="col">읽은 스킬</th>
+        </tr></thead>
+        <tbody>{rows.map(row => { const agent = agentOf(row.runtime); return <TableRow key={peekValue(row)} data-session-id={row.sessionId} data-hosted-session={peekValue(row)} selected={route.peek === peekValue(row)} onOpen={() => navigate(detailRoute(row))}>
+          <td className="hs-mark" aria-hidden="true">{agent.tile}</td>
+          <td className="hs-agent" data-label="실행 환경"><strong>{agent.name}</strong></td>
+          <td className="hs-when" data-label="최근 활동"><a className="rowlink" href={buildHash(detailRoute(row))}>
+            <time dateTime={new Date(row.lastEventMs).toISOString()} title={`마지막 이벤트 ${full(row.lastEventMs)}`}>{formatActivity(row.lastEventMs, now)}</time><span className="sr-only">, {agent.name} 세션 열기</span></a></td>
+          <td className="hs-src" data-label="출처"><span title={labelOf(row.source)}>{labelOf(row.source)}</span></td>
+          <td className="hs-num" data-label="검색">{row.searches}</td>
+          <td className="hs-num" data-label="읽기" data-zero={row.reads === 0 || undefined}>{row.reads}</td>
+          <td className="hs-read" data-label="읽은 스킬">{row.skills.length === 0 ? <span className="hs-unknown" title="읽은 스킬 없음" aria-label="읽은 스킬 없음">—</span>
+            : <ReadSkill skills={row.skills} filtered={skillId} names={skillNames} />}</td>
+        </TableRow>; })}</tbody>
+      </table>}
+      {rows.length > 0 && <nav className="hs-pager" aria-label="표 페이지" aria-busy={busy}>
+        <span role="status">{anchored ? `공유된 위치에서 이어서 ${rows.length}개` : total === undefined ? `${first}–${first + rows.length - 1}` : `${first}–${first + rows.length - 1} / ${total.toLocaleString("ko-KR")}`}</span>
+        <button type="button" className="k-ctl k-icon" aria-label="이전" disabled={busy || page === 0} onClick={() => setPage(page - 1)}><span aria-hidden="true">‹</span></button>
+        <button type="button" className="k-ctl k-icon" aria-label="다음" disabled={busy || list?.nextCursor === null || list === undefined} onClick={() => setPage(page + 1)}><span aria-hidden="true">›</span></button>
+      </nav>}
+      {showRowsRead() && <p className="hs-rows" data-testid="rows-read">D1 읽은 행(화면별): {Object.entries(rowsRead.current).map(([k, v]) => `${k} ${v ?? "알 수 없음"}`).join(" · ")}</p>}
     </div>
   </section>
-  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} />}
+  {route.peek && <HostedPeek key={route.peek} route={route} navigate={navigate} row={selected} peek={route.peek} index={index} skillNames={skillNames} label={labelOf} agentOf={agentOf} />}
   </>;
 }
 
-function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pick<ViewProps, "route" | "navigate"> & {
+function HostedPeek({ route, navigate, row, peek, index, skillNames, label, agentOf }: Pick<ViewProps, "route" | "navigate"> & {
+  readonly agentOf: NonNullable<HostedSources["agent"]>;
   readonly row?: Row; readonly peek: string; readonly index: ReturnType<typeof createMergedSessionIndex>;
   readonly skillNames: ReadonlyMap<string, string>;
   readonly label: (key: string) => string;
 }) {
-  const now = Date.now();
+  const narrow = useNarrow("(max-width: 700px)");
   const { source, sessionId } = splitPeek(peek);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [cursor, setCursor] = useState<SessionIndexEvents["nextCursor"]>(null);
@@ -356,9 +316,6 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pi
   const close = () => navigate({ ...route, peek: undefined, event: undefined });
   const report = buildHash({ ...route, view: "trace", sessionId, source, peek: undefined, event: undefined });
   const visible = events.filter(event => eventKind === "all" || (eventKind === "search" ? event.kind === "search" : event.kind === "load" || event.kind === "read_file"));
-  // The heading has the day of the last event, so the first row shows its own date when the session began on another day.
-  const lastEventMs = row?.lastEventMs ?? events.at(-1)?.timestampMs;
-  const severalDays = events[0] !== undefined && lastEventMs !== undefined && kstDay(events[0].timestampMs) !== kstDay(lastEventMs);
   const active = visible.find(event => event.entityKey === selectedEvent) ?? visible[0];
   const detailKind = active === undefined ? null : detailKindOf(active);
   const eventKey = active?.entityKey;
@@ -417,52 +374,53 @@ function HostedPeek({ route, navigate, row, peek, index, skillNames, label }: Pi
       {kind !== "other" && <Icon name={kind === "search" ? "search" : "file"} />}{eventName(event)}
     </span>;
   };
-  return <section className="hs-detail pe-console" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
-    <button type="button" className="pe-button" onClick={close}>← 세션 목록</button>
-    <div className="dashboard-body-hero hs-detail-hero"><img src="/dashboard-art/session-detail.png" alt="" /><div><h1 className="hs-title" id="hs-detail-title" ref={heading} tabIndex={-1}>{row ? runtimeLabel(row.runtime) : "세션 상세"}</h1>
-    <p className="hs-detail-meta">
-      <span className="hs-detail-context">
-        <span className="hs-detail-source" title={label(source)}>{label(source)}</span>
-        {row && <> <span>· <time dateTime={new Date(row.lastEventMs).toISOString()} title={full(row.lastEventMs)}>{day(row.lastEventMs)}</time></span></>}
-      </span>{" "}
-      <span className="hs-detail-id">· 세션 <code>{sessionId.slice(0, 8)}</code>
-        <button type="button" className="hs-copy-id" aria-label="전체 세션 ID 복사" title={copyMessage || "전체 세션 ID 복사"} onClick={copySessionId}>
-          <Icon name={copyStatus === "copied" ? "check" : copyStatus === "failed" ? "close" : "copy"} />
-        </button>
-      </span>
-      <span className="sr-only" role="status">{copyMessage}</span>
-    </p></div>
-    {row && <div className="hs-detail-summary" aria-label="세션 요약"><span>검색 {row.searches}회</span><span>읽기 {row.reads}회</span></div>}</div>
+  const agent = row ? agentOf(row.runtime) : undefined;
+  const facts = active && <dl className="k-kv"><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
+    {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
+    {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl>;
+  const panel = <>{active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3>{facts}</>}
+    {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}</>;
+  return <section className="kit hs-detail" aria-labelledby="hs-detail-title" data-pe-screen="sessions-peek">
+    <button type="button" className="k-text hs-back" onClick={close}>← 세션 목록</button>
+    <div className="k-box hs-head">{agent?.tile}
+      <div><h1 id="hs-detail-title" ref={heading} tabIndex={-1}>{agent?.name ?? "세션 상세"}</h1>
+        <p className="hs-detail-meta">
+          <span title={label(source)}>{label(source)}</span>
+          {row && <span>· <time dateTime={new Date(row.lastEventMs).toISOString()} title={full(row.lastEventMs)}>{day(row.lastEventMs)}</time></span>}
+          <span>· 세션 <code>{sessionId.slice(0, 8)}</code></span>
+          <button type="button" className="k-ctl k-icon hs-copy-id" aria-label="전체 세션 ID 복사" title={copyMessage || "전체 세션 ID 복사"} onClick={copySessionId}>
+            <Icon name={copyStatus === "copied" ? "check" : copyStatus === "failed" ? "close" : "copy"} />
+          </button>
+          <span className="sr-only" role="status">{copyMessage}</span>
+        </p></div>
+      {row && <div className="hs-sum" aria-label="세션 요약"><span><b>{row.searches}</b>검색</span><span><b>{row.reads}</b>읽기</span></div>}</div>
     <div className="hs-detail-grid">
       <section aria-labelledby="hs-timeline-title">
-        <div className="hs-timeline-bar"><h2 id="hs-timeline-title">활동 타임라인</h2>
-          <select aria-label="이벤트 종류" value={eventKind} onChange={event => setEventKind(event.currentTarget.value)}>
+        <div className="k-colhead"><h2 id="hs-timeline-title">활동 타임라인</h2>
+          <span className="k-select"><select aria-label="이벤트 종류" value={eventKind} onChange={event => setEventKind(event.currentTarget.value)}>
             <option value="all">전체 이벤트</option><option value="search">스킬 검색</option><option value="read">스킬 읽기</option>
-          </select>
+          </select></span>
         </div>
-        {state === "loading" && <StatusMessage level="DEFAULT" announce message="이벤트 불러오는 중…" />}
-        {state === "failed" && <Alert variant="destructive" announce action={<button type="button" className="btn" onClick={() => load(request.cursor)}>다시 시도</button>}>이벤트를 불러오지 못했습니다</Alert>}
+        {state === "loading" && <p className="k-note" role="status">이벤트 불러오는 중…</p>}
+        {state === "failed" && <div className="k-box k-state" role="alert"><p>이벤트를 불러오지 못했습니다</p><button type="button" className="k-ctl" onClick={() => load(request.cursor)}>다시 시도</button></div>}
         {state === "ready" && visible.length === 0 && <p className="hs-unknown">{eventKind === "read" ? "표시할 읽기 이벤트가 없습니다." : "표시할 이벤트가 없습니다."}</p>}
         <ol className="hs-timeline">{visible.map((event, at) => {
           const text = eventText(rowDetails.get(event.entityKey), skillNames);
           const previous = visible[at - 1];
-          const newDay = previous === undefined ? severalDays || kstDay(event.timestampMs) !== kstDay(lastEventMs!) : kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
+          const newDay = previous === undefined || kstDay(previous.timestampMs) !== kstDay(event.timestampMs);
+          const pressed = active?.entityKey === event.entityKey;
           return <li key={event.entityKey} data-kind={event.kind ?? "unknown"}>
           {newDay && <p className="hs-timeline-date"><time dateTime={new Date(event.timestampMs).toISOString()}>{day(event.timestampMs)}</time></p>}
-          <button type="button" aria-pressed={active?.entityKey === event.entityKey} onClick={() => setSelectedEvent(event.entityKey)}>
+          <button type="button" aria-pressed={pressed} onClick={() => setSelectedEvent(event.entityKey)}>
             <time dateTime={new Date(event.timestampMs).toISOString()} title={full(event.timestampMs)}>{clock.format(event.timestampMs)}</time>{eventBadge(event)}
             {text !== undefined && <span className="hs-event-text">{text}</span>}
           </button>
+          {narrow && pressed && <div className="k-box hs-inline" role="region" aria-label="이벤트 상세">{panel}</div>}
         </li>; })}</ol>
-        {cursor !== null && state === "ready" && <button type="button" className="btn" onClick={() => load(cursor)}>이벤트 더 보기</button>}
+        {cursor !== null && state === "ready" && <button type="button" className="k-ctl" onClick={() => load(cursor)}>이벤트 더 보기</button>}
       </section>
-      <section className="hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>
-        {active && <><h3 className="hs-event-kind">{eventBadge(active)}</h3><dl><dt>시각</dt><dd><time dateTime={new Date(active.timestampMs).toISOString()} title={full(active.timestampMs)}>{clock.format(active.timestampMs)}</time></dd>
-          {activeDetail?.result.skillName !== undefined && <><dt>스킬</dt><dd>{activeDetail.result.skillName}</dd></>}
-          {(detailKind === "search" || detailKind === "read_file") && <><dt>{detailKind === "search" ? "검색어" : "읽은 파일"}</dt><dd>{activeDetail === undefined ? "확인 중…" : activeDetail.result.detail?.value ?? "미확인"}</dd></>}</dl></>}
-        {row?.reads === 0 && <p className="hs-unknown">읽기 기록 없음</p>}
-      </section>
-      <footer className="hs-detail-footer"><a className="pe-button" href={report}>세션 보고서 열기 <Icon name="external" /></a></footer>
+      {!narrow && <section className="k-box k-pad hs-event-panel" aria-labelledby="hs-event-title"><h2 id="hs-event-title">이벤트 상세</h2>{panel}</section>}
     </div>
+    <p className="hs-endlink"><a className="k-ctl" href={report}>세션 보고서 열기</a></p>
   </section>;
 }

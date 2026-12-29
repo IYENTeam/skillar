@@ -26,9 +26,9 @@ const inputRevision = { sequence: 7, journalThrough: 70, runtimeSequence: 3 };
 const parts = new Map(), reports = [];
 const cursor = seq => `${'a'.repeat(64)}.1.${seq}`;
 /** What one opened report asks for, once each and only of the device that has the session. */
-const five = async page => {
+const asked = async page => {
   await page.waitForTimeout(1500);
-  assert.deepEqual(reports.map(item => item.kind).sort(), ['flows', 'session-report', 'sessions', 'stats', 'trace']);
+  assert.deepEqual(reports.map(item => item.kind).sort(), ['session-report', 'sessions', 'trace']);
   assert.ok(reports.every(item => item.mine));
   reports.length = 0;
 };
@@ -118,14 +118,14 @@ try {
       assert.equal(reports.length, 0, 'the list asks for no report');
       const [tab] = await Promise.all([page.context().waitForEvent('page'), button.click({ button: 'middle' })]);
       await report(tab);
-      await five(tab);
+      await asked(tab);
       await tab.close();
       await button.click();
       await report(page);
-      await five(page);
+      await asked(page);
       await page.reload();
       await report(page);
-      await five(page);
+      await asked(page);
       assert.equal(await page.getByText('세션을 불러오지 못했습니다').count(), 0);
       await capture(page, `report-after-reload-${width}`);
       await page.goBack();
@@ -144,7 +144,7 @@ try {
       reports.length = 0;
       const page = await open(width, `/sessions/#/sessions/${sessionId}`);
       await report(page);
-      await five(page);
+      await asked(page);
       assert.match(page.url(), /[?&]source=/);
       await page.context().close();
       const unknown = await open(width, '/sessions/#/sessions/not-kept-anywhere?source=gone%3Amcp');

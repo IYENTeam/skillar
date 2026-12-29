@@ -1,5 +1,5 @@
 import type { TraceStep } from "../../../src/types.js";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { SessionListRow } from "../../api";
 import { CopyButton } from "../../components/copy-button";
 import { Icon } from "../../components/icons";
@@ -24,9 +24,9 @@ export function summaryFacts(steps: readonly TraceStep[]) {
   return { reads, readDigests, modelCount: models.length, costCount: costs.length, cost: costs.reduce((sum, cost) => sum + cost, 0), unmeasuredSearches };
 }
 
-export function SessionSummary({ sessionId, steps, row, peek, embedded, backHref, partial }: {
+export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, backHref, partial }: {
   readonly sessionId: string; readonly steps: TraceStep[]; readonly row?: SessionListRow;
-  readonly peek: boolean; readonly embedded: boolean; readonly backHref: string; readonly partial: boolean;
+  readonly peek: boolean; readonly embedded: boolean; readonly mark?: ReactNode; readonly backHref: string; readonly partial: boolean;
 }) {
   const label = useSkillLabel();
   // Without the session's own row the first kept event is not its start.
@@ -43,7 +43,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, backHref
       value: <><Icon name="book-open" size={16} />{facts.reads.length}</> }] : []),
   ];
   return <header className="trace-summary" data-component="session-summary">
-    <div className="trace-summary__title"><Title className="trace__title"><code>{sessionId}</code></Title>{!peek && <CopyButton value={sessionId} />}</div>
+    <div className="trace-summary__title">{mark}<Title className="trace__title" title={sessionId}><code>{mark === undefined ? sessionId : sessionId.slice(0, 8)}</code></Title>{!peek && <CopyButton value={sessionId} />}</div>
     <dl className="trace-summary__line trace__meta" aria-label="세션 요약">
       {line.map(fact => <div key={fact.id} data-fact={fact.id}><dt className={fact.hidden ? "sr-only" : undefined}>{fact.label}</dt>
         <dd {...("labelled" in fact ? { role: "img", "aria-label": fact.labelled, title: fact.labelled } : {})}>{fact.value}</dd></div>)}
@@ -52,7 +52,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, backHref
       const digest = facts.readDigests[uri];
       const short = digest === undefined ? undefined : digest.replace(/^sha256:/, "").slice(0, 7);
       return <span className="pe-pill" key={uri} title={digest === undefined ? uri : `${uri}\n버전 다이제스트 ${digest}`}>
-        <code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
+        {mark !== undefined && <span className="k-doc"><Icon name="file" /></span>}<code>{label(uri)}</code>{short !== undefined && <code className="pe-pill__digest">@{short}</code>}
       </span>;
     })}</div>}
     {peek && <dl className="trace-summary__kv">

@@ -18,7 +18,7 @@ const profile = (deviceId, availability = "ready") => ({ deviceId, sourceDomain:
   runtimeSequence: 1, capturedAtMs: 1, receivedAtMs: 1, availability });
 const cursor = seq => `${"a".repeat(64)}.1.${seq}`;
 /** What one opened report asks for. */
-const FIVE = ["flows", "session-report", "sessions", "stats", "trace"];
+const REPORT_KINDS = ["session-report", "sessions", "trace"];
 /** Updates are drawn when the wait ends, so a chain of them needs several short waits. */
 const settle = (ms = 60) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 const go = hash => act(async () => { location.hash = hash; await new Promise(resolve => setTimeout(resolve, 60)); });
@@ -100,17 +100,17 @@ test("the report button puts its device in the address, and the address alone op
   const g = await open(t, href);
   await waitFor(g.dom, g.report, "report");
   await settle(400);
-  assert.deepEqual([g.kinds.sort(), [...new Set(g.asked)], g.looked], [FIVE, ["second"], []]);
+  assert.deepEqual([g.kinds.sort(), [...new Set(g.asked)], g.looked], [REPORT_KINDS, ["second"], []]);
   g.never();
   // The way back does not filter the list by the device of the report.
-  assert.equal(link(g.container, "세션").getAttribute("href"), "#/sessions");
+  assert.equal(link(g.container, "← 세션으로 돌아가기").getAttribute("href"), "#/sessions");
 });
 
 test("an old address finds the one device that has the session and keeps it in the address", async t => {
   const f = await open(t, "#/sessions/s1");
   await waitFor(f.dom, f.report, "report");
   await settle(400);
-  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)], location.hash], [FIVE, ["second"], "#/sessions/s1?source=second%3Adomain_a"]);
+  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)], location.hash], [REPORT_KINDS, ["second"], "#/sessions/s1?source=second%3Adomain_a"]);
   f.never();
 });
 
@@ -166,7 +166,7 @@ test("a failed device check can be tried again", async t => {
   await waitFor(f.dom, f.report, "report");
 });
 
-test("a click on the report button asks five questions, all of the device of the session", async t => {
+test("a click on the report button asks its three questions, all of the device of the session", async t => {
   const f = await open(t, "#/sessions?peek=second%3Adomain_a%2Fs1");
   await waitFor(f.dom, () => link(f.container, "세션 보고서 열기"), "report button");
   await settle();
@@ -174,7 +174,7 @@ test("a click on the report button asks five questions, all of the device of the
   await act(() => link(f.container, "세션 보고서 열기").click());
   await waitFor(f.dom, f.report, "report");
   await settle(400);
-  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)]], [FIVE, ["second"]]);
+  assert.deepEqual([f.kinds.sort(), [...new Set(f.asked)]], [REPORT_KINDS, ["second"]]);
 });
 
 test("a live connection that comes up after the report does not ask again", async t => {
@@ -183,7 +183,7 @@ test("a live connection that comes up after the report does not ask again", asyn
   await settle();
   await act(() => f.head.resolve());
   await settle(400);
-  assert.deepEqual(f.kinds.sort(), FIVE);
+  assert.deepEqual(f.kinds.sort(), REPORT_KINDS);
 });
 
 test("a new record during a pending report keeps the device", async t => {
@@ -191,12 +191,12 @@ test("a new record during a pending report keeps the device", async t => {
   await settle(200);
   await f.change(5);
   await settle(200);
-  assert.deepEqual([...f.kinds].sort(), FIVE);
+  assert.deepEqual([...f.kinds].sort(), REPORT_KINDS);
   await act(() => f.gate.resolve());
   await waitFor(f.dom, f.report, "report");
   // The list beside the report waits a moment before it asks again.
   for (let n = 0; n < 8; n++) await settle(100);
-  assert.deepEqual([...new Set(f.kinds.slice(5))].sort(), FIVE);
+  assert.deepEqual([...new Set(f.kinds.slice(REPORT_KINDS.length))].sort(), REPORT_KINDS);
   assert.deepEqual([[...new Set(f.asked)], location.hash, f.looked], [["second"], "#/sessions/s1?source=second%3Adomain_a", []]);
   assert.ok(f.report());
   f.never();

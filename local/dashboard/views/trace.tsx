@@ -1,3 +1,4 @@
+import { hostedAgent } from "./hosted-sessions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceStep, SessionSkillReportDto } from "../../src/types.js";
 import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
@@ -147,12 +148,13 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
     <SkillNames.Provider value={skillNames}><section className="trace trace-console pe-console" data-pe-screen="session-detail" aria-busy={busy}>
       {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
         onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>실시간 갱신 실패: {error}</Alert>}
-      <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial} />
+      <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial}
+        mark={api.mode === "cloud" && embedded ? hostedAgent(row?.runtime ?? null)?.tile : undefined} />
       {partial && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
       {report && <UnresolvedLoadNotice loads={report.unattributedLoads} names={skillNames} />}
       {!partial && counts.searches === 0 && (report?.unattributedLoads.count ?? 0) === 0 && <NeverConsulted counts={counts} />}
-      <EventConsole source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
+      <EventConsole clock={api.mode === "cloud" && embedded} source={source} report={report && namedReport(report, skillNames)} bounds={bounds} route={route} navigate={navigate} embedded={embedded} />
     </section></SkillNames.Provider>
   );
 }

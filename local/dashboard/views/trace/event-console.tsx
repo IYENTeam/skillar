@@ -13,6 +13,8 @@ import { SpanGroup } from "./timeline";
 import { useEventRoving } from "./roving";
 import { useSkillLabel } from "../../components/skill-names";
 
+const CLOCK = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
 type EventProps = Pick<ViewProps, "route" | "navigate"> & {
   readonly item: TimelineItem; readonly selected: boolean; readonly narrow: boolean;
   readonly bounds: ReturnType<typeof sessionBounds>;
@@ -20,9 +22,11 @@ type EventProps = Pick<ViewProps, "route" | "navigate"> & {
   readonly trigger: RefObject<HTMLButtonElement | null>;
   readonly index?: number; readonly count?: number;
   readonly active?: boolean; readonly onFocus?: () => void;
+  /** The hosted report shows the time of day first and keeps the elapsed time beside it. */
+  readonly clock?: boolean;
 };
 
-function EventRow({ item, selected, bounds, trigger, route, navigate, index, count, active, onFocus }: EventProps) {
+function EventRow({ item, selected, bounds, trigger, route, navigate, index, count, active, onFocus, clock }: EventProps) {
   const label = useSkillLabel();
   const step = item.kind === "step" ? item.step : undefined;
   const kind = step?.kind ?? "skill_span", title = step ? KIND_LABEL[step.kind] : "스킬 구간";
@@ -43,16 +47,17 @@ function EventRow({ item, selected, bounds, trigger, route, navigate, index, cou
       <code className="trace-event-row__summary" title={summary}>{summary}</code>
       {skillUri && <span className="trace-event-row__skill pe-muted" title={`${label(skillUri)}\n${skillUri}`}>{label(skillUri)}</span>}
       {status && <span className={`badge badge--${status}`}>{STATE_LABEL[status]}</span>}
-      <time className="pe-muted" dateTime={new Date(ts).toISOString()}>{bounds.startedAt === undefined ? "미측정" : formatOffset(ts - bounds.startedAt)}</time>
+      <time className="pe-muted" dateTime={new Date(ts).toISOString()}>{clock && <span className="trace-event-row__clock">{CLOCK.format(ts)} </span>}{bounds.startedAt === undefined ? "미측정" : formatOffset(ts - bounds.startedAt)}</time>
     </button>
   </li>;
 }
 
-function EventBody({ item, selected, narrow, bounds, argumentIds, trigger, route, navigate }: EventProps) {
+function EventBody({ item, selected, narrow, bounds, argumentIds, trigger, route, navigate, clock }: EventProps) {
   const kind = item.kind === "step" ? item.step.kind : "skill_span";
   const title = item.kind === "step" ? KIND_LABEL[item.step.kind] : "스킬 구간";
   return <EventInspector id={item.key} kind={kind} title={title} value={item.kind === "step" ? item.step : item.span}
       selected={selected} narrow={narrow} trigger={trigger} route={route} navigate={navigate}>
+      {clock && <dl className="k-kv"><dt>시각</dt><dd>{CLOCK.format(item.kind === "step" ? item.step.ts : item.span.startedAt)}</dd></dl>}
       {item.kind === "step" ? <StepBody step={item.step} bounds={bounds} /> : <ol className="tl"><SpanGroup item={item} bounds={bounds} argumentIds={argumentIds} /></ol>}
     </EventInspector>;
 }
@@ -76,8 +81,8 @@ function reportOnlyArguments(source: readonly KeyedStep[], spans: readonly Extra
   }).map(event => event.id))]));
 }
 
-export function EventConsole({ source, report, bounds, route, navigate, embedded = false, prefix = "event" }: Pick<ViewProps, "route" | "navigate" | "embedded"> & {
-  readonly source: readonly KeyedStep[]; readonly report?: SessionSkillReportDto; readonly bounds: ReturnType<typeof sessionBounds>; readonly prefix?: string;
+export function EventConsole({ source, report, bounds, route, navigate, embedded = false, prefix = "event", clock = false }: Pick<ViewProps, "route" | "navigate" | "embedded"> & {
+  readonly source: readonly KeyedStep[]; readonly report?: SessionSkillReportDto; readonly bounds: ReturnType<typeof sessionBounds>; readonly prefix?: string; readonly clock?: boolean;
 }) {
   const narrow = useNarrow();
   const triggers = useRef(new Map<string, RefObject<HTMLButtonElement | null>>());
@@ -108,7 +113,7 @@ export function EventConsole({ source, report, bounds, route, navigate, embedded
         <div className="event-console__heading"><Heading>이벤트 순서</Heading><span className="pe-muted">{source.length}개{spans.length ? ` · 구간 ${spans.length}개` : ""}</span></div>
         <ol aria-label="세션 이벤트 순서" role="tree"
           onKeyDown={roving.onKeyDown}>{items.map((item, index) => <Fragment key={item.key}><EventRow item={item} selected={selected === item.key}
-          index={index + 1} count={items.length} active={roving.active === item.key} onFocus={() => roving.onFocus(item.key)}
+          index={index + 1} count={items.length} clock={clock} active={roving.active === item.key} onFocus={() => roving.onFocus(item.key)}
           narrow={narrow} bounds={bounds} trigger={triggerFor(item.key)} route={route} navigate={navigate} />
           {item.key === lastLoadKey && <li className="trace-after-read" role="separator" aria-label="읽은 뒤"><span className="trace-after-read__label">읽은 뒤</span></li>}
           </Fragment>)}</ol>
@@ -116,7 +121,7 @@ export function EventConsole({ source, report, bounds, route, navigate, embedded
        </div>
       </TreeRoot>
       <aside className="event-console__inspector" aria-label="선택한 이벤트 상세">
-        {items.map(item => <EventBody key={item.key} item={item} selected={selected === item.key} narrow={narrow}
+        {items.map(item => <EventBody key={item.key} item={item} selected={selected === item.key} narrow={narrow} clock={clock}
           bounds={bounds} argumentIds={argumentsBySpan.get(item.key)} trigger={triggerFor(item.key)} route={route} navigate={navigate} />)}
       </aside>
     </div>
