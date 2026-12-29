@@ -15,6 +15,8 @@ const response = profiles => ({ schemaVersion: 1, devices: [], profiles, ingestE
 const common = { user, signal, selected: null, report: null, failure: null, onSelect() {}, onClose() {}, onRebuild() {}, onUnauthorized() {} };
 const picker = container => all(container, node => node.localName === "details" && node.getAttribute("class") === "dash-source-picker")[0];
 const home = container => all(container, node => node.id === "dash-empty-title")[0];
+// The settings block above has retry buttons of its own.
+const workspace = container => all(container, node => node.getAttribute("class")?.split(" ")[0] === "dash-workspace")[0] ?? container;
 
 for (const name of [user.name, ""]) {
   test(`signed-in dashboard supplies the shell account and native logout with name ${JSON.stringify(name)}`, async t => {
@@ -107,7 +109,7 @@ test("selected-source refresh failure exposes retry and stale facts without losi
   status = 503;
   // When
   await act(() => buttonNamed(container, "출처 다시 읽기")[0].click());
-  await waitFor(dom, () => buttonNamed(container, "다시 시도")[0], "visible refresh recovery");
+  await waitFor(dom, () => buttonNamed(workspace(container), "다시 시도")[0], "visible refresh recovery");
   // Then
   assert.equal(home(container)?.getAttribute("data-state"), "failed");
   assert.equal(all(container, node => node.id === "dash-empty-title" || node === picker(container))[0], home(container));
@@ -117,7 +119,7 @@ test("selected-source refresh failure exposes retry and stale facts without losi
   await act(() => buttonNamed(container, "기록 닫기")[0].click());
   assert.equal(dom.activeElement, picker(container).children[0]);
   status = 200;
-  await act(() => buttonNamed(container, "다시 시도")[0].click());
+  await act(() => buttonNamed(workspace(container), "다시 시도")[0].click());
   await waitFor(dom, () => home(container)?.getAttribute("data-state") === "choose", "retry recovered");
   assert.equal(all(container, node => node.getAttribute("data-stale") === "true").length, 0);
 });
@@ -148,7 +150,7 @@ test("source loading transitions through failure and retry to explicit choice am
   await waitFor(dom, () => home(container)?.getAttribute("data-state") === "failed", "failed state");
   assert.equal(picker(container), undefined);
   // When
-  await act(() => buttonNamed(container, "다시 시도")[0].click());
+  await act(() => buttonNamed(workspace(container), "다시 시도")[0].click());
   await waitFor(dom, () => home(container)?.getAttribute("data-state") === "choose", "choice state");
   // Then
   assert.ok(picker(container));
