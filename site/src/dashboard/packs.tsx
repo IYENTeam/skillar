@@ -205,7 +205,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal, li
                 <div className="k-acts"><button className="k-ctl" type="submit" disabled={busy}>게시 요청 확인</button></div>
               </form>
               {lookupReceipt !== null && <div aria-live="polite">
-                <dl className="k-kv"><dt>게시 요청</dt><dd><code>{lookupReceipt.request_id}</code></dd><dt>팩 URI</dt><dd><code>{lookupReceipt.uri}</code></dd><dt>다이제스트</dt><dd><code>{lookupReceipt.digest}</code></dd></dl>
+                <dl className="k-kv"><dt>게시 요청</dt><dd><code>{lookupReceipt.request_id}</code></dd><dt>팩 URI</dt><dd><code>{lookupReceipt.uri}</code></dd><dt>다이제스트</dt><dd><code title={lookupReceipt.digest}>{lookupReceipt.digest.slice(0, 8)}…</code></dd></dl>
                 <p className="k-note">{publicationSummary(lookupReceipt)}</p>
               </div>}</>}
           </section>
@@ -234,7 +234,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal, li
             <h3>{pack.display_name}</h3>
             <dl className="account-status source__facts">
               <div><dt>팩 URI</dt><dd><code>{pack.uri}</code></dd></div>
-              <div><dt>다이제스트</dt><dd><code>{pack.digest}</code></dd></div>
+              <div><dt>다이제스트</dt><dd><code title={pack.digest}>{pack.digest.slice(0, 8)}…</code></dd></div>
             </dl>
             {draft === null ?
               <button className="button secondary" type="button" disabled={busy}
@@ -294,7 +294,7 @@ export function PrivatePacks({ signal: parentSignal, onUnauthorized, onTotal, li
           <dl className="account-status source__facts">
             <div><dt>게시 요청</dt><dd><code>{lookupReceipt.request_id}</code></dd></div>
             <div><dt>팩 URI</dt><dd><code>{lookupReceipt.uri}</code></dd></div>
-            <div><dt>다이제스트</dt><dd><code>{lookupReceipt.digest}</code></dd></div>
+            <div><dt>다이제스트</dt><dd><code title={lookupReceipt.digest}>{lookupReceipt.digest.slice(0, 8)}…</code></dd></div>
           </dl>
           <p>{publicationSummary(lookupReceipt)}</p>
         </div>
