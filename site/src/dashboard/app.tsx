@@ -200,8 +200,20 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
         </div>
         <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
       </div>}
-      {!overviewOnly && emptyView !== "sessions" && <SearchProviderSettings key={user.email} signal={signal} />}
       {!overviewOnly && <>
+      {emptyView !== "sessions" && <div className="set">
+        <h1 className="set__title">설정</h1>
+        <SearchProviderSettings key={user.email} signal={signal} />
+        <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
+          <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
+          <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
+          <DevicesSection devices={(devices.data ?? []).map(device => ({ ...device,
+            disconnect: profiles.data?.devices.find(row => row.deviceId === device.deviceId)?.disconnect }))} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
+            settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
+            signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
+        </section>
+        <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
+      </div>}
       <div className={`dash-workspace${hasViewableSources && !allSources ? "" : " dash-workspace--no-sources"}${allSources ? " dash-workspace--tight" : ""}`}>
         {selected !== null && profiles.status !== "ready" && <div className="dash-refresh">{checklist}</div>}
         {hasViewableSources && !allSources && <aside className="dash-sources" aria-label="활동 출처">
@@ -240,15 +252,6 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
           )}
         </div>
       </div>
-      {emptyView !== "sessions" && <section id="dashboard-management" className="dash-management" aria-labelledby="dash-management-title">
-        <h2 id="dash-management-title" tabIndex={-1}>기기 관리</h2>
-        <p className="note dash-received" role="status">마지막 수신: {lastReceivedLabel}</p>
-        <DevicesSection devices={(devices.data ?? []).map(device => ({ ...device,
-          disconnect: profiles.data?.devices.find(row => row.deviceId === device.deviceId)?.disconnect }))} origin={location.origin} ingestEnabled={profiles.data?.ingestEnabled ?? true}
-          settled={devices.status === "ready"} message={loadMessage(devices, "기기를 읽는 중\u2026")}
-          signal={signal} onChanged={reload} onUnauthorized={onUnauthorized} />
-        <PrivatePacks key={user.email} signal={signal} onUnauthorized={onUnauthorized} />
-      </section>}
       </>}
     </>
   );

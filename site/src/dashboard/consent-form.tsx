@@ -22,7 +22,7 @@ type Props = {
 };
 
 const MODES: readonly { readonly value: ConsentMode; readonly label: string; readonly detail: string }[] = [
-  { value: "local-only", label: "로컬 전용", detail: "기본값입니다. 활동은 기기에 남고 아무것도 업로드하지 않습니다." },
+  { value: "local-only", label: "아무것도 안 보냄", detail: "기본값입니다. 활동은 기기에 남고 아무것도 업로드하지 않습니다." },
   { value: "metadata", label: "메타데이터만", detail: METADATA_UNAVAILABLE_COPY },
   { value: "managed-content", label: "메타데이터와 선택한 내용", detail: "활동을 업로드합니다. 전송 범위는 아래 설명을 확인하세요." },
 ];
