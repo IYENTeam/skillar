@@ -1,22 +1,13 @@
 
-// Relocate the existing identity and native sign-out form, not their auth logic.
-// Preact retains ownership of its account node and removes it on session expiry.
+// The overview and skill screens keep their identity block in the profile menu.
 const sidebarAccount = document.querySelector<HTMLElement>('#sidebar-account');
-const accountSource = document.querySelector<HTMLElement>('#dashboard-app, #skills-app, #signed-in');
+const accountSource = document.querySelector<HTMLElement>('#dashboard-app, #skills-app');
 if (sidebarAccount && accountSource) {
   const moveAccount = () => {
     const account = accountSource.querySelector<HTMLElement>('.dash-account');
     if (account) sidebarAccount.append(account);
-    if (accountSource.id === 'signed-in' && !accountSource.hidden) {
-      const identity = accountSource.querySelector<HTMLElement>('.account-user');
-      const signout = accountSource.querySelector<HTMLFormElement>('form[action="/auth/logout"]');
-      if (identity) sidebarAccount.append(identity);
-      if (signout) sidebarAccount.append(signout);
-    }
   };
-  new MutationObserver(moveAccount).observe(accountSource, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'],
-  });
+  new MutationObserver(moveAccount).observe(accountSource, { childList: true, subtree: true });
   moveAccount();
 }
 const writeClipboard = async (text: string): Promise<boolean> => {
