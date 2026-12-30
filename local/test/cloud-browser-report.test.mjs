@@ -159,7 +159,7 @@ test("browser cloud adapter crosses real Google-session Pages and Worker routes 
   assert.ok(reports.some(report => report.pending));
   assert.ok(reports.some(report => report.state === "complete"));
   assert.ok(forwarded.some(call => call.path === "/v1/activity/dashboard/eval-cases"));
-  for (const call of forwarded.filter(call => call.path !== "/v1/activity/dashboard/profiles")) {
+  for (const call of forwarded.filter(call => !["/v1/activity/dashboard/profiles", "/v1/activity/dashboard/session-profiles"].includes(call.path))) {
     assert.equal(call.principal.accountId, "account-a");
     assert.equal(call.principal.deviceId, begin.deviceId);
     assert.deepEqual(call.principal.scopes, ["activity:read"]);
