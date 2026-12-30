@@ -63,9 +63,11 @@ const textExtensions = new Set([
   "py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "tsx", "jsx", "rb", "go", "rs", "java",
   "sql", "ini", "cfg", "env",
 ]);
+/** Each skills/list page costs its own catalog reads, so a connection's skills should fit in one (IYEN-357). */
+const skillPageSize = 100;
 type Version = McpCatalog["skills"][number]["versions"][number];
 function page<T extends { readonly uri: string }>(method: string, revision: string,
-  entries: readonly T[], cursor?: string) {
+  entries: readonly T[], cursor?: string, size = 50) {
   const sorted = [...entries].sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0);
   const token = (uri: string) => btoa(JSON.stringify([method, revision, uri]));
   let start = 0;
@@ -74,7 +76,7 @@ function page<T extends { readonly uri: string }>(method: string, revision: stri
     if (index < 0) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid or expired cursor; restart listing");
     start = index + 1;
   }
-  const values = sorted.slice(start, start + 50), last = values.at(-1);
+  const values = sorted.slice(start, start + size), last = values.at(-1);
   return { values, ...(last !== undefined && start + values.length < sorted.length ?
     { nextCursor: token(last.uri) } : {}) };
 }
@@ -180,7 +182,8 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     params: ListSkillsRequestParamsSchema, result: ListSkillsResultSchema,
   }, async (params, ctx) => {
     const catalog = await backend.catalog(ctx.mcpReq.signal);
-    const { values, ...next } = page("skills/list", await revision(catalog), skillVersions(catalog), params.cursor);
+    const { values, ...next } = page("skills/list", await revision(catalog), skillVersions(catalog), params.cursor,
+      skillPageSize);
     const files = values.length === 0 ? [] :
       await backend.skillFiles(values.map(({ version }) => version.entry.uri), ctx.mcpReq.signal);
     const bodies = new Map(files.map(file => [file.uri, file.body]));
