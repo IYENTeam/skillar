@@ -32,6 +32,7 @@ export class PrivateSkillCatalog extends Catalog {
 const envelope = z.strictObject({
   target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "rows", "fault", "purge", "reset"]), url: z.url(), method: z.string().default("POST"),
   headers: z.record(z.string(), z.string()).default({}), body: z.string().optional(),
+  vars: z.record(z.string(), z.string()).optional(),
 });
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -157,7 +158,9 @@ export default {
         return mcpPagesBoundary(forwarded, env);
       }
       case "pages": return mcpPagesBoundary(forwarded, env);
-      case "resource": return env.RESOURCE.fetch(forwarded);
+      // Settings given per request stand in for changing the deployed Worker's settings.
+      case "resource": return input.vars ? resourceServer.fetch(forwarded, { ...env, ...input.vars }, ctx)
+        : env.RESOURCE.fetch(forwarded);
       case "activity": return activityContentRequest(forwarded, env);
       default: {
         const exhaustive: never = input.target;

@@ -1,8 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Discovery, DiscoveryRef } from "../../../shared/search/discovery.ts";
+import type { McpResourceEnv } from "./contracts.ts";
 
 export function inlineRequiredEnabled(origin: string, issuer: string, configured: string | undefined, connection: string) {
   return origin === "https://dev.skillar.sh" && issuer === origin && configured === connection;
+}
+
+type InlineEnv = Pick<McpResourceEnv, "PUBLIC_ORIGIN" | "MCP_INLINE_REQUIRED_DEV_CONNECTION" | "MCP_INLINE_TRIAL_DEV_CONNECTION">;
+type Connection = { readonly issuer: string; readonly connectionId: string };
+
+/** Fixes the trial connection's reply shape, so that turning bodies on or off changes nothing else. */
+export function inlineTrialEnabled(env: InlineEnv, { issuer, connectionId }: Connection) {
+  return inlineRequiredEnabled(env.PUBLIC_ORIGIN, issuer, env.MCP_INLINE_TRIAL_DEV_CONNECTION, connectionId);
+}
+
+/** The steps whose bodies go into the reply, or undefined to leave the reply as it is. */
+export function inlineReadPlan(env: InlineEnv, connection: Connection, plan: Discovery | undefined,
+  body: Record<string, unknown>): Discovery["read_plan"] | undefined {
+  if (!inlineRequiredEnabled(env.PUBLIC_ORIGIN, connection.issuer, env.MCP_INLINE_REQUIRED_DEV_CONNECTION,
+    connection.connectionId)) return undefined;
+  if (plan !== undefined) return plan.read_plan;
+  if (!inlineTrialEnabled(env, connection)) return undefined;
+  // Without a plan the trial takes only the one skill the reply puts first; packs keep their own loading path.
+  const first = (body.recommendation ?? (body.candidates as unknown[] | undefined)?.[0]) as
+    (Partial<DiscoveryRef> & { invocation?: string }) | undefined;
+  if (first?.uri === undefined || first.digest === undefined || first.invocation !== "automatic") return undefined;
+  return [{ step_id: "step-first", before_action: "Start the task", required: [{ uri: first.uri, digest: first.digest }] }];
 }
 
 export const inlineSearchReplyMaxBytes = 48 * 1024;

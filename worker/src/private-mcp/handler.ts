@@ -20,7 +20,7 @@ import { mcpBackend, mcpUri, SearchToolError, storageUri } from "./backend.ts";
 import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
-import { inlineRequiredEnabled, inlineRequiredReply } from "./inline-required.ts";
+import { inlineReadPlan, inlineRequiredReply, inlineTrialEnabled } from "./inline-required.ts";
 import { newSearchAccount } from "./new-search-accounts.ts";
 import { devSearchReceipt } from "./dev-search-observation.ts";
 import { privatePackSearchSchema, privatePackLoadSchema } from "../../../shared/private-packs.ts";
@@ -190,7 +190,8 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const receipt = devSearchReceipt(ctx.mcpReq._meta?.["sh.skillar/dev-search-call-id"],
       env.PUBLIC_ORIGIN, context.principal.issuer, env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId);
     if (receipt) console.info(receipt);
-    const extended = newSearch && input.current_task !== undefined && (ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1 || discoveryHeader === "1");
+    const extended = newSearch && input.current_task !== undefined && (ctx.mcpReq._meta?.[DISCOVERY_VERSION_KEY] === 1 || discoveryHeader === "1" ||
+      inlineTrialEnabled(env, context.principal));
     const response = await backend.search(input, ctx.mcpReq.signal, extended).catch((error: unknown) => {
       if (error instanceof SearchToolError) return error;
       throw error;
@@ -229,10 +230,10 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
         total: result.total,
         note: "Search does not activate skills. Read a chosen SKILL.md URI using the host's resource reader on this server.",
       };
-    if (plan !== undefined && inlineRequiredEnabled(env.PUBLIC_ORIGIN, context.principal.issuer,
-      env.MCP_INLINE_REQUIRED_DEV_CONNECTION, context.principal.connectionId)) {
+    const inlinePlan = inlineReadPlan(env, context.principal, plan, body);
+    if (inlinePlan !== undefined) {
       const signal = ctx.mcpReq.signal;
-      return inlineRequiredReply(body, plan.read_plan, async ({ uri, digest }) => {
+      return inlineRequiredReply(body, inlinePlan, async ({ uri, digest }) => {
         if (uri.startsWith(publicSkillPrefix)) {
           if (!env.PUBLIC_SKILLS_BUCKET) return;
           const file = await readPublicSkillFile(env.PUBLIC_SKILLS_BUCKET, uri);

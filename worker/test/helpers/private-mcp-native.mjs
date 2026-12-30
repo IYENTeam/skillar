@@ -83,10 +83,10 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
     "0010_connector_commands.sql", "0012_skill_usage.sql", "0014_session_index.sql", "0015_session_index_batches.sql", "0017_activity_counts.sql",
     "0016_session_activity.sql"]) await migrate(db, name);
   const driver = await f.runtime.getWorker("private-mcp-native-activity");
-  const rawForward = (target, url, { method = "POST", headers = {}, body } = {}) =>
+  const rawForward = (target, url, { method = "POST", headers = {}, body, vars } = {}) =>
     driver.fetch("https://fixture.internal/__test/forward", { method: "POST", redirect: "manual",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ target, url, method, headers,
+      body: JSON.stringify({ target, url, method, headers, vars,
         ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }),
     });
   const forward = async (target, url, options) => {
@@ -102,13 +102,13 @@ export async function createPrivateMcpNativeFixture(t, { outboundService, accoun
       "content-type": "application/json", "x-skillar-principal": JSON.stringify(principal),
     } });
   let id = 0;
-  const mcp = (token, method, params = {}, { legacy = false, headers = {} } = {}) => {
+  const mcp = (token, method, params = {}, { legacy = false, headers = {}, vars } = {}) => {
     const completeParams = legacy ? params : { ...params, _meta: {
       "io.modelcontextprotocol/protocolVersion": version,
       "io.modelcontextprotocol/clientInfo": { name: "Native parity client", version: "1" },
       "io.modelcontextprotocol/clientCapabilities": {}, ...params._meta,
     } };
-    return forward("resource", `${origin}/mcp`, { headers: {
+    return forward("resource", `${origin}/mcp`, { vars, headers: {
       "content-type": "application/json", accept: "application/json, text/event-stream",
       authorization: `Bearer ${token}`, ...(legacy ? {} : { "MCP-Protocol-Version": version,
         "Mcp-Method": method, ...(method === "tools/call" ? { "Mcp-Name": params.name } :
