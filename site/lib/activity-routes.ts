@@ -1,6 +1,6 @@
 import { mcpDevices } from "./mcp-devices.ts";
 import { z } from "zod";
-import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths, disconnectAnswerSchema } from "../../shared/dist/activity-dashboard.js";
+import { DISCONNECT_NOT_ACCEPTED, dashboardPaths, dashboardServicePaths, disconnectAnswerSchema } from "../../shared/dist/activity-dashboard.js";
 import { AuthenticationError } from "./auth.ts";
 import {
   activityConfig, activityError, browserPrincipal, noStore,
@@ -16,7 +16,7 @@ import {
   approvePendingCode, createPendingCode, pollPendingCode, readPendingCode,
 } from "./device-pending.ts";
 import { ActivityRequestError, readBody } from "./activity-body.ts";
-import { dashboardRequest } from "./activity-dashboard.ts";
+import { dashboardRequest, profilesInOneCall } from "./activity-dashboard.ts";
 import { eventRequest } from "./activity-events.ts";
 import { privatePackPagesRequest } from "./private-packs.ts";
 import { activityDeletionRequest } from "./activity-deletion.ts";
@@ -138,6 +138,10 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
       }, { headers: noStore });
     }
     return activityError(404, "not_found");
+  }
+  if (path === dashboardPaths.profiles && request.method === "GET") {
+    const answer = await profilesInOneCall(request, env);
+    if (answer !== null) return answer;
   }
   const principal = await browserPrincipal(request, env);
   if (principal === null) return activityError(401, "unauthorized");

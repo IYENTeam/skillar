@@ -20,8 +20,9 @@ import type { DashboardSource } from "../../shared/dist/activity-dashboard.js";
 import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { reportRequestSchema } from "../../shared/dist/activity-query.js";
 import {
-  activityError, browserPrincipal, devicePrincipalSchema, noStore, sourceNamespace,
+  activityConfig, activityError, browserPrincipal, devicePrincipalSchema, noStore, sourceNamespace,
 } from "./activity-auth.ts";
+import { readSession } from "./auth.ts";
 import type { ActivityEnv, BrowserPrincipal } from "./activity-auth.ts";
 import { currentDeviceConsent } from "./activity-consent.ts";
 import { readBody } from "./activity-body.ts";
@@ -120,6 +121,44 @@ async function release(
   return Response.json(result ?? schema.parse(body), { status: response.status, headers: noStore });
 }
 
+function profilesWindow(request: Request) {
+  const query = new URL(request.url).searchParams;
+  const fromMs = query.get("fromMs"), toMs = query.get("toMs");
+  return fromMs === null && toMs === null ? undefined : dashboardActivityWindowSchema.parse({
+    fromMs: fromMs === null || fromMs.trim() === "" ? undefined : Number(fromMs),
+    toMs: toMs === null || toMs.trim() === "" ? undefined : Number(toMs),
+  });
+}
+
+/**
+ * The profiles read asked of the activity service once, which checks the session next to D1.
+ * Null for anything but a complete answer (signed out, a new account, an older service): the ordinary path decides then.
+ */
+export async function profilesInOneCall(request: Request, env: ActivityEnv): Promise<Response | null> {
+  const config = activityConfig(request, env);
+  if (env.ACTIVITY_SERVICE === undefined || config === null) return null;
+  const activityWindow = profilesWindow(request);
+  const session = await readSession(request, config, Math.floor(Date.now() / 1000));
+  if (session === null) return null;
+  const response = await env.ACTIVITY_SERVICE.fetch(new Request(
+    `https://activity.internal${dashboardServicePaths.sessionProfiles}`, {
+      method: "POST", headers: {
+        "content-type": "application/json",
+        "x-skillar-session": JSON.stringify({ sub: session.sub, sid: session.sid, issuer: config.PUBLIC_ORIGIN }),
+      },
+      body: JSON.stringify({
+        mcp: new URL(request.url).searchParams.get("mcp") === "1",
+        ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}),
+      }),
+    },
+  ));
+  if (!response.ok) return null;
+  const profiles = dashboardProfilesSchema.safeParse(await response.json().catch(() => null));
+  return profiles.success ? Response.json({
+    ...profiles.data, ingestEnabled: profiles.data.ingestEnabled && env.ACTIVITY_INGEST_ENABLED === "true",
+  }, { headers: noStore }) : null;
+}
+
 export async function dashboardRequest(
   request: Request, env: ActivityEnv, principal: BrowserPrincipal,
 ): Promise<Response> {
@@ -130,11 +169,7 @@ export async function dashboardRequest(
   }
   if (path === dashboardPaths.profiles && request.method === "GET") {
     const query = new URL(request.url).searchParams;
-    const fromMs = query.get("fromMs"), toMs = query.get("toMs");
-    const activityWindow = fromMs === null && toMs === null ? undefined : dashboardActivityWindowSchema.parse({
-      fromMs: fromMs === null || fromMs.trim() === "" ? undefined : Number(fromMs),
-      toMs: toMs === null || toMs.trim() === "" ? undefined : Number(toMs),
-    });
+    const activityWindow = profilesWindow(request);
     const response = await service(env, principal, dashboardServicePaths.profiles,
       { disconnects: true, ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}) });
     // core-minimum C: 기기 이름·최근 사용은 D1 devices가 원천이다(활동 서비스 변경 없이 제공).

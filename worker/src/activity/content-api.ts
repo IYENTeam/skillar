@@ -32,6 +32,7 @@ import {
 import { MigrationContractError } from "../../../shared/activity-sync.ts";
 import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
 import { dashboardProfiles } from "./dashboard-profiles.ts";
+import { sessionProfiles } from "./session-profiles.ts";
 import { DashboardEvalError, storeDashboardEvalCase } from "./dashboard-eval.ts";
 import { sweepDashboardEvalCases } from "./dashboard-eval-cleanup.ts";
 import { accountEventsRequest } from "./account-events.ts";
@@ -134,7 +135,8 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
       Response.json({ error: "not_found" }, { status: 404, headers });
   }
   const disconnectHistorical = url.pathname === dashboardServicePaths.disconnectHistoricalDevice;
-  const readOnly = url.pathname === dashboardServicePaths.profiles || url.pathname === "/v1/activity/migrations/status" ||
+  const readOnly = url.pathname === dashboardServicePaths.profiles ||
+    url.pathname === dashboardServicePaths.sessionProfiles || url.pathname === "/v1/activity/migrations/status" ||
     url.pathname === "/v1/activity/migrations/export" || url.pathname === "/v1/activity/export" ||
     url.pathname === "/v1/activity/query" || url.pathname === "/v1/activity/reports/status" ||
     url.pathname === "/v1/activity/reports/result" || url.pathname === "/v1/activity/context/read" ||
@@ -147,6 +149,11 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     return Response.json({ error: "not_found" }, { status: 404, headers });
   }
   try {
+    if (url.pathname === dashboardServicePaths.sessionProfiles) {
+      const session = request.headers.get("x-skillar-session");
+      if (session === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
+      return Response.json(await sessionProfiles(env, JSON.parse(session), await body(request)), { headers });
+    }
     const identity = request.headers.get("x-skillar-principal");
     if (identity === null) return Response.json({ error: "unauthorized" }, { status: 401, headers });
     if (disconnectHistorical) {

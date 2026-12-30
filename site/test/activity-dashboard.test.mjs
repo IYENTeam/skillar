@@ -113,6 +113,8 @@ test("profile discovery uses browser authority and intersects independent ingest
   const f = await fixture(t);
   const metadata = { schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [] };
   f.env.ACTIVITY_SERVICE.fetch = async request => {
+    // A service from before the one-call read does not know its path.
+    if (request.url.endsWith("/session-profiles")) return Response.json({ error: "unauthorized" }, { status: 401 });
     assert.equal(request.url, "https://activity.internal/v1/activity/dashboard/profiles");
     assert.deepEqual(await request.json(), { disconnects: true });
     const principal = JSON.parse(request.headers.get("x-skillar-principal"));
@@ -130,6 +132,8 @@ test("profile discovery forwards the selected historical window and preserves th
   f.env.ACTIVITY_INGEST_ENABLED = "true";
   const activityWindow = { fromMs: 1000, toMs: 1200 };
   f.env.ACTIVITY_SERVICE.fetch = async request => {
+    // A service from before the one-call read does not know its path.
+    if (request.url.endsWith("/session-profiles")) return Response.json({ error: "unauthorized" }, { status: 401 });
     assert.deepEqual(await request.json(), { disconnects: true, activityWindow });
     return Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [], revokedHistoricalActivity: true });
   };
@@ -137,6 +141,24 @@ test("profile discovery forwards the selected historical window and preserves th
   assert.equal(response.status, 200);
   assert.equal((await response.json()).revokedHistoricalActivity, true);
   assert.equal((await f.request("/api/dashboard/profiles?fromMs=1000")).status, 400);
+});
+
+test("the one-call profiles read sends the verified session and keeps the Pages ingest switch", async t => {
+  const f = await fixture(t);
+  const metadata = { schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [] };
+  const sent = [];
+  f.env.ACTIVITY_SERVICE.fetch = async request => {
+    assert.equal(request.url, "https://activity.internal/v1/activity/dashboard/session-profiles");
+    assert.equal(request.headers.get("x-skillar-principal"), null);
+    assert.deepEqual(JSON.parse(request.headers.get("x-skillar-session")), { sub: "a", sid: f.sid, issuer: origin });
+    sent.push(await request.json());
+    return Response.json(metadata);
+  };
+  const path = "/api/dashboard/profiles?fromMs=1000&toMs=1200&mcp=1";
+  assert.equal((await (await f.request(path)).json()).ingestEnabled, false);
+  f.env.ACTIVITY_INGEST_ENABLED = "true";
+  assert.deepEqual(await (await f.request(path)).json(), metadata);
+  assert.deepEqual(sent, [{ mcp: true }, { mcp: true, activityWindow: { fromMs: 1000, toMs: 1200 } }]);
 });
 
 test("logout during a result read discards the complete protected response", async t => {
@@ -236,11 +258,15 @@ test("profile discovery overlays D1 device label and last_used_at without a serv
   // Given: 승인 시 저장된 이름과 사용 시각은 D1 devices에만 있다(활동 서비스는 모른다).
   f.db.prepare("UPDATE devices SET label=?, last_used_at=? WHERE account_id=? AND device_id=?")
     .run("작업실 맥북", now - 300, f.accountId, profile.deviceId);
-  f.env.ACTIVITY_SERVICE.fetch = async () => Response.json({
-    schemaVersion: 1, ingestEnabled: true, profiles: [],
-    devices: [{ deviceId: profile.deviceId, createdAt: now, revokedAt: null, consentVersion: 1,
-      consent: { mode: "local-only" } }],
-  });
+  f.env.ACTIVITY_SERVICE.fetch = async request => {
+    // A service from before the one-call read does not know its path.
+    if (request.url.endsWith("/session-profiles")) return Response.json({ error: "unauthorized" }, { status: 401 });
+    return Response.json({
+      schemaVersion: 1, ingestEnabled: true, profiles: [],
+      devices: [{ deviceId: profile.deviceId, createdAt: now, revokedAt: null, consentVersion: 1,
+        consent: { mode: "local-only" } }],
+    });
+  };
   // When
   const body = await (await f.request("/api/dashboard/profiles")).json();
   // Then: 서비스가 보내지 않은 label/lastUsedAt이 D1 값으로 채워진다.
@@ -492,6 +518,9 @@ test("dashboard reads ask D1 for as few things one after another as they can", a
   assert.equal(await chain("/api/dashboard/overview", { ...body, activityWindow: { fromMs: 1, toMs: 5 } }), 4);
   // session, devices
   assert.equal(await chain("/api/devices"), 2);
-  // session, service, session again
-  assert.equal(await chain("/api/dashboard/profiles"), 3);
+  // a service without the one-call read is asked once before the ordinary session, service, session again
+  assert.equal(await chain("/api/dashboard/profiles"), 4);
+  service.fetch = async () => Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [] });
+  // the service alone
+  assert.equal(await chain("/api/dashboard/profiles"), 1);
 });
