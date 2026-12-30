@@ -225,3 +225,10 @@ for (const folderFirst of [true, false]) {
     }
   }
 }
+
+test("IYEN-226 the folder input carries webkitdirectory into the DOM and the file input does not", async t => {
+  const { container } = await mount(t, Editor, {});
+  const [folder, files] = all(container, node => node.getAttribute?.("type") === "file");
+  assert.equal(folder.getAttribute("webkitdirectory"), "");
+  assert.equal(files.getAttribute("webkitdirectory"), null);
+});
