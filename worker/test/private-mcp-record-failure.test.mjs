@@ -67,17 +67,17 @@ test("IYEN-339: search and read answer the same when the record fails, hangs or 
   }
 });
 
-test("IYEN-339: a slow save does not hold the next search of the same account", { timeout: 60_000 }, async t => {
+test("IYEN-339: a slow save does not hold the next search, and every queued search is recorded", { timeout: 90_000 }, async t => {
   const { fault, calls, recorded, timed } = await setup(t);
   completed((await calls.search()));
   const before = await recorded();
   await fault({ storeMs: 3_000 });
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 6; i++) {
     const found = await timed(calls.search);
     completed(found.response);
     assert.ok(found.ms < 3_000, `search took ${found.ms}ms`);
   }
-  await until(async () => await recorded() === before + 2, 40_000);
+  await until(async () => await recorded() === before + 6, 60_000);
 });
 
 test("IYEN-339: a save that outlasts the reply still lands, and a late failure is counted once", { timeout: 90_000 }, async t => {
@@ -95,6 +95,26 @@ test("IYEN-339: a save that outlasts the reply still lands, and a late failure i
   assert.match(missed()[0], /mcp_record_missed search /);
   await new Promise(resolve => setTimeout(resolve, 2_000));
   assert.equal(missed().length, 1);
+});
+
+test("IYEN-339: an account is purged while a save is running", { timeout: 60_000 }, async t => {
+  const { f, fault, calls } = await setup(t);
+  completed(await calls.search());
+  await fault({ storeMs: 3_000 });
+  completed(await calls.search());
+  const purged = await f.forward("purge", origin);
+  assert.equal(purged.status, 200, JSON.stringify(purged.body));
+});
+
+test("IYEN-339: an accepted save lost with its instance is counted once", { timeout: 120_000 }, async t => {
+  const { f, logs, fault, calls } = await setup(t);
+  completed(await calls.search());
+  await fault({ storeMs: 60_000 });
+  completed(await calls.search());
+  await f.forward("reset", origin);
+  const missed = () => logs.filter(line => line.includes("mcp_record_missed "));
+  await until(() => missed().length === 1, 60_000);
+  assert.match(missed()[0], /search interrupted/);
 });
 
 for (const kind of ["search", "read"]) test(`IYEN-339: a connection revoked while the ${kind} is recorded is still refused`, async t => {

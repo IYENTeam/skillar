@@ -19,6 +19,7 @@ type Env = ReportEnv & McpPagesEnv & McpResourceEnv & { readonly RESOURCE: Fetch
 const fault = { mode: "none" as "none" | "unavailable" | "hang" | "slow" | "revoke", delayMs: 0, storeMs: 0, storeFails: false };
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export class PrivateSkillCatalog extends Catalog {
+  reset(): void { this.ctx.abort("synthetic reset"); }
   constructor(ctx: DurableObjectState, env: ConstructorParameters<typeof Catalog>[1]) {
     const bucket = env.ACTIVITY_RAW;
     super(ctx, bucket === undefined ? env : { ...env, ACTIVITY_RAW: new Proxy(bucket, { get(target, key) {
@@ -29,7 +30,7 @@ export class PrivateSkillCatalog extends Catalog {
   }
 }
 const envelope = z.strictObject({
-  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "fault"]), url: z.url(), method: z.string().default("POST"),
+  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "fault", "purge", "reset"]), url: z.url(), method: z.string().default("POST"),
   headers: z.record(z.string(), z.string()).default({}), body: z.string().optional(),
 });
 export default {
@@ -48,6 +49,24 @@ export default {
     if (input.target === "fault") {
       Object.assign(fault, { mode: "none", delayMs: 0, storeMs: 0, storeFails: false }, JSON.parse(input.body ?? "{}"));
       return Response.json({ set: true });
+    }
+    if (input.target === "purge" || input.target === "reset") {
+      const account = await env.ACCOUNTS.prepare("SELECT account_id accountId, generation FROM mcp_connections LIMIT 1")
+        .first<{ accountId: string; generation: number }>();
+      if (account === null || env.PRIVATE_SKILL_CATALOG === undefined) throw new Error("no account");
+      const stub = env.PRIVATE_SKILL_CATALOG.get(env.PRIVATE_SKILL_CATALOG.idFromName(account.accountId));
+      if (input.target === "reset") {
+        await (stub as unknown as { reset(): Promise<void> }).reset().catch(() => undefined);
+        return Response.json({ reset: true });
+      }
+      await env.ACCOUNTS.batch([
+        env.ACCOUNTS.prepare("UPDATE accounts SET state='revoked', auth_generation=? WHERE account_id=?")
+          .bind(account.generation + 1, account.accountId),
+        env.ACCOUNTS.prepare(`INSERT INTO activity_deletions(account_id,generation,requested_at_ms,last_copy_at_ms,
+          backup_expires_at_ms,state) VALUES(?,?,1,1,1,'requested')`).bind(account.accountId, account.generation),
+      ]);
+      return stub.fetch("https://activity.internal/v1/private-skills/purge", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(account) });
     }
     if (input.target === "observations") {
       const batches = z.array(z.object({ account_id: accountIdSchema, generation: z.number(),
