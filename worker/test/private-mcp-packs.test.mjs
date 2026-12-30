@@ -77,7 +77,20 @@ test("existing read-only MCP connections search and compose pinned private packs
   assert.equal(loaded.body.error, undefined, JSON.stringify(loaded.body));
   const result = loaded.body.result.structuredContent;
   assert.equal(result.members.length, 3);
-  assert.ok(result.members.every(member => member.uri.startsWith("skill://private/")));
+  // The pack itself still stores its members by storage URI; only the answers carry the named address.
+  const named = f.definition.members.map(({ uri, when }) => {
+    const [, , , id, digest] = uri.split("/");
+    return `skill://private/${id}/sha256-${digest}/${when.split(" ")[1]}/SKILL.md`;
+  });
+  assert.ok(f.definition.members.every(member => member.uri.startsWith("skillar://private/")));
+  assert.deepEqual(found.members.map(member => member.uri), named);
+  assert.deepEqual(result.packs[0].definition.members.map(member => member.uri), named);
+  assert.deepEqual(result.members.map(member => member.uri).sort(), [...named].sort());
+  assert.ok(result.members.every(member => member.requirements.every(({ uri }) => uri === member.uri)));
+  for (const uri of named) {
+    const read = await f.mcp(issued.token, "resources/read", { uri });
+    assert.match(read.body.result.contents[0].text, /Synthetic body/);
+  }
   assert.deepEqual(result.members.map(member => member.requirements[0].when).sort(),
     f.definition.members.map(member => member.when).sort());
   assert.deepEqual(result.permissions, { grants_execution: false, grants_delegation: false, grants_publication: false });

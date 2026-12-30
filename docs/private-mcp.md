@@ -68,8 +68,13 @@ upload local files. An unchecked connection creates no observation stream.
   provider. If the provider selects none and a local metadata match is blocked,
   `abstained.reason` is `permission_denied` with no blocked candidate details.
   Other accounts' private metadata is never considered.
-- MCP resource URIs use `skill://private/<id>/<manifest-digest>/<path>`.
-  This is a scheme-only mapping of the private storage identity. Frontmatter
+- MCP resource URIs use `skill://private/<id>/sha256-<manifest-digest>/<name>/<path>`,
+  as Skills over MCP (SEP-2640) requires: `<name>` is the percent-encoded
+  frontmatter `name` of that version, right above `SKILL.md`. The earlier
+  `skill://private/<id>/<manifest-digest>/<path>` still reads the same files.
+  Storage, packs and activity records keep their own form, so deploy the
+  activity Worker before the MCP Worker: it checks the name. `skills/get` also
+  answers the public skill URIs that search returns. Frontmatter
   comes from the complete original `SKILL.md`, including custom and Unicode
   fields. Resource text retains BOM and line endings; binary content uses base64.
 - Lists use fifty-entry pages. Cursors are method-, account-, generation- and

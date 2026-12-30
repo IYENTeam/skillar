@@ -16,8 +16,8 @@ import { splitSkillMarkdown } from "../../../shared/skill-fields.ts";
 import type { McpResourceEnv } from "./contracts.ts";
 import type { McpCatalog } from "./catalog-contracts.ts";
 import { mcpSearchToolSchema } from "./catalog-contracts.ts";
-import { mcpBackend, mcpUri, SearchToolError, storageUri } from "./backend.ts";
-import { publicSkillPrefix, readPublicSkillFile } from "./public-catalog.ts";
+import { mcpBackend, mcpUri, parseMcpUri, recordUri, SearchToolError } from "./backend.ts";
+import { publicSkillPrefix, readPublicSkillEntry, readPublicSkillFile } from "./public-catalog.ts";
 import { ReleaseError } from "../r2-objects.ts";
 import { observationIdentity } from "./observation-identity.ts";
 import { inlineRequiredEnabled, inlineRequiredReply } from "./inline-required.ts";
@@ -80,8 +80,13 @@ function page<T extends { readonly uri: string }>(method: string, revision: stri
 }
 function skillVersions(catalog: McpCatalog) {
   return catalog.skills.flatMap(skill => skill.versions.map(version => ({
-    uri: mcpUri(version.entry.uri), version,
+    uri: mcpUri(version.entry.uri, version.entry.name), version,
   })));
+}
+/** Any file of a version names it: the skill and digest without the path. */
+function versionKey(uri: string) {
+  const { skillId, digest } = parsePrivateSkillUri(uri);
+  return `${skillId}/${digest}`;
 }
 
 /** Fresh factory per exchange; only the native SDK parses and dispatches JSON-RPC. */
@@ -105,14 +110,14 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     hashContent(new TextEncoder().encode(JSON.stringify([context.principal.accountId, context.principal.generation, context.principal.connectionId,
       catalog.revision, skillVersions(catalog).map(({ uri }) => uri)])));
   // resources/read and load_skill share these readers: same authorization, version checks and observations.
-  async function readPublic(uri: string, signal: AbortSignal) {
+  async function fromPublic<T>(signal: AbortSignal, read: (bucket: R2Bucket) => Promise<T>) {
     const bucket = env.PUBLIC_SKILLS_BUCKET;
     if (bucket === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Public catalog unavailable");
     try {
       signal.throwIfAborted();
-      const file = await readPublicSkillFile(bucket, uri);
+      const value = await read(bucket);
       signal.throwIfAborted();
-      return file;
+      return value;
     } catch (error) {
       if (error instanceof ReleaseError && [400, 404].includes(error.status)) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Public skill resource not found");
@@ -120,15 +125,32 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
       throw new ProtocolError(ProtocolErrorCode.InternalError, "Public catalog unavailable");
     }
   }
+  const readPublic = (uri: string, signal: AbortSignal) =>
+    fromPublic(signal, bucket => readPublicSkillFile(bucket, uri));
+  /** Maps storage URIs to MCP addresses. A version whose name cannot be learned keeps its older address, which still reads. */
+  async function wireUris(uris: readonly string[], signal: AbortSignal, names = new Map<string, string>()) {
+    if (uris.some(uri => !names.has(versionKey(uri)))) {
+      try {
+        for (const { version: { entry } } of skillVersions(await backend.catalog(signal))) names.set(versionKey(entry.uri), entry.name);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        console.warn("mcp_skill_names_missed");
+      }
+    }
+    return (uri: string) => {
+      const name = names.get(versionKey(uri));
+      return name === undefined ? recordUri(uri) : mcpUri(uri, name);
+    };
+  }
   async function readPrivate(uri: string, requestMeta: Record<string, unknown> | undefined, signal: AbortSignal) {
-    const canonical = storageUri(uri), { path, digest, skillId } = parsePrivateSkillUri(canonical);
+    const requested = parseMcpUri(uri), { path, digest, skillId } = parsePrivateSkillUri(requested.uri);
     const meta = z.object({
       "app.skillar/traceId": z.string().max(128).optional(),
       "app.gisool/traceId": z.string().max(128).optional(),
     }).passthrough().safeParse(requestMeta ?? {});
     if (!meta.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid trace metadata");
     const traceId = meta.data["app.skillar/traceId"] ?? meta.data["app.gisool/traceId"];
-    const result = await backend.read(uri, signal, "resourceRead");
+    const result = await backend.read(requested, signal, "resourceRead");
     const bytes = decodePrivateSkillBytes(result.body);
     const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
     const encoded = new TextEncoder().encode(text);
@@ -137,14 +159,14 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const isText = textExtensions.has(extension) &&
       bytes.length === encoded.length && bytes.every((byte, index) => byte === encoded[index]);
     await backend.observe({ kind: "read", observation: {
-      uri: uri, skillUri: mcpUri(`skillar://private/${skillId}/${digest}/SKILL.md`),
+      uri: recordUri(requested.uri), skillUri: recordUri(`skillar://private/${skillId}/${digest}/SKILL.md`),
       path, bytes: result.bytes, manifestDigest: digest, ...(traceId === undefined ? {} : { traceId }),
     }, identity: identityFor(requestMeta) }, signal);
     return { uri, mimeType: result.mediaType, ...(isText ? { text } : { blob: result.body }) };
   }
   async function entry(value: { readonly uri: string; readonly version: Version }, signal: AbortSignal) {
     // Metadata must be the complete original YAML, not the selected search routing fields.
-    const resource = await backend.read(value.uri, signal);
+    const resource = await backend.read({ uri: value.version.entry.uri }, signal);
     const markdown = new TextDecoder("utf-8", { fatal: true }).decode(decodePrivateSkillBytes(resource.body));
     const parsed = splitSkillMarkdown(markdown, { rejectAliases: true });
     if (parsed.frontmatter === null) {
@@ -152,7 +174,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     }
     return SkillSchema.parse({ uri: value.uri, frontmatter: parsed.frontmatter,
       resources: value.version.resources.map(file => ({
-        uri: mcpUri(file.uri), digest: `sha256:${file.digest}`, size: file.bytes,
+        uri: mcpUri(file.uri, value.version.entry.name), digest: `sha256:${file.digest}`, size: file.bytes,
       })) });
   }
   server.server.setRequestHandler("skills/list", {
@@ -171,9 +193,14 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   server.server.setRequestHandler("skills/get", {
     params: GetSkillRequestParamsSchema, result: GetSkillResultSchema,
   }, async (params, ctx) => {
-    storageUri(params.uri);
+    if (params.uri.startsWith(publicSkillPrefix)) {
+      const skill = await fromPublic(ctx.mcpReq.signal, bucket => readPublicSkillEntry(bucket, params.uri));
+      return GetSkillResultSchema.parse({ skill, ...publicCache });
+    }
+    const requested = parseMcpUri(params.uri);
     const catalog = await backend.catalog(ctx.mcpReq.signal);
-    const value = skillVersions(catalog).find(value => value.uri === params.uri);
+    const value = skillVersions(catalog).find(({ version: { entry } }) =>
+      entry.uri === requested.uri && (requested.name === undefined || requested.name === entry.name));
     if (value === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Skill not found");
     return GetSkillResultSchema.parse({ skill: await entry(value, ctx.mcpReq.signal), ...cache });
   });
@@ -199,15 +226,19 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
       return { isError: true, content: [{ type: "text", text: response.message }] };
     }
     const { packRecommendation, discovery, discoveryRecommendation, ...result } = response;
-    const wireRef = <T extends { uri: string }>(ref: T) =>
-      ({ ...ref, uri: ref.uri.startsWith(publicSkillPrefix) ? ref.uri : mcpUri(ref.uri) });
+    const isPrivate = ({ uri }: { readonly uri: string }) => !uri.startsWith(publicSkillPrefix);
+    // The read plan names every reference of an answer; candidates bring their own names.
+    const planned = extended ? discovery?.read_plan.flatMap(step => [...step.required, ...step.pack_rules ?? []]) ?? [] : [];
+    const wireUri = await wireUris(planned.filter(isPrivate).map(({ uri }) => uri), ctx.mcpReq.signal,
+      new Map(result.candidates.filter(isPrivate).map(({ uri, name }) => [versionKey(uri), name])));
+    const wireRef = <T extends { uri: string }>(ref: T) => ({ ...ref, uri: isPrivate(ref) ? wireUri(ref.uri) : ref.uri });
     const plan = extended && discovery ? mapDiscoveryRefs(discovery, wireRef) : undefined;
     const candidates = result.candidates.map(candidate => ({
-      ...candidate, uri: candidate.uri.startsWith(publicSkillPrefix) ? candidate.uri : mcpUri(candidate.uri),
-      matched: [...candidate.matched],
+      ...wireRef(candidate), matched: [...candidate.matched],
     }));
     await backend.observe({ kind: "search", observation: { ...result,
-      candidates: candidates.map(({ reason: _reason, ...candidate }) => candidate) },
+      candidates: result.candidates.map(({ reason: _reason, ...candidate }) => ({ ...candidate,
+        uri: isPrivate(candidate) ? recordUri(candidate.uri) : candidate.uri, matched: [...candidate.matched] })) },
       identity: identityFor(ctx.mcpReq._meta) }, ctx.mcpReq.signal);
     const best = candidates[0];
     const preview = packPreview || (newSearch && env.MCP_SINGLE_RECOMMENDATION_PREVIEW === "1");
@@ -240,15 +271,15 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
             return file.text;
           }
         } else {
-          const result = await backend.read(uri, signal, "resourceRead");
-          if (result.uri === storageUri(uri) && result.digest === digest) {
+          const requested = parseMcpUri(uri), result = await backend.read(requested, signal, "resourceRead");
+          if (result.uri === requested.uri && result.digest === digest) {
             return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(decodePrivateSkillBytes(result.body));
           }
         }
       }, async refs => {
         const allowed = skillVersions(await backend.catalog(signal));
-        return refs.every(ref => allowed.some(({ uri, version }) => uri === ref.uri &&
-          version.resources.some(file => mcpUri(file.uri) === uri && file.digest === ref.digest)));
+        return refs.every(ref => allowed.some(({ version }) => version.entry.uri === parseMcpUri(ref.uri).uri &&
+          version.resources.some(file => file.uri === version.entry.uri && file.digest === ref.digest)));
       }, signal);
     }
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
@@ -260,8 +291,9 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input, ctx) => {
     const result = await backend.searchPacks(input, ctx.mcpReq.signal);
+    const wireUri = await wireUris(result.packs.flatMap(pack => pack.members.map(({ uri }) => uri)), ctx.mcpReq.signal);
     const body = { ...result, packs: result.packs.map(pack => ({
-      ...pack, members: pack.members.map(member => ({ ...member, uri: mcpUri(member.uri) })),
+      ...pack, members: pack.members.map(member => ({ ...member, uri: wireUri(member.uri) })),
     })) };
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
   });
@@ -272,14 +304,15 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input, ctx) => {
     const result = await recover(ctx.mcpReq.signal, () => backend.loadPacks(input, ctx.mcpReq.signal));
+    const wireUri = await wireUris(result.members.map(({ uri }) => uri), ctx.mcpReq.signal);
     const body = {
       ...result,
       packs: result.packs.map(pack => ({ ...pack, definition: {
-        ...pack.definition, members: pack.definition.members.map(member => ({ ...member, uri: mcpUri(member.uri) })),
+        ...pack.definition, members: pack.definition.members.map(member => ({ ...member, uri: wireUri(member.uri) })),
       } })),
       members: result.members.map(member => ({
-        ...member, uri: mcpUri(member.uri),
-        requirements: member.requirements.map(requirement => ({ ...requirement, uri: mcpUri(requirement.uri) })),
+        ...member, uri: wireUri(member.uri),
+        requirements: member.requirements.map(requirement => ({ ...requirement, uri: wireUri(requirement.uri) })),
       })),
     };
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
@@ -316,7 +349,7 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   server.server.setRequestHandler("resources/list", async (request, ctx) => {
     const catalog = await backend.catalog(ctx.mcpReq.signal);
     const files = new Map(skillVersions(catalog).flatMap(({ version }) => version.resources.map(file => {
-      const uri = mcpUri(file.uri);
+      const uri = mcpUri(file.uri, version.entry.name);
       return [uri, { uri, name: file.path === "SKILL.md" ? version.entry.name :
         file.path.split("/").at(-1) ?? file.path, mimeType: file.mediaType, size: file.bytes,
         ...(file.path === "SKILL.md" ? { description: version.entry.description } : {}) }] as const;

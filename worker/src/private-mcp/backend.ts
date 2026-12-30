@@ -3,29 +3,39 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { McpContext, McpObservationContext } from "../../../shared/mcp-auth.ts";
 import {
-  parsePrivateSkillUri, privateSkillReadSchema,
+  parsePrivateSkillUri, privateSkillReadSchema, PRIVATE_SKILL_MAX_URI_LENGTH,
 } from "../../../shared/private-skills.ts";
 import type { McpResourceEnv } from "./contracts.ts";
 import { mcpCatalogSchema, mcpSearchResultSchema, type mcpSearchSchema } from "./catalog-contracts.ts";
 import type { McpSearchObservation, McpReadObservation } from "./telemetry.ts";
 import { privatePackSearchResultSchema, privatePackLoadResultSchema } from "../../../shared/private-packs.ts";
 
-/** MCP uses the existing clients' skill:// scheme; storage keeps its private URI. */
-export function mcpUri(uri: string): string {
+/** The first MCP address, skill://private/<id>/<digest>/<path>. Still accepted, and the one shape activity records keep. */
+export function recordUri(uri: string): string {
   parsePrivateSkillUri(uri);
   return uri.replace(/^skillar:/, "skill:");
 }
-export function storageUri(uri: string): string {
-  if (!uri.startsWith("skill://private/")) {
-    throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid private skill URI");
-  }
-  const value = uri.replace(/^skill:/, "skillar:");
-  try { parsePrivateSkillUri(value); }
-  catch (error) {
+/** Skills over MCP (SEP-2640) requires the skill's own name right above SKILL.md: skill://private/<id>/sha256-<digest>/<name>/<path>. */
+export function mcpUri(uri: string, name: string): string {
+  const { skillId, digest } = parsePrivateSkillUri(uri), root = `skillar://private/${skillId}/${digest}/`;
+  return `skill://private/${skillId}/sha256-${digest}/${encodeURIComponent(name)}/${uri.slice(root.length)}`;
+}
+/** Reads either address. `name` is set only for the named one, and the caller must check it against that version. */
+export function parseMcpUri(uri: string): { readonly uri: string; readonly name?: string } {
+  try {
+    if (!uri.startsWith("skill://private/") || uri.length > PRIVATE_SKILL_MAX_URI_LENGTH) throw new Error("not private");
+    // The prefix decides: without it a folder named like the skill would make both addresses the same string.
+    const named = /^skill:(\/\/private\/[^/]+\/)sha256-([^/]+\/)([^/]+)\/(.+)$/.exec(uri);
+    const value = named ? `skillar:${named[1]}${named[2]}${named[4]}` : uri.replace(/^skill:/, "skillar:");
+    parsePrivateSkillUri(value);
+    if (!named) return { uri: value };
+    const name = decodeURIComponent(named[3]!);
+    if (encodeURIComponent(name) !== named[3]) throw new Error("not canonical");
+    return { uri: value, name };
+  } catch (error) {
     if (!(error instanceof Error)) throw error;
     throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid private skill URI");
   }
-  return value;
 }
 
 const searchPath = "/v1/private-skills/mcp/search";
@@ -87,9 +97,11 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview
       return mcpSearchResultSchema.parse(await call(searchPath, signal, input,
         input.current_task === undefined ? "default" : "contextualSearch", discovery));
     },
-    async read(uri: string, signal: AbortSignal, mode: "default" | "resourceRead" = "default") {
+    /** Takes a storage URI; a name from an MCP address must be that version's own. */
+    async read({ uri, name }: { readonly uri: string; readonly name?: string }, signal: AbortSignal,
+      mode: "default" | "resourceRead" = "default") {
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {
-        uri: storageUri(uri),
+        uri, ...(name === undefined ? {} : { name }),
       }, mode));
     },
     async observe(input: {

@@ -5,13 +5,12 @@ import { createHash } from "node:crypto";
 import { fixtureSearchEnv, fixtureSearchResponse } from "../../scripts/test-search-provider.mjs";
 import { createPrivateSkillPackage } from "../../shared/dist/private-skill-package.js";
 import { browser, origin } from "./helpers/private-mcp-auth.mjs";
-import { createPrivateMcpNativeFixture as fixture, skillId } from "./helpers/private-mcp-native.mjs";
+import { createPrivateMcpNativeFixture as fixture, skillId, wireUri as wire } from "./helpers/private-mcp-native.mjs";
 const markdown = "\uFEFF---\r\nname: 배포\r\ndescription: Deploy quartz services\r\nlicense: MIT\r\n" +
   "metadata:\r\n  소유자: synthetic\r\nallowed-tools: Read\r\ncustom: [원문, 3]\r\n---\r\nExact 원문 bytes.\r\n";
 const packet = (body = markdown, files = []) => createPrivateSkillPackage([
   { path: "SKILL.md", mediaType: "text/markdown", bytes: new TextEncoder().encode(body) }, ...files,
 ]);
-const wire = value => `skill://private/${skillId}/${value.manifestDigest}/SKILL.md`;
 function completed(response) {
   assert.equal(response.status, 200);
   assert.equal(response.body.error, undefined);

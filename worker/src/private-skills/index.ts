@@ -36,7 +36,10 @@ const searchSchema = z.strictObject({
   query: z.string().max(4096), mode: z.enum(["discovery", "automatic", "explicit"]),
   limit: z.number().int().min(1).max(50),
 }).readonly();
-const resourceSchema = z.strictObject({ uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH) }).readonly();
+const resourceSchema = z.strictObject({
+  uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH),
+  name: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH).optional(),
+}).readonly();
 const prefix = PRIVATE_SKILL_SERVICE_PREFIX;
 const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
 
@@ -318,8 +321,10 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         }
         throw error;
       }
-    } else if (resource) output = await readResource(store, resourceSchema.parse(await privateJson(request)).uri);
-    else {
+    } else if (resource) {
+      const { uri, name } = resourceSchema.parse(await privateJson(request));
+      output = await readResource(store, uri, name);
+    } else {
       const segments = path.split("/");
       const skillId = privateSkillIdSchema.parse(segments[1]);
       if (segments.length === 2 && method === "GET") output = await store.detail(skillId);
