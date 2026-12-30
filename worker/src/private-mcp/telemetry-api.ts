@@ -45,7 +45,7 @@ export async function privateMcpObservationRequest(
 }
 
 export async function recordMcpObservation(
-  request: Request, env: PrivateSkillsEnv, principal: PrivateSkillPrincipal,
+  request: Request, env: PrivateSkillsEnv, principal: PrivateSkillPrincipal, requestedAt: number,
 ): Promise<Response> {
   if (request.method !== "POST" || new URL(request.url).search !== "") {
     throw new PrivateSkillError(405, "method_not_allowed");
@@ -64,10 +64,10 @@ export async function recordMcpObservation(
         ...input.observation, candidates: input.observation.candidates.map(candidate => ({
           ...candidate, matched: [...candidate.matched],
         })),
-      });
+      }, requestedAt);
       break;
     case "read":
-      recorded = await recordMcpRead(contentEnv, input.context, input.observation);
+      recorded = await recordMcpRead(contentEnv, input.context, input.observation, requestedAt);
       break;
     default: {
       const exhaustive: never = input;

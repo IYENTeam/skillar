@@ -48,7 +48,7 @@ ${loopback}</section>
 <label class="choice"><input type="checkbox" name="recordActivity" value="yes">
 <span><strong>이 연결의 활동도 기록하기</strong>
 <small>검색어와 읽은 자료 기록을 내 대시보드에 남겨요. 서버에서 읽을 수 있고 기본 30일 보관하며, 기기에서 올리는 기록과는 따로예요.</small></span></label>
-<p class="note">지금 로그인한 계정으로 허용해요. 연결은 나중에 해제할 수 있고, 해제해도 이미 남은 기록은 지워지지 않아요.</p>
+<p class="note">지금 로그인한 계정으로 허용해요. 연결은 나중에 해제할 수 있고, 해제하면 올라간 기록은 지워지지 않지만 개요 집계에서는 빠져요.</p>
 <div class="actions"><button class="primary" type="submit" name="decision" value="approve">비공개 스킬 읽기 허용</button>
 <button class="secondary" type="submit" name="decision" value="deny">연결 취소</button></div>
 </form></main><footer><a href="/skills/">내 스킬</a><a href="/login/">계정</a></footer>

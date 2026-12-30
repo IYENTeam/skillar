@@ -41,17 +41,99 @@ const prefix = PRIVATE_SKILL_SERVICE_PREFIX;
 const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** One actor per account, across generations, serializes the complete async operation. */
+const recordingTurnMs = 45_000;
+/** A save still running after this is answered as accepted, so no caller's time limit can cut it off. */
+const recordAnswerMs = 1_000;
+const unsavedPrefix = "mcp-unsaved:", unsavedCheckMs = 30_000;
+/** Cloudflare keeps an object in memory for one pending operation this long at most. */
+const unsavedLimitMs = 15 * 60_000;
+const observationKind = (body: ArrayBuffer | null) => {
+  try { return (JSON.parse(new TextDecoder().decode(body ?? undefined)) as { kind?: unknown }).kind === "read" ? "read" : "search"; }
+  catch { return "unknown"; }
+};
+
 export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
+  /** Recording takes its own turns: a slow save must not hold this account's searches and reads. */
+  private recording: Promise<unknown> = Promise.resolve();
+  /** Saves this instance answered as accepted and has not finished, with when it did. */
+  private readonly unsaved = new Map<string, number>();
+  /** Outside blockConcurrencyWhile: a save cannot finish while the object is blocked waiting for it. */
+  private async recordingDone(): Promise<void> {
+    let turn: Promise<unknown>;
+    do { turn = this.recording; await turn; } while (turn !== this.recording);
+  }
+  /** An accepted save whose instance was reset, or which never settles, has nobody else to count it. */
+  async alarm(): Promise<void> {
+    let waiting = false;
+    for (const [key, kind] of await this.ctx.storage.list<string>({ prefix: unsavedPrefix })) {
+      const since = this.unsaved.get(key);
+      if (since !== undefined && Date.now() - since < unsavedLimitMs) { waiting = true; continue; }
+      console.warn("mcp_record_missed", kind, since === undefined ? "interrupted" : "unfinished");
+      this.unsaved.delete(key);
+      await this.ctx.storage.delete(key);
+    }
+    if (waiting) await this.ctx.storage.setAlarm(Date.now() + unsavedCheckMs);
+  }
+  private async record(request: Request): Promise<Response> {
+    // The record carries when the search or read asked for it, not when its turn to be saved came.
+    const requestedAt = Date.now();
+    // Read before queueing: a body left unread is lost once the caller has stopped waiting.
+    const body = request.method === "POST" ? await request.arrayBuffer() : null;
+    const held = new Request(request.url, { method: request.method, headers: request.headers, body });
+    const key = `${unsavedPrefix}${crypto.randomUUID()}`;
+    let accepted = false;
+    const previous = this.recording;
+    const turn = previous.then(async () => {
+      let response: Response, reason: string | undefined;
+      try { response = await this.dispatch(held, undefined, requestedAt); }
+      catch (error) {
+        const failure = error as { name?: string; code?: unknown };
+        console.error("mcp_observation_failed", failure.name, String(failure.code ?? ""));
+        reason = failure.name;
+        response = privateFailure(error);
+      }
+      // A caller told "accepted" cannot count this loss, so it is counted here.
+      // The alarm may have counted it already.
+      if (accepted && this.unsaved.delete(key)) {
+        if (!response.ok) console.warn("mcp_record_missed", observationKind(body), reason ?? `status_${response.status}`);
+        await this.ctx.storage.delete(key);
+      }
+      return response;
+    });
+    // A save that never settles gives up its turn, so later ones can still be recorded.
+    // Its time starts when its save does: time spent queueing must not let the next save overlap it.
+    this.recording = previous.then(() => new Promise(resolve => {
+      const release = setTimeout(resolve, recordingTurnMs);
+      void turn.finally(() => { clearTimeout(release); resolve(undefined); });
+    }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const early = await Promise.race([turn, new Promise<undefined>(resolve => {
+      timer = setTimeout(() => {
+        accepted = true;
+        this.unsaved.set(key, Date.now());
+        void this.ctx.storage.put(key, observationKind(body));
+        void this.ctx.storage.getAlarm().then(async at => {
+          if (at === null) await this.ctx.storage.setAlarm(Date.now() + unsavedCheckMs);
+        });
+        resolve(undefined);
+      }, recordAnswerMs);
+    })]);
+    clearTimeout(timer);
+    // The save goes on in this object, however long it takes.
+    return early ?? new Response(null, { status: 202, headers: privateHeaders });
+  }
   fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === mcpObservationPath) return this.record(request);
     const timing = this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" &&
       request.method === "POST" && new URL(request.url).pathname === `${prefix}/mcp/search`
       ? mcpSearchTiming(request.headers.get(mcpSearchTimingHeader), Date.now()) : undefined;
-    return this.ctx.blockConcurrencyWhile(async () => {
+    const run = () => this.ctx.blockConcurrencyWhile(async () => {
       timing?.mark("doEnteredAtMs");
       try { return await this.dispatch(request, timing); }
       catch (error) { return privateFailure(error); }
       finally { timing?.report(); }
     });
+    return new URL(request.url).pathname === `${prefix}/purge` ? this.recordingDone().then(run) : run();
   }
   /** Runs only on the one reserved instance that counts search failures for the whole Worker. */
   async searchFailed(stage: string): Promise<void> {
@@ -60,7 +142,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     }
     await countSearchFailure(this.ctx.storage, this.env, stage);
   }
-  private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>): Promise<Response> {
+  private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>,
+    requestedAt = Date.now()): Promise<Response> {
     const purgeUrl = new URL(request.url);
     if (purgeUrl.origin === "https://activity.internal" && purgeUrl.pathname === `${prefix}/purge` &&
         request.method === "POST") {
@@ -84,7 +167,11 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     if (observation) {
       await requireAuthority(this.env, principal, "skills:read");
       admitPrivateSkill(this.ctx.storage, principal, "read");
-      const response = await recordMcpObservation(request, this.env, principal);
+      // A connection revoked while the save ran is refused even when the save failed for that reason.
+      const response = await recordMcpObservation(request, this.env, principal, requestedAt).catch(async (error: unknown) => {
+        await requireAuthority(this.env, principal, "skills:read");
+        throw error;
+      });
       await requireAuthority(this.env, principal, "skills:read");
       return response;
     }

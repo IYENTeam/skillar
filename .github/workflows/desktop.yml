@@ -25,17 +25,20 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-latest
+    # Pull requests build for Intel: Apple silicon runners are often never assigned (IYEN-336).
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 30
+    env:
+      SIDECAR_TARGET: ${{ github.event_name == 'pull_request' && 'darwin-x64' || 'darwin-arm64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           shared: "true"
           theme: "true"
-      - run: bun run build && bun run build:sidecars darwin-arm64
+      - run: bun run build && bun run build:sidecars "$SIDECAR_TARGET"
         working-directory: local
-      - run: bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build:web && bun run build:sidecar darwin-arm64
+      - run: bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build:web && bun run build:sidecar "$SIDECAR_TARGET"
         working-directory: desktop
       - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
         working-directory: desktop/src-tauri
@@ -43,6 +46,6 @@ jobs:
         working-directory: desktop
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: skillar-desktop-darwin-arm64
+          name: skillar-desktop-${{ env.SIDECAR_TARGET }}
           path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
