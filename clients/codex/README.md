@@ -54,8 +54,9 @@ used here. The adapter reads three environment variables:
 
 If any of them is missing, `search_skills` returns an empty `skills` list and a
 `note` asking you to configure the provider. Each search sends `current_task`
-and `next_action` (or `query`), the mode, and the names and descriptions of the
-candidate skills to the provider. A request that takes more than 20 seconds
+and `next_action` (or `query`), the mode, and the names, descriptions and
+`when_to_use` values (first 500 characters) of the candidate skills to the
+provider. A request that takes more than 20 seconds
 fails, so pick a fast model.
 
 Codex does not pass your shell environment to stdio MCP servers. For the

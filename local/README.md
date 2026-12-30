@@ -60,8 +60,8 @@ Alternatively set all of `SKILLAR_SEARCH_BASE_URL`, `SKILLAR_SEARCH_MODEL` and `
 **daemon's** environment; a complete set takes precedence over the saved file. The background service does not read
 variables exported only in your shell.
 
-On every search, the task description and the names and descriptions of the candidate skills are sent to this
-endpoint. Your provider's pricing and data terms apply.
+On every search, the task description and the names, descriptions and `when_to_use` values (first 500 characters)
+of the candidate skills are sent to this endpoint. Your provider's pricing and data terms apply.
 
 ## What you get
 

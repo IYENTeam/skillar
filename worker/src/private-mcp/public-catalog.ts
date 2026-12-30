@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { frontmatterWhenToUse } from "../../../shared/search/skill-search.ts";
 import { canonicalUri, readResource, readSnapshot } from "../release-reader.ts";
 import { ReleaseError } from "../r2-objects.ts";
 
@@ -10,6 +11,7 @@ export async function publicSearchEntries(bucket: R2Bucket) {
     uri: `${publicSkillPrefix}${identity.commit}/${uri.slice("skill://".length)}`,
     name: frontmatter.name,
     description: frontmatter.description,
+    whenToUse: frontmatterWhenToUse(frontmatter),
     invocation: frontmatter["disable-model-invocation"] === true ? "explicit" as const : "automatic" as const,
     digest: resources.find(file => file.uri === uri)!.digest,
   }));

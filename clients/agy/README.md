@@ -62,9 +62,10 @@ MCP tool unless your permission settings already allow it.
 ## What is sent
 
 When the model searches, `current_task` and `next_action` go to the Skillar
-server, which sends them with candidate skill names and descriptions to your
-account's search provider. The rule tells the model to leave out secrets and
-conversation history; review what your task text may contain.
+server, which sends them with candidate skill names, descriptions and
+`when_to_use` values (first 500 characters) to your account's search provider.
+The rule tells the model to leave out secrets and conversation history; review
+what your task text may contain.
 
 ## Remove
 
