@@ -29,8 +29,8 @@ type TopSkill = { key: string; name: string; description: string; reads: number;
 type Catalog = ReadonlyMap<string, { name: string; description: string }>;
 const sessionKey = (session: RecentSession) => JSON.stringify([session.source, session.sessionId]);
 type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean; pending: boolean } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
-  | { kind: "mixed"; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
+type Result = { kind: "ready"; waiting: boolean; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
+  | { kind: "mixed"; waiting: boolean; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const topLimit = 3;
@@ -38,6 +38,7 @@ const dayMs = 86_400_000;
 const dayFormat = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", timeZone: KST_TIME_ZONE });
 type Period = "7" | "30" | "90";
 const PENDING_COUNT = "집계 중";
+const WAITING_NOTICE = "일부 기록은 아직 반영 전이에요. 반영되면 자동으로 더해져요.";
 const PENDING_EMPTY_NOTICE = "이전 활동을 집계하는 중이라 아직 표시할 기록이 없습니다.";
 
 /** Pending historical activity means a zero is not yet confirmed; nonzero values are shown as partial totals. */
@@ -86,33 +87,35 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
     profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
       counting.coverageBySource.get(JSON.stringify([deviceId, sourceDomain])) !== false);
   const hasCountingCoverage = counting.results.some(({ result }) => result.hasCoverage);
-  if (counting.hasPartial || (counting.results.length > 0 && active.some(source => source.availability === "awaiting-runtime"))) {
-    const full = active.filter(profile => profile.availability === "ready");
+  // A source that cannot be read in full is left out; it must not hide what the others have recorded.
+  const full = active.filter(profile => profile.availability === "ready");
+  const waiting = active.some(source => source.availability === "awaiting-runtime");
+  if (counting.hasPartial || (counting.results.length > 0 && waiting && full.length === 0)) {
     const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
     try {
       const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
       const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted, waiting };
     } finally {
       for (const source of sources) source.dispose();
     }
   }
-  if (!profiles.ingestEnabled || active.length === 0 || active.some(item => item.availability !== "ready")) {
+  if (!profiles.ingestEnabled || full.length === 0) {
     return { kind: "unavailable" };
   }
-  const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
+  const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
   try {
     const catalogRead: Promise<Catalog> = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
     const [result, recentPages, top, names] = await Promise.all([
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {
-        const { deviceId, sourceDomain } = active[index];
+        const { deviceId, sourceDomain } = full[index];
         const key = `${deviceId}:${sourceDomain}`.replaceAll("/", "_");
         const page = await source.sessionIndex.list({ activityWindow: window }, { limit: recentLimit }, signal);
         return page.sessions.map(session => ({ ...session, source: key }));
       })).catch(() => null),
-      readTopSkills(active, days, signal, catalogRead, expire),
+      readTopSkills(full, days, signal, catalogRead, expire),
       catalogRead.then(namesOf).catch(() => new Map<string, string>()),
     ]);
     const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
@@ -135,7 +138,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, result), waiting,
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -217,6 +220,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
         {current.historicalUpdated && <p>이전 활동 집계가 반영됐어요.</p>}
         <p>{formatWhen(current.checkedAt)} 조회 기준이에요. 이후 수신한 기록은 다음 조회에 반영돼요.</p>
       </>)}
+    {(result.kind === "mixed" || result.kind === "ready") && result.waiting && <p>{WAITING_NOTICE}</p>}
     {current.excluded && <p>집계 제외: 연결을 해제한 기기의 미집계 과거 기록은 반영되지 않아요.</p>}
   </>;
   return <section className="activity-overview kit" aria-labelledby="activity-overview-title">
