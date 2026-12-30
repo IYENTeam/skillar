@@ -7,6 +7,13 @@ import {
 } from "./private-mcp-auth.mjs";
 
 export const skillId = "1381f285-e3d8-49c2-9c51-228f1d852998";
+/** The address MCP gives out, and the earlier one it still accepts. */
+export const wireUri = (value, path = "SKILL.md", id = skillId) => {
+  const entry = value.contents.find(file => file.path === "SKILL.md");
+  const name = /^name: (.+?)\r?$/m.exec(Buffer.from(entry.body, "base64").toString())[1];
+  return `skill://private/${id}/sha256-${value.manifestDigest}/${encodeURIComponent(name)}/${path}`;
+};
+export const legacyUri = (value, path = "SKILL.md", id = skillId) => `skill://private/${id}/${value.manifestDigest}/${path}`;
 const version = "2026-07-28";
 const bundles = Promise.all(["../fixtures/private-mcp-native.ts", "../../src/private-mcp/resource-server.ts"].map(path =>
   build({ entryPoints: [new URL(path, import.meta.url).pathname], bundle: true, write: false,
