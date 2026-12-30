@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 
-export const origin = "https://skillar.sh";
+export const origin = process.env.SKILLAR_FIXTURE_ORIGIN ?? "https://skillar.sh";
 export const resource = `${origin}/mcp`;
 export const hash = value => createHash("sha256").update(value).digest("hex");
 export const browser = (account = "a", session = account) => ({
