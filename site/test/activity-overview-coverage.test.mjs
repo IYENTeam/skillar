@@ -562,7 +562,7 @@ for (const [availability, waits] of [["awaiting-runtime", true], ["local-only", 
       sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
     });
     t.after(() => { delete globalThis.__t10Cloud; });
-    t.mock.method(globalThis, "fetch", async path => {
+    t.mock.method(globalThis, "fetch", batched(async path => {
       if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
         schemaVersion: 1, ingestEnabled: true,
         devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2,
@@ -580,7 +580,7 @@ for (const [availability, waits] of [["awaiting-runtime", true], ["local-only", 
       if (path === "/api/dashboard/skill-usage") return usageBody("current", { 1: 3 });
       if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
       return new Response(null, { status: 404 });
-    });
+    }));
     const { container, dom } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
     await waitFor(dom, () => !container.textContent.includes("불러오는 중"), "overview");
     if (other === "alone") {
