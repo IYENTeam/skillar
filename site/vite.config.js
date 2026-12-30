@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import prefixSelector from 'postcss-prefix-selector';
@@ -7,8 +8,15 @@ import prefixSelector from 'postcss-prefix-selector';
 const localDashboardStyles = /[\\/]local[\\/]dashboard[\\/]styles\.css$/;
 const embedPrefix = '.dash-embed';
 
+// The pages that wait for a script before showing anything carry their own "could not load" notice.
+const bootGuard = {
+  name: 'boot-guard',
+  transformIndexHtml: html => html.replace('<!-- boot-guard -->',
+    () => `<script>\n${readFileSync(new URL('./src/boot-guard.js', import.meta.url), 'utf8')}</script>`),
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), bootGuard],
   build: {
     rollupOptions: {
       output: {
