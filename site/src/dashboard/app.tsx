@@ -122,9 +122,12 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const picked = useRef(false);
   const fromProfiles = emptyView === "skills";
   const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(fromProfiles ? readSettingsProfiles : readProfiles, "출처 읽기", signal, onUnauthorized);
-  // Only the sessions screen still asks for the device list: it needs the names and nothing else in the profiles answer has to wait for it.
-  const [listed, reloadDevices] = useLoad(fromProfiles ? noDevices : loadDevices, "기기 읽기", signal, onUnauthorized);
-  const devices = fromProfiles
+  // The sessions screen asks for the device list. The settings do only when the profiles read fails, so that
+  // the devices and their disconnect stay reachable while the activity service is not.
+  const listNeeded = !fromProfiles || profiles.status === "failed";
+  const [listed, reloadDevices] = useLoad(listNeeded ? loadDevices : noDevices, "기기 읽기", signal, onUnauthorized);
+  useEffect(() => { if (fromProfiles && profiles.status === "failed") reloadDevices(); }, [profiles.status]);
+  const devices = !listNeeded
     ? { ...profiles, data: profiles.data === null ? null : deviceStates(profiles.data), message: profiles.message.replace("출처 읽기", "기기 읽기") }
     : listed;
   const reload = () => {

@@ -3,7 +3,8 @@ import { dashboardPaths } from "../../../shared/dist/activity-dashboard.js";
 /** Reads the overview makes once per source. Those issued together leave as one request. */
 const grouped: ReadonlySet<string> = new Set([dashboardPaths.overview, dashboardPaths.sessions, dashboardPaths.skillUsage, dashboardPaths.activityCounts]);
 export const batchPath = "/api/dashboard/batch";
-export const batchLimit = 50;
+/** A Pages request may invoke at most 32 Workers, and each body invokes the activity service once. */
+export const batchLimit = 30;
 
 type Waiting = {
   readonly init: RequestInit;

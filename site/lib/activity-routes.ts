@@ -32,7 +32,8 @@ const deviceListSchema = z.array(z.strictObject({
 
 const batchSchema = z.strictObject({
   path: z.enum(["/api/dashboard/overview", "/api/dashboard/sessions", "/api/dashboard/skill-usage", "/api/dashboard/activity-counts"]),
-  bodies: z.array(z.unknown()).min(1).max(50),
+  // A request may invoke at most 32 Workers, and each body invokes the activity service once.
+  bodies: z.array(z.unknown()).min(1).max(30),
 });
 
 /**

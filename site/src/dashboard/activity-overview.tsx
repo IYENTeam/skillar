@@ -51,12 +51,12 @@ const namesOf = (catalog: Catalog): ReadonlyMap<string, string> => new Map([...c
 
 async function readTopSkills(profiles: DashboardProfiles["profiles"], days: number, signal: AbortSignal, catalogRead: Promise<Catalog>, expire: () => void): Promise<SkillRanking> {
   try {
-    const [usage, catalog] = await Promise.all([
-      Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
-        profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
-      }, signal, batchedFetch)))),
-      catalogRead,
-    ]);
+    // When both fail, the card reports the usage read: the order the answers arrive in must not choose the words.
+    catalogRead.catch(() => undefined);
+    const usage = await Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
+      profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
+    }, signal, batchedFetch))));
+    const catalog = await catalogRead;
     const names = namesOf(catalog);
     const byKey = new Map<string, TopSkill>();
     for (const result of usage) for (const { skillUri, agent: recorded, reads } of result.rows) {
@@ -112,8 +112,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
   const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire, fetch: batchedFetch }));
   try {
     const catalogRead: Promise<Catalog> = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
-    const [counting, result, recentPages, top, names] = await Promise.all([
-      countingRead,
+    const reads = Promise.all([
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {
         const { deviceId, sourceDomain } = active[index];
@@ -124,6 +123,10 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       readTopSkills(active, days, signal, catalogRead, expire),
       catalogRead.then(namesOf).catch(() => new Map<string, string>()),
     ]);
+    reads.catch(() => undefined);
+    // A failed count is reported first, as when it was read before everything else.
+    const counting = await countingRead;
+    const [result, recentPages, top, names] = await reads;
     const totals: Totals = { sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0 };
     const incompleteDays = new Set(counting.results.flatMap(({ result }) => result.incompleteDays ?? []));
     // Older Workers can report omissions without identifying the affected dates.

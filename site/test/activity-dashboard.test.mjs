@@ -460,6 +460,7 @@ test("a batched read answers each source as the single route would, and nothing 
   assert.deepEqual(answers.map(answer => answer.status), [single.status, 404, 400]);
   assert.equal(f.calls.length, before + 1);
   assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/commands", bodies: [body] })).status, 400);
+  assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: Array(31).fill(body) })).status, 400);
   assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { cookie: "" })).status, 401);
   assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { origin: "https://evil.example" })).status, 403);
 });

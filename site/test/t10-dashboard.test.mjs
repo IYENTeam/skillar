@@ -278,3 +278,18 @@ test("IYEN-326 settings and overview never ask for the device list or a per-devi
     assert.equal(paths.filter(path => path.startsWith(routes.devices)).length, 0);
   }
 });
+
+test("IYEN-326 settings read the device list on its own when the profiles read fails", async t => {
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    paths.push(String(url).split("?")[0]);
+    if (url === routes.session) return Response.json({ user });
+    if (String(url).split("?")[0] === routes.profiles) return Response.json({ error: "activity_unavailable" }, { status: 503 });
+    if (url === routes.devices) return Response.json({ devices: [{ deviceId: "kept-device", createdAt: 1, revokedAt: null, label: "남는 기기", lastUsedAt: null }] });
+    if (String(url).endsWith("/consent")) return Response.json({ version: 1, consent: { mode: "local-only" } });
+    return new Response(null, { status: 404 });
+  });
+  const { dom, container } = await mount(t, Dashboard, { signal });
+  await waitFor(dom, () => container.textContent.includes("기기 연결 해제"), "device card");
+  assert.equal(paths.filter(path => path === routes.devices).length, 1);
+});
