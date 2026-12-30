@@ -1,3 +1,4 @@
+import { mcpDevices } from "./mcp-devices.ts";
 import { z } from "zod";
 import {
   dashboardActivityCountsRequestSchema, dashboardActivityCountsResultSchema, dashboardActivityWindowSchema,
@@ -139,11 +140,13 @@ export async function dashboardRequest(
       `SELECT device_id, label, last_used_at FROM devices WHERE account_id=? AND revoked_at IS NULL`)
       .bind(principal.accountId).all();
     const byDevice = new Map((rows.results ?? []).map(row => [row["device_id"], row]));
+    const attached = query.get("mcp") === "1" ? await mcpDevices(env.ACCOUNTS, principal.accountId) : new Map<string, string>();
     return Response.json({
       ...profiles, ingestEnabled: profiles.ingestEnabled && env.ACTIVITY_INGEST_ENABLED === "true",
       devices: profiles.devices.map(device => {
-        const local = byDevice.get(device.deviceId);
-        return local === undefined ? device : { ...device, label: local["label"] ?? null, lastUsedAt: local["last_used_at"] ?? null };
+        const local = byDevice.get(device.deviceId), mcpConnectionId = attached.get(device.deviceId);
+        const named = local === undefined ? device : { ...device, label: local["label"] ?? null, lastUsedAt: local["last_used_at"] ?? null };
+        return mcpConnectionId === undefined ? named : { ...named, mcpConnectionId };
       }),
     }, { headers: noStore });
   }

@@ -1,3 +1,4 @@
+import { mcpDevices } from "./mcp-devices.ts";
 import { z } from "zod";
 import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths, disconnectAnswerSchema } from "../../shared/dist/activity-dashboard.js";
 import { AuthenticationError } from "./auth.ts";
@@ -132,7 +133,11 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
       created_at AS createdAt, revoked_at AS revokedAt,
       label AS label, last_used_at AS lastUsedAt FROM devices
       WHERE account_id=? ORDER BY device_id`).bind(principal.accountId).all();
-    return Response.json({ devices: deviceListSchema.parse(rows.results) }, { headers: noStore });
+    const attached = await mcpDevices(env.ACCOUNTS, principal.accountId);
+    return Response.json({ devices: deviceListSchema.parse(rows.results).map(device => {
+      const mcpConnectionId = attached.get(device.deviceId);
+      return mcpConnectionId === undefined ? device : { ...device, mcpConnectionId };
+    }) }, { headers: noStore });
   }
   const pendingRead = /^\/api\/devices\/pending\/([^/]+)$/.exec(path);
   if (pendingRead?.[1] !== undefined && request.method === "GET") {

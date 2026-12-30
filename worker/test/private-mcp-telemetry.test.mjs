@@ -199,8 +199,6 @@ for (const [name, sql] of Object.entries({
   unchecked: "UPDATE mcp_connections SET record_activity=0",
   readScope: `UPDATE mcp_connections SET scopes_json='["activity:record"]'`,
   recordScope: `UPDATE mcp_connections SET scopes_json='["skills:read"]'`,
-  localOnly: `UPDATE device_consents SET consent_json='{"mode":"local-only"}'`,
-  partialContent: `UPDATE device_consents SET consent_json=json_set(consent_json,'$.contentKinds',json('["query"]'))`,
 })) {
   test(`${name} primary authority rejects recording before storing content`, async t => {
     const f = await fixture(t);
@@ -250,3 +248,30 @@ for (const boundary of ["put", "get"]) {
       [{ sequence: 1, journal_through: 1 }]);
   });
 }
+
+for (const [name, sql] of Object.entries({
+  localOnly: `UPDATE device_consents SET consent_json='{"mode":"local-only"}'`,
+  partialContent: `UPDATE device_consents SET consent_json=json_set(consent_json,'$.contentKinds',json('["query"]'))`,
+})) {
+  test(`${name} consent records nothing without failing the search`, async t => {
+    const f = await fixture(t);
+    await f.accounts.prepare(sql).run();
+    assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: false } });
+    assert.deepEqual(await f.rows("SELECT * FROM tenant_fences"), []);
+    assert.deepEqual((await f.bucket.list()).objects, []);
+  });
+}
+
+test("recording resumes after the account switches it off and on again", async t => {
+  const f = await fixture(t);
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
+  const first = await f.accounts.prepare("SELECT consent_json FROM device_consents").first();
+  const grant = JSON.parse(first.consent_json);
+  const save = (version, consent) => f.accounts.prepare(`INSERT INTO device_consents
+    (account_id,device_id,generation,version,consent_json,granted_at_ms) VALUES ('account-a','device-a',1,?,?,?)`)
+    .bind(version, JSON.stringify(consent), Date.now()).run();
+  await save(2, { mode: "local-only" });
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: false } });
+  await save(3, { ...grant, version: 3, grantedAtMs: Date.now() });
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
+});

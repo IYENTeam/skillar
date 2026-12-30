@@ -56,6 +56,8 @@ export const dashboardDeviceSchema = z.strictObject({
   label: z.string().nullable().optional(), lastUsedAt: timestamp.nullable().optional(),
   // Absent while no disconnect was accepted.
   disconnect: deviceDisconnectSchema.exclude(["not_accepted"]).optional(),
+  // Set when the server made this device for an MCP connection; sent only to a page that asks with mcp=1.
+  mcpConnectionId: z.string().optional(),
 }).readonly();
 export const dashboardProfileSchema = dashboardSourceHeadSchema.unwrap().extend({
   availability: z.enum(["local-only", "metadata-only", "partial", "awaiting-runtime", "ready", "revoked"]),

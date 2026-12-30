@@ -229,3 +229,18 @@ test("logout between browser authentication and grant commit rejects the credent
   assert.equal(response.status, 401);
   assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 0);
 });
+
+test("devices made for MCP connections are marked so the screens can fold them into the connection", async t => {
+  const f = await fixture(t), session = await f.login("owner");
+  await f.request("/api/activity/status", { cookie: session.cookie });
+  const { account_id: accountId } = f.db.prepare("SELECT account_id FROM accounts").get();
+  for (const device of ["cli-device", "mcp-device"]) {
+    f.db.prepare("INSERT INTO devices (account_id,device_id,created_at,revoked_at) VALUES (?,?,?,NULL)").run(accountId, device, now);
+  }
+  f.db.prepare(`INSERT INTO mcp_connections(connection_id,account_id,auth_generation,device_id,kind,name,token_hash,
+    scopes_json,record_activity,created_at,expires_at) VALUES (?,?,1,'mcp-device','pat','agent',?,'["skills:read"]',0,?,?)`)
+    .run("11111111-1111-4111-8111-111111111111", accountId, "a".repeat(64), now, now + 3600);
+  const response = await f.request("/api/devices", { cookie: session.cookie });
+  assert.deepEqual((await response.json()).devices.map(device => [device.deviceId, device.mcpConnectionId]),
+    [["cli-device", undefined], ["mcp-device", "11111111-1111-4111-8111-111111111111"]]);
+});
