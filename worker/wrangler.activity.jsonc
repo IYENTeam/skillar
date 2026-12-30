@@ -3,6 +3,8 @@
   "name": "skillar-activity-foundation",
   "main": "./src/activity/report-worker.ts",
   "compatibility_date": "2026-09-03",
+  // D1 is in Seoul; run next to it instead of next to the caller, who may be an ocean away (IYEN-326).
+  "placement": { "region": "aws:ap-northeast-2" },
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": false,
