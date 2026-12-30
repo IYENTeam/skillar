@@ -276,3 +276,14 @@ test("one unassigned or deleted skill among many refuses the whole batch and lea
   assert.equal((await read(assigned)).status, 404);
   assert.deepEqual(await names(), [0, 1, 2, 4, 6, 7].map(n => `release-${n}`));
 });
+
+test("one batch carries the SKILL.md of a whole listing page of a hundred", async t => {
+  const f = await fixture(t), agent = await f.pat(), value = await packet(skillMd("release"));
+  assert.equal((await f.publish(value)).status, 200);
+  await f.assign(agent.connection.connectionId, value.manifestDigest);
+  const { principal } = (await f.authValidate(agent.token)).props;
+  const read = count => f.api("/resources/skill-files", "POST",
+    { uris: Array(count).fill(`skillar://private/${skillId}/${value.manifestDigest}/SKILL.md`) }, principal);
+  assert.equal((await read(100)).body.files.length, 100);
+  assert.equal((await read(101)).status, 400);
+});
