@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { fixture, browser } from "./helpers/activity-dashboard.mjs";
@@ -21,6 +22,9 @@ const origin = "https://skillar.sh";
 
 async function pages(t) {
   const f = await fixture(t);
+  const sql = await readFile(new URL("../../site/migrations/0006_mcp_connections.sql", import.meta.url), "utf8");
+  await f.accounts.batch(sql.replace(/^--.*$/gm, "").split(";").map(part => part.trim()).filter(Boolean)
+    .map(part => f.accounts.prepare(part)));
   await f.accounts.prepare("UPDATE devices SET label='laptop', last_used_at=7").run();
   const calls = { pages: 0, service: [] };
   const counted = { prepare(sql) { calls.pages += 1; return f.accounts.prepare(sql); } };
