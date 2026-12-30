@@ -41,7 +41,7 @@ const resourceSchema = z.strictObject({
   name: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH).optional(),
 }).readonly();
 const skillFilesSchema = z.strictObject({
-  uris: z.array(z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH)).min(1).max(50),
+  uris: z.array(z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH)).min(1).max(100),
 }).readonly();
 const prefix = PRIVATE_SKILL_SERVICE_PREFIX;
 const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
