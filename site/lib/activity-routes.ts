@@ -151,11 +151,13 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
     }, { headers: noStore });
   }
   if (path === "/api/devices" && request.method === "GET") {
-    const rows = await env.ACCOUNTS.prepare(`SELECT device_id AS deviceId,
-      created_at AS createdAt, revoked_at AS revokedAt,
-      label AS label, last_used_at AS lastUsedAt FROM devices
-      WHERE account_id=? ORDER BY device_id`).bind(principal.accountId).all();
-    const attached = await mcpDevices(env.ACCOUNTS, principal.accountId);
+    const [rows, attached] = await Promise.all([
+      env.ACCOUNTS.prepare(`SELECT device_id AS deviceId,
+        created_at AS createdAt, revoked_at AS revokedAt,
+        label AS label, last_used_at AS lastUsedAt FROM devices
+        WHERE account_id=? ORDER BY device_id`).bind(principal.accountId).all(),
+      mcpDevices(env.ACCOUNTS, principal.accountId),
+    ]);
     return Response.json({ devices: deviceListSchema.parse(rows.results).map(device => {
       const mcpConnectionId = attached.get(device.deviceId);
       return mcpConnectionId === undefined ? device : { ...device, mcpConnectionId };

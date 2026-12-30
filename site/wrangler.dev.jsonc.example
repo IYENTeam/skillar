@@ -3,7 +3,6 @@
   "name": "skillar-dev-web-pages",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-09-03",
-  "placement": { "mode": "smart" },
   "vars": {
     "PUBLIC_ORIGIN": "https://dev.skillar.sh",
     "DEV_QA_LOGIN_ENABLED": "true",
