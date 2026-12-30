@@ -27,6 +27,7 @@ export const dashboardPaths = {
 export const dashboardServicePaths = {
   disconnectHistoricalDevice: "/v1/activity/historical-projection/disconnect",
   profiles: "/v1/activity/dashboard/profiles",
+  sessionProfiles: "/v1/activity/dashboard/session-profiles",
   activityCounts: "/v1/activity/dashboard/activity-counts",
   evalCases: "/v1/activity/dashboard/eval-cases",
 } as const;
