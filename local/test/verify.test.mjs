@@ -76,5 +76,5 @@ test("runtime workflow gates integration behind read-only quick and unit checks"
 test("desktop validation runs in its own workflow limited to desktop-relevant paths", () => {
   const workflow = parse(readFileSync(new URL("../../.github/workflows/desktop.yml", import.meta.url), "utf8"));
   for (const trigger of [workflow.on.push, workflow.on.pull_request]) assert.ok(trigger.paths.includes("desktop/**"));
-  assert.equal(workflow.jobs.desktop["runs-on"], "macos-latest");
+  assert.equal(workflow.jobs.desktop["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}");
 });
