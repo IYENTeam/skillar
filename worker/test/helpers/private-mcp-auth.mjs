@@ -70,7 +70,8 @@ export async function createPrivateMcpAuthFixture(t, { workers = [], accounts = 
   const db = await runtime.getD1Database("ACCOUNTS");
   for (const name of ["0001_accounts.sql", "0002_activity_accounts.sql", "0003_activity_consent.sql",
     "0004_account_events.sql", "0005_private_skills.sql", "0006_mcp_connections.sql",
-    "0007_private_skill_retention.sql", "0013_agent_skill_shelf.sql"]) await migrate(db, name);
+    "0007_private_skill_retention.sql", "0008_activity_deletions.sql",
+    "0013_agent_skill_shelf.sql"]) await migrate(db, name);
   for (const account of accounts) {
     await db.batch([
       db.prepare("INSERT INTO users VALUES (?,?, 'Synthetic Google user','',0,0)")
