@@ -80,7 +80,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     const held = new Request(request.url, { method: request.method, headers: request.headers, body });
     const key = `${unsavedPrefix}${crypto.randomUUID()}`;
     let accepted = false;
-    const turn = this.recording.then(async () => {
+    const previous = this.recording;
+    const turn = previous.then(async () => {
       let response: Response, reason: string | undefined;
       try { response = await this.dispatch(held, undefined); }
       catch (error) {
@@ -98,10 +99,11 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       return response;
     });
     // A save that never settles gives up its turn, so later ones can still be recorded.
-    this.recording = new Promise(resolve => {
+    // Its time starts when its save does: time spent queueing must not let the next save overlap it.
+    this.recording = previous.then(() => new Promise(resolve => {
       const release = setTimeout(resolve, recordingTurnMs);
       void turn.finally(() => { clearTimeout(release); resolve(undefined); });
-    });
+    }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const early = await Promise.race([turn, new Promise<undefined>(resolve => {
       timer = setTimeout(() => {

@@ -124,3 +124,17 @@ for (const kind of ["search", "read"]) test(`IYEN-339: a connection revoked whil
   assert.match(JSON.stringify(response.body), /authorization expired/);
   assert.doesNotMatch(JSON.stringify(response.body), /trace_id|"contents"/);
 });
+
+// A turn's time limit must start when its save starts, not when it joins the queue.
+test("IYEN-339: queued saves that each take 30s are all recorded, one at a time", { timeout: 300_000 }, async t => {
+  const { logs, fault, calls, recorded } = await setup(t);
+  completed(await calls.search());
+  const before = await recorded();
+  await fault({ storeMs: 10_000 }); // a save writes to R2 three times
+  for (let i = 0; i < 6; i++) {
+    completed(await calls.search());
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+  }
+  await until(async () => await recorded() === before + 6, 230_000);
+  assert.deepEqual(logs.filter(line => line.includes("mcp_record_missed ")), []);
+});
