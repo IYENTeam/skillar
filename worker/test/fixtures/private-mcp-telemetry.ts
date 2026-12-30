@@ -12,9 +12,10 @@ const context = mcpContextSchema.parse({
     sessionId: null, tokenHash: "a".repeat(64), connectionId: "11111111-1111-4111-8111-111111111111" },
   recordActivity: true, clientName: "Synthetic MCP client",
 });
-const fenceSchema = z.enum(["connection", "device", "account", "generation", "consent", "scope", "record", "credential"]);
+const fenceSchema = z.enum(["connection", "device", "account", "generation", "consent", "scope", "record", "credential", "storage"]);
 type Fence = z.infer<typeof fenceSchema>;
 async function fence(env: Env, target: Fence) {
+  if (target === "storage") throw new Error("synthetic storage failure");
   const statements = {
     connection: "UPDATE mcp_connections SET revoked_at=1",
     device: "UPDATE devices SET revoked_at=1",

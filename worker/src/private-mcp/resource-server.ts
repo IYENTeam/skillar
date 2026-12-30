@@ -41,7 +41,7 @@ export default {
           const handler = createMcpHandler(() => {
             const verified = mcpContextSchema.parse(getMcpAuthContext()?.props);
             return createPrivateMcpServer(current, verified, authorizedRequest.headers.get("X-Skillar-Omo-Session-Id"),
-              authorizedRequest.headers.get("Skillar-Discovery-Version"));
+              authorizedRequest.headers.get("Skillar-Discovery-Version"), work => ctx.waitUntil(work));
           }, {
             route: "/mcp", allowedHostnames: [new URL(current.PUBLIC_ORIGIN).hostname],
             allowedOriginHostnames: [new URL(current.PUBLIC_ORIGIN).hostname],
