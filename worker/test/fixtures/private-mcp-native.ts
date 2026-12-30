@@ -51,7 +51,7 @@ export default {
       return Response.json({ set: true });
     }
     if (input.target === "purge" || input.target === "reset") {
-      const account = await env.ACCOUNTS.prepare("SELECT account_id accountId, generation FROM mcp_connections LIMIT 1")
+      const account = await env.ACCOUNTS.prepare("SELECT account_id accountId, auth_generation generation FROM accounts WHERE account_id IN (SELECT account_id FROM mcp_connections) LIMIT 1")
         .first<{ accountId: string; generation: number }>();
       if (account === null || env.PRIVATE_SKILL_CATALOG === undefined) throw new Error("no account");
       const stub = env.PRIVATE_SKILL_CATALOG.get(env.PRIVATE_SKILL_CATALOG.idFromName(account.accountId));

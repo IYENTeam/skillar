@@ -108,7 +108,9 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
         accepted = true;
         this.unsaved.set(key, Date.now());
         void this.ctx.storage.put(key, observationKind(body));
-        void this.ctx.storage.getAlarm().then(at => at ?? this.ctx.storage.setAlarm(Date.now() + unsavedCheckMs));
+        void this.ctx.storage.getAlarm().then(async at => {
+          if (at === null) await this.ctx.storage.setAlarm(Date.now() + unsavedCheckMs);
+        });
         resolve(undefined);
       }, recordAnswerMs);
     })]);
