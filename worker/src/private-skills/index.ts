@@ -75,6 +75,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     if (waiting) await this.ctx.storage.setAlarm(Date.now() + unsavedCheckMs);
   }
   private async record(request: Request): Promise<Response> {
+    // The record carries when the search or read asked for it, not when its turn to be saved came.
+    const requestedAt = Date.now();
     // Read before queueing: a body left unread is lost once the caller has stopped waiting.
     const body = request.method === "POST" ? await request.arrayBuffer() : null;
     const held = new Request(request.url, { method: request.method, headers: request.headers, body });
@@ -83,7 +85,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     const previous = this.recording;
     const turn = previous.then(async () => {
       let response: Response, reason: string | undefined;
-      try { response = await this.dispatch(held, undefined); }
+      try { response = await this.dispatch(held, undefined, requestedAt); }
       catch (error) {
         const failure = error as { name?: string; code?: unknown };
         console.error("mcp_observation_failed", failure.name, String(failure.code ?? ""));
@@ -140,7 +142,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     }
     await countSearchFailure(this.ctx.storage, this.env, stage);
   }
-  private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>): Promise<Response> {
+  private async dispatch(request: Request, pendingTiming: ReturnType<typeof mcpSearchTiming>,
+    requestedAt = Date.now()): Promise<Response> {
     const purgeUrl = new URL(request.url);
     if (purgeUrl.origin === "https://activity.internal" && purgeUrl.pathname === `${prefix}/purge` &&
         request.method === "POST") {
@@ -165,7 +168,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
       await requireAuthority(this.env, principal, "skills:read");
       admitPrivateSkill(this.ctx.storage, principal, "read");
       // A connection revoked while the save ran is refused even when the save failed for that reason.
-      const response = await recordMcpObservation(request, this.env, principal).catch(async (error: unknown) => {
+      const response = await recordMcpObservation(request, this.env, principal, requestedAt).catch(async (error: unknown) => {
         await requireAuthority(this.env, principal, "skills:read");
         throw error;
       });

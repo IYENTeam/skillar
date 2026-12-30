@@ -30,7 +30,7 @@ export class PrivateSkillCatalog extends Catalog {
   }
 }
 const envelope = z.strictObject({
-  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "fault", "purge", "reset"]), url: z.url(), method: z.string().default("POST"),
+  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "rows", "fault", "purge", "reset"]), url: z.url(), method: z.string().default("POST"),
   headers: z.record(z.string(), z.string()).default({}), body: z.string().optional(),
 });
 export default {
@@ -68,7 +68,7 @@ export default {
       return stub.fetch("https://activity.internal/v1/private-skills/purge", { method: "POST",
         headers: { "content-type": "application/json" }, body: JSON.stringify(account) });
     }
-    if (input.target === "observations") {
+    if (input.target === "observations" || input.target === "rows") {
       const batches = z.array(z.object({ account_id: accountIdSchema, generation: z.number(),
         device_id: deviceIdSchema, batch_id: z.string() })).parse((await env.ACTIVITY.prepare(
         `SELECT account_id,generation,device_id,batch_id FROM ingest_receipts
@@ -78,7 +78,8 @@ export default {
         kind: "device", accountId: row.account_id, generation: row.generation,
         shardId: "activity-00", deviceId: row.device_id, scopes: ["activity:read"],
       }, { sourceDomain: "mcp", batchId: row.batch_id })));
-      return Response.json(documents.flatMap(document => document.rows.filter(row => row.table === "events")));
+      return Response.json(documents.flatMap(document => document.rows
+        .filter(row => input.target === "rows" || row.table === "events")));
     }
     if (input.target === "cancel") {
       const probe = z.strictObject({ token: z.string(), uri: z.string() }).parse(JSON.parse(input.body ?? "{}"));

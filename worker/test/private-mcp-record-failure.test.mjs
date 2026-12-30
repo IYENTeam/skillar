@@ -127,14 +127,35 @@ for (const kind of ["search", "read"]) test(`IYEN-339: a connection revoked whil
 
 // A turn's time limit must start when its save starts, not when it joins the queue.
 test("IYEN-339: queued saves that each take 30s are all recorded, one at a time", { timeout: 300_000 }, async t => {
-  const { logs, fault, calls, recorded } = await setup(t);
+  const { f, logs, fault, calls, recorded } = await setup(t);
   completed(await calls.search());
   const before = await recorded();
   await fault({ storeMs: 10_000 }); // a save writes to R2 three times
+  const answered = [];
   for (let i = 0; i < 6; i++) {
-    completed(await calls.search());
+    completed(await (i < 5 ? calls.search() : calls.read()));
+    answered.push(Date.now());
     await new Promise(resolve => setTimeout(resolve, 3_000));
   }
   await until(async () => await recorded() === before + 6, 230_000);
+  // Each carries when it was asked for, not when its turn to be saved came, about 30s later per save ahead.
+  const rows = (await f.forward("rows", origin)).body;
+  const stamped = (table, column) => rows.filter(row => row.table === table).map(row => row.values[column]);
+  const times = stamped("events", "ts").slice(before);
+  assert.equal(times.length, 6);
+  times.forEach((time, i) => assert.ok(time <= answered[i] && time > answered[i] - 5_000, `save ${i}: ${answered[i] - time}ms`));
+  assert.deepEqual(stamped("loads", "created_at"), [times[5]]);
   assert.deepEqual(logs.filter(line => line.includes("mcp_record_missed ")), []);
+});
+
+test("IYEN-339: a session starts when its first search was asked for", { timeout: 120_000 }, async t => {
+  const { f, fault, calls, recorded } = await setup(t);
+  await fault({ storeMs: 5_000 });
+  completed(await calls.search());
+  const answered = Date.now();
+  await until(async () => await recorded() === 1, 60_000);
+  const rows = (await f.forward("rows", origin)).body;
+  const [session] = rows.filter(row => row.table === "sessions"), [event] = rows.filter(row => row.table === "events");
+  assert.equal(session.values.started_at, event.values.ts);
+  assert.ok(event.values.ts <= answered && event.values.ts > answered - 5_000);
 });
