@@ -109,6 +109,8 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview
             headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify(context.principal) },
             body: JSON.stringify({ ...observation, context: { ...context, observationIdentity: identity } }),
           }));
+          // Accepted: the save goes on in the account object, which counts it if it is lost.
+          if (response.status === 202) return undefined;
           if (response.ok) {
             z.strictObject({ recorded: z.boolean() }).parse(await response.json());
             return undefined;

@@ -80,6 +80,23 @@ test("IYEN-339: a slow save does not hold the next search of the same account", 
   await until(async () => await recorded() === before + 2, 40_000);
 });
 
+test("IYEN-339: a save that outlasts the reply still lands, and a late failure is counted once", { timeout: 90_000 }, async t => {
+  const { logs, fault, calls, recorded } = await setup(t);
+  completed(await calls.search());
+  const missed = () => logs.filter(line => line.includes("mcp_record_missed "));
+  const before = await recorded();
+  await fault({ storeMs: 3_000 });
+  completed(await calls.search());
+  await until(async () => await recorded() === before + 1, 40_000);
+  assert.deepEqual(missed(), []);
+  await fault({ storeMs: 3_000, storeFails: true });
+  completed(await calls.search());
+  await until(() => missed().length === 1);
+  assert.match(missed()[0], /mcp_record_missed search /);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  assert.equal(missed().length, 1);
+});
+
 for (const kind of ["search", "read"]) test(`IYEN-339: a connection revoked while the ${kind} is recorded is still refused`, async t => {
   const { fault, calls } = await setup(t);
   await fault({ mode: "revoke" });

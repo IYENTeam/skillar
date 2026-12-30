@@ -42,25 +42,48 @@ const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/
 
 /** One actor per account, across generations, serializes the complete async operation. */
 const recordingTurnMs = 45_000;
+/** A save still running after this is answered as accepted, so no caller's time limit can cut it off. */
+const recordAnswerMs = 1_000;
+const observationKind = (body: ArrayBuffer | null) => {
+  try { return (JSON.parse(new TextDecoder().decode(body ?? undefined)) as { kind?: unknown }).kind === "read" ? "read" : "search"; }
+  catch { return "unknown"; }
+};
 
 export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
   /** Recording takes its own turns: a slow save must not hold this account's searches and reads. */
   private recording: Promise<unknown> = Promise.resolve();
-  private record(request: Request): Promise<Response> {
+  private async record(request: Request): Promise<Response> {
+    // Read before queueing: a body left unread is lost once the caller has stopped waiting.
+    const body = request.method === "POST" ? await request.arrayBuffer() : null;
+    const held = new Request(request.url, { method: request.method, headers: request.headers, body });
+    let accepted = false;
     const turn = this.recording.then(async () => {
-      try { return await this.dispatch(request, undefined); }
+      let response: Response, reason: string | undefined;
+      try { response = await this.dispatch(held, undefined); }
       catch (error) {
         const failure = error as { name?: string; code?: unknown };
         console.error("mcp_observation_failed", failure.name, String(failure.code ?? ""));
-        return privateFailure(error);
+        reason = failure.name;
+        response = privateFailure(error);
       }
+      // A caller told "accepted" cannot count this loss, so it is counted here.
+      if (accepted && !response.ok) {
+        console.warn("mcp_record_missed", observationKind(body), reason ?? `status_${response.status}`);
+      }
+      return response;
     });
     // A save that never settles gives up its turn, so later ones can still be recorded.
     this.recording = new Promise(resolve => {
       const release = setTimeout(resolve, recordingTurnMs);
       void turn.finally(() => { clearTimeout(release); resolve(undefined); });
     });
-    return turn;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const early = await Promise.race([turn, new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { accepted = true; resolve(undefined); }, recordAnswerMs);
+    })]);
+    clearTimeout(timer);
+    // The save goes on in this object, however long it takes.
+    return early ?? new Response(null, { status: 202, headers: privateHeaders });
   }
   fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === mcpObservationPath) return this.record(request);
