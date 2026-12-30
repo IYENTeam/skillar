@@ -81,9 +81,12 @@ try {
       await page.goto(new URL('/#local', url).href);
       await q('localTitle').waitFor();
       await page.goto(url);
-      // Keyboard focus on a later scene's control scrolls the story to that scene.
+      // Seven sections that scroll like a document, and the address button of the last one is reachable by keyboard.
+      assert.equal(await page.locator('.stage').count(), 7);
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('.stage')].every((el, i) => Math.round(el.getBoundingClientRect().top + scrollY) === i * innerHeight)), true);
       await q('copy-address').focus();
-      await page.waitForFunction(() => document.querySelector('.s6').classList.contains('live'));
+      await page.waitForFunction(() => document.querySelector('#copy-address').getBoundingClientRect().bottom <= innerHeight);
+      await capture('last-section');
       await activate(q('copy-address'));
       await page.waitForFunction(() => document.querySelector('.said').textContent === '복사했어요');
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://skillar.sh/mcp');

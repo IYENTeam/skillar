@@ -1,21 +1,12 @@
-// One pure function: (scroll position, story time, stage size, drag offsets) -> nodes and edges.
+// One pure function: (scene, how far it has played, time, stage size, drag offsets) -> nodes and edges.
 import { AG, SK, SKILLS, JOBS, ASK } from './data.js'
 import { scene, isSmall, clamp, ease, seg, lerp } from './layout.js'
 
-// all times below are story seconds; main.js plays SPEED of them per real second
-export const SPEED = 1.5, LOOP = 12, INTRO = 0.7
+// all times below are seconds
+export const LOOP = 12, INTRO = 0.7
 const GAP = LOOP / JOBS.length
-// scroll plan in stage heights: how long each scene rests, how long the change to the next takes
-const HOLD = [0.147, 0.267, 0.5, 0.567, 0.4, 0.367, 0.3], MOVE = 0.333
-export const STARTS = HOLD.map((_, i) => HOLD.slice(0, i).reduce((a, b) => a + b + MOVE, 0))
-export const TOTAL = STARTS[6] + HOLD[6]
-
-export function where(s) {
-  let i = 6
-  while (i > 0 && s < STARTS[i]) i--
-  const into = s - STARTS[i]
-  return { i, q: clamp(into / HOLD[i]), m: i === 6 ? 0 : clamp((into - HOLD[i]) / MOVE) }
-}
+// how long each scene takes to play once; the first and last have only their repeating lines
+export const PLAY = [0, 3, 4.5, 6, 4.5, 3, 0]
 
 // springs written as plain functions of time, so a frame never depends on the one before
 export const settle = (t, f = 1.7, d = 7) => (t <= 0 ? 1 : Math.exp(-d * t) * Math.cos(f * 2 * Math.PI * t))
@@ -50,35 +41,10 @@ export function curve(a, b, port = 0) {
 }
 export const at = (p, t) => { const r = 1 - t; return [0, 1].map(c => r ** 3 * p[0][c] + 3 * r * r * t * p[1][c] + 3 * r * t * t * p[2][c] + t ** 3 * p[3][c]) }
 
-// what a node shows, as opposed to where it is: never blended with a side that is not visible
-const FACE = new Set(['c', 'd', 'r', 'v', 'l', 'w1', 'p', 'lb', 'ls'])
-const travel = t => ease(t) + 0.05 * Math.sin(clamp((t - 0.55) / 0.45) * Math.PI)
-function mix(a, b, m, W) {
-  const o = {}, ids = Object.keys(a)
-  ids.forEach((id, j) => {
-    let A = a[id], B = b[id]
-    // icons come and go at the edge nearest to them, never across the middle
-    const side = n => n.x + (n.x < W / 2 ? -1 : 1) * W * 0.12
-    if (AG.includes(id)) { if (A.o === 0 && B.o) A = { ...B, x: side(B), o: 0 }; else if (B.o === 0 && A.o) B = { ...A, x: side(A), o: 0 } }
-    const t = clamp(m * 1.2 - 0.2 * (j / ids.length)), e = travel(t), f = ease(t)
-    o[id] = { ...A }
-    for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) {
-      const x = A[k] ?? 0, y = B[k] ?? 0
-      o[id][k] = k === 'z' ? (m < 0.5 ? x : y)
-        : k === 'o' ? (y === 0 ? x * clamp(1 - m * 2.1) : x === 0 ? y * clamp(m * 2.6 - (id === 'hub' ? 0.55 : 0.75)) : lerp(x, y, f))
-        : FACE.has(k) || k === 'lit' || k === 'dim' ? (A.o === 0 ? y : B.o === 0 ? x : lerp(x, y, f))
-        : lerp(x, y, e)
-    }
-  })
-  return o
-}
-
-export function frame({ s, T, W, H, off, still }) {
-  let { i, q, m } = where(s)
-  if (still) { if (m > 0.5) { i++; q = 1 } m = 0; q = 1 }
-  const e = ease(m), small = isSmall(W, H)
-  let n = scene(i, W, H, q)
-  if (m > 0) n = mix(n, scene(i + 1, W, H, 0), m, W)
+export function frame({ i, q, T, W, H, off, still }) {
+  if (still) q = 1
+  const small = isSmall(W, H)
+  const n = scene(i, W, H, q)
 
   // drag and the pull of the pointer
   const lag = {}
@@ -100,8 +66,7 @@ export function frame({ s, T, W, H, off, still }) {
   }
 
   const E = {}, edge = (id, a, b, o, more, port) => { E[id] = { a, b, o, p: curve(n[a], n[b], port), ...more }; const l = lag[a]; if (l) { const p = E[id].p; p[1][0] += l[0]; p[1][1] += l[1]; p[2][0] += l[0] * 0.45; p[2][1] += l[1] * 0.45 } }
-  // lines fade out early in a change and return late, so they never whip across the screen
-  const show = k => (i === k ? 1 - clamp(m * 2.6) : i + 1 === k ? clamp(m * 2.6 - 1.6) : 0)
+  const show = k => (i === k ? 1 : 0)
   const bub = {}
   for (const id of AG) edge('p-' + id, id, 'pr', 0, {})
   edge('v-claude', 'claude', 'two', 0, {})
@@ -180,7 +145,7 @@ export function frame({ s, T, W, H, off, still }) {
     const hit = wobble((t - 1) * 0.55 + 0.02, 3, 7); A.sx = 1 - 0.13 * hit; A.sy = 1 - 0.17 * hit
     return { x: lerp(x, dock[0], k), y: lerp(y, dock[1], k), w, h, k: small ? 0.74 : u, z: 30, cw: C.w, ch: C.h, big: lerp(1, w / C.w, sine(g / 0.55)), pill: 1 - clamp(sine(g / 0.55) * 2.4 - 1.1), rot: -side * 5 * Math.sin(g * Math.PI), pop: 1 + 0.08 * hit }
   }
-  if (i === 1 || (i === 0 && m > 0)) n.pr.read = i === 1 ? q * 2 : 0
+  if (i === 1) n.pr.read = q * 2
   const s2 = show(2)
   if (s2) {
     const z = i === 2 ? q : 0
@@ -213,5 +178,5 @@ export function frame({ s, T, W, H, off, still }) {
   if (show(6) && !still) AG.forEach((id, j) => {
     const a = (T * 0.6 + j * 0.37) % 2, L = E['h-' + id]; L.beads = a < 0.62 ? [{ t: a / 0.62, r: small ? 0.6 : 0.85 }] : []; L.ring = clamp((a - 0.62) / 0.4)
   })
-  return { n, E, bub, i, q, m, e }
+  return { n, E, bub }
 }
