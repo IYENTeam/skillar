@@ -446,3 +446,21 @@ test("the event-details route checks the session, the device and the grant befor
   assert.equal(signedOut.status, 401);
   assert.equal(JSON.stringify(await signedOut.json()).includes("query"), false);
 });
+
+test("a batched read answers each source as the single route would, and nothing wider", async t => {
+  const f = await fixture(t);
+  await f.consent();
+  const body = { profile, requestId: crypto.randomUUID(), activityWindow: { fromMs: 1, toMs: 5 } };
+  const foreign = { ...body, profile: { ...profile, deviceId: "foreign-device" } };
+  const single = await f.request("/api/dashboard/overview", body);
+  const before = f.calls.length;
+  const response = await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body, foreign, { ...body, bogus: 1 }] });
+  assert.equal(response.status, 200);
+  const { answers } = await response.json();
+  assert.deepEqual(answers.map(answer => answer.status), [single.status, 404, 400]);
+  assert.equal(f.calls.length, before + 1);
+  assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/commands", bodies: [body] })).status, 400);
+  assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: Array(31).fill(body) })).status, 400);
+  assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { cookie: "" })).status, 401);
+  assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { origin: "https://evil.example" })).status, 403);
+});

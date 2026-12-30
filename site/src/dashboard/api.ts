@@ -150,11 +150,29 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
   return parsed.data.user === null ? { kind: "signed-out" } : { kind: "signed-in", user: parsed.data.user };
 }
 
-export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }, mcp = false): Promise<DashboardProfiles> {
+let primed: { readonly path: string; readonly answer: Promise<DashboardProfiles> } | null = null;
+
+function profilesPath(activityWindow: { fromMs: number; toMs: number } | undefined, mcp: boolean): string {
   const query = [mcp ? "mcp=1" : "", activityWindow === undefined ? "" : `fromMs=${activityWindow.fromMs}&toMs=${activityWindow.toMs}`]
     .filter(Boolean).join("&");
-  const path = query === "" ? routes.profiles : `${routes.profiles}?${query}`;
-  return call(path, dashboardProfilesSchema, { signal });
+  return query === "" ? routes.profiles : `${routes.profiles}?${query}`;
+}
+
+/** Starts the profiles read while the session is still being checked; the first matching read takes its answer. */
+export function primeProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }, mcp = false): void {
+  const path = profilesPath(activityWindow, mcp);
+  const answer = call(path, dashboardProfilesSchema, { signal });
+  // A refusal is reported by whoever takes the answer; signed out, nobody does.
+  answer.catch(() => undefined);
+  primed = { path, answer };
+}
+
+export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }, mcp = false): Promise<DashboardProfiles> {
+  const path = profilesPath(activityWindow, mcp);
+  if (primed?.path !== path) return call(path, dashboardProfilesSchema, { signal });
+  const { answer } = primed;
+  primed = null;
+  return answer;
 }
 
 export async function readDevices(signal?: AbortSignal): Promise<readonly DeviceRecord[]> {

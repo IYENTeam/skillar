@@ -30,6 +30,27 @@ const deviceListSchema = z.array(z.strictObject({
   label: z.string().nullable(), lastUsedAt: z.number().nullable(),
 }));
 
+const batchSchema = z.strictObject({
+  path: z.enum(["/api/dashboard/overview", "/api/dashboard/sessions", "/api/dashboard/skill-usage", "/api/dashboard/activity-counts"]),
+  // A request may invoke at most 32 Workers, and each body invokes the activity service once.
+  bodies: z.array(z.unknown()).min(1).max(30),
+});
+
+/**
+ * One request for the same read over many sources. Each body goes through the single route with the caller's own
+ * headers, so it is authenticated, checked and released exactly as if it had been sent alone.
+ */
+async function batchRequest(request: Request, env: ActivityEnv): Promise<Response> {
+  const { path, bodies } = batchSchema.parse(await readBody(request, 256 * 1024));
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  const answers = await Promise.all(bodies.map(async body => {
+    const answer = await activityRequest(new Request(new URL(path, request.url), { method: "POST", headers, body: JSON.stringify(body) }), env);
+    return { status: answer.status, body: await answer.json().catch(() => null) };
+  }));
+  return Response.json({ answers }, { headers: noStore });
+}
+
 async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   if (env.ACTIVITY_ENABLED !== "true") {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
@@ -121,6 +142,7 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   const principal = await browserPrincipal(request, env);
   if (principal === null) return activityError(401, "unauthorized");
   if (path === "/api/changes" || path.startsWith("/api/events/")) return eventRequest(request, env, principal);
+  if (path === "/api/dashboard/batch" && request.method === "POST") return batchRequest(request, env);
   if (path.startsWith("/api/dashboard/")) return dashboardRequest(request, env, principal);
   if (path === "/api/activity/status" && request.method === "GET") {
     return Response.json({

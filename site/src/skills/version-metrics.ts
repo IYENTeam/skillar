@@ -63,10 +63,10 @@ function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function post(path: string, body: object, signal: AbortSignal): Promise<unknown> {
+async function post(path: string, body: object, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetcher(path, {
       method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error",
       signal, headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
