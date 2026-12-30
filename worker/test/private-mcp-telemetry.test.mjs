@@ -199,8 +199,6 @@ for (const [name, sql] of Object.entries({
   unchecked: "UPDATE mcp_connections SET record_activity=0",
   readScope: `UPDATE mcp_connections SET scopes_json='["activity:record"]'`,
   recordScope: `UPDATE mcp_connections SET scopes_json='["skills:read"]'`,
-  localOnly: `UPDATE device_consents SET consent_json='{"mode":"local-only"}'`,
-  partialContent: `UPDATE device_consents SET consent_json=json_set(consent_json,'$.contentKinds',json('["query"]'))`,
 })) {
   test(`${name} primary authority rejects recording before storing content`, async t => {
     const f = await fixture(t);
@@ -248,5 +246,18 @@ for (const boundary of ["put", "get"]) {
     assert.equal((await f.rows("SELECT count(*) n FROM ingest_receipts"))[0].n, 1);
     assert.deepEqual(await f.rows("SELECT sequence,journal_through FROM device_streams"),
       [{ sequence: 1, journal_through: 1 }]);
+  });
+}
+
+for (const [name, sql] of Object.entries({
+  localOnly: `UPDATE device_consents SET consent_json='{"mode":"local-only"}'`,
+  partialContent: `UPDATE device_consents SET consent_json=json_set(consent_json,'$.contentKinds',json('["query"]'))`,
+})) {
+  test(`${name} consent records nothing without failing the search`, async t => {
+    const f = await fixture(t);
+    await f.accounts.prepare(sql).run();
+    assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: false } });
+    assert.deepEqual(await f.rows("SELECT * FROM tenant_fences"), []);
+    assert.deepEqual((await f.bucket.list()).objects, []);
   });
 }

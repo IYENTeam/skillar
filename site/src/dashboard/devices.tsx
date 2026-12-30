@@ -27,6 +27,7 @@ export type DeviceState = {
   readonly label: string | null; readonly lastUsedAt: number | null;
   readonly version: number; readonly consent: Consent;
   readonly disconnect?: DashboardDevice["disconnect"];
+  readonly mcpConnectionId?: string | undefined;
 };
 type Common = {
   readonly signal: AbortSignal;
@@ -240,7 +241,9 @@ export function DevicesSection({ devices, ingestEnabled, origin, settled, messag
         // 해제된 기기는 화면에 보이지 않는다(서버 응답·감사 기록은 그대로). 연결 화면(PR#125) 및
         // 권한 요약 필터(PR#127)와 같은 기준 — 오너 ts 1795047419.028379.
         // 이 화면에서 해제를 마친 기기만 완료 안내를 보여 주려고 그 자리에 남긴다.
-        const shown = devices.filter(device => disconnects.view(device).phase !== "completed" || disconnects.finished.includes(device.deviceId));
+        // MCP 연결에 딸린 기기는 연결 화면에서 연결 하나로 보인다.
+        const shown = devices.filter(device => device.mcpConnectionId === undefined &&
+          (disconnects.view(device).phase !== "completed" || disconnects.finished.includes(device.deviceId)));
         return shown.length === 0 ? (
           settled && <p className="note">이 계정에 연결된 기기가 아직 없습니다.</p>
         ) : (

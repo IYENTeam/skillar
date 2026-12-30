@@ -93,10 +93,10 @@ test("switching devices clears the previous consent draft and revoke confirmatio
     consentOpen: Boolean(nextConsent.open),
     contentChoices: byTag(nextConsent, "input").filter(field => field.type === "checkbox" && field.checked).length,
   }, { modes: ["local-only"], confirming: 0, revoke: 1, consentOpen: false, contentChoices: 0 });
-  assert.deepEqual(calls, [{ path: "/api/dashboard/profiles", method: "GET" }]);
+  assert.deepEqual(calls, [{ path: "/api/dashboard/profiles?mcp=1", method: "GET" }]);
 });
 
-async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf } = {}) {
+async function workspaceFixture(t, { query = "", response, phase = "ready", connection = {}, shelf, attached = [], consents = [] } = {}) {
   const previous = Object.fromEntries(["window", "location", "history"].map(key => [key, globalThis[key]]));
   const win = new EventTarget();
   win.location = new URL(`https://skillar.sh/connections/${query}`);
@@ -112,10 +112,16 @@ async function workspaceFixture(t, { query = "", response, phase = "ready", conn
   t.mock.method(globalThis, "fetch", async (path, init) => {
     if (path === "/api/mcp/skill-shelf") return shelf(path, init);
     if (path === "/api/skills") return Response.json({ revision: 0, skills: [] });
-    assert.equal(path, "/api/dashboard/profiles");
+    if (String(path).endsWith("/consent")) {
+      const body = JSON.parse(init.body);
+      consents.push([path, body]);
+      attached = attached.map(item => ({ ...item, consent: body.consent, consentVersion: body.baseVersion + 1 }));
+      return Response.json({ version: body.baseVersion + 1, consent: body.consent });
+    }
+    assert.equal(path, "/api/dashboard/profiles?mcp=1");
     return response ?? Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [],
       devices: [{ deviceId: device.deviceId, createdAt: device.createdAt, revokedAt: null,
-        consent: device.consent, consentVersion: 1 }],
+        consent: device.consent, consentVersion: 1 }, ...attached],
     });
   });
   const props = { model: { phase, connections }, operationMessage: "",
@@ -226,4 +232,27 @@ test("the cards keep the chosen order, by default and after a sort", async t => 
   assert.deepEqual(ids(), ["device:test", "active"]);
   await fixture.restore("https://skillar.sh/connections/?sort=created&direction=descending");
   assert.deepEqual(ids(), ["active", "device:test"]);
+});
+
+test("a device made for an MCP connection stays out of the list, and its recording is switched off from the connection", async t => {
+  const connectionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", deviceId = "mcp-device";
+  const css = globalThis.CSS;
+  globalThis.CSS = { escape: value => value };
+  const prototype = Object.getPrototypeOf(installFakeDom().body);
+  prototype.close = function () { this.open = false; };
+  prototype.show = function () { this.open = true; };
+  t.after(() => { globalThis.CSS = css; delete prototype.close; delete prototype.show; });
+  const consents = [];
+  const fixture = await workspaceFixture(t, { query: `?connection=${connectionId}`, consents,
+    connection: { connectionId, recordActivity: true },
+    attached: [{ deviceId, createdAt: now, revokedAt: null, consentVersion: 1, mcpConnectionId: connectionId,
+      consent: { mode: "managed-content", version: 1, grantedAtMs: now * 1000,
+        scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] },
+        serverProcessingAcknowledged: true, contentKinds: ["query"] } }],
+  });
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 끄기").length === 1, "recording control").catch(error => { console.log(fixture.container.textContent); throw error; });
+  assert.deepEqual(fixture.rows().map(row => byTag(row, "button")[0].getAttribute("data-id")), [connectionId, "device:test"]);
+  await act(() => buttonNamed(fixture.container, "활동 기록 끄기")[0].click());
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 끄기").length === 0, "recording off");
+  assert.deepEqual(consents, [[`/api/devices/${deviceId}/consent`, { baseVersion: 1, consent: { mode: "local-only" } }]]);
 });

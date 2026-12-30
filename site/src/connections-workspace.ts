@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Model } from "./mcp-connections";
 import { connectionStatus } from "./mcp-connections";
-import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDisabled, isUnauthorized } from "./dashboard/api";
+import { ACTIVITY_DISABLED_MESSAGE, readProfiles, describeFailure, isActivityDisabled, isUnauthorized, writeConsent } from "./dashboard/api";
 import { ConnectDevice, DeviceCard } from "./dashboard/devices";
 import { describeDisconnect, useDisconnects } from "./dashboard/disconnects";
 import type { DisconnectView } from "./dashboard/disconnects";
@@ -22,6 +22,7 @@ type Row = {
   readonly lastUsedAt?: number | null; readonly uploadAllowed?: boolean;
   readonly device?: DeviceState; readonly disconnect?: ReturnType<typeof describeDisconnect>;
   readonly mcp?: Model["connections"][number];
+  readonly attached?: DeviceState | undefined;
 };
 const kinds = ["기기", "OAuth", "개인 토큰"];
 // 해제된 기기·토큰은 화면에 보이지 않는다(서버 응답·감사 기록은 그대로). 상태 필터에도 없다.
@@ -41,7 +42,10 @@ const statusText = { active: "활성", expired: "만료", revoked: "해제됨" }
 // A device whose disconnect has not completed is still found under 활성.
 const facetStatus = (row: Row) => row.device && row.status !== "해제됨" ? "활성" : row.status;
 const method = (row: Row) => row.mcp?.kind === "oauth" ? "브라우저 승인" : row.mcp ? "토큰" : "기기";
-const activity = (row: Row, ingestEnabled: boolean) => (row.mcp?.recordActivity ?? (ingestEnabled && row.uploadAllowed)) ? "허용" : "꺼짐";
+// An MCP connection records only while its own choice and the consent of the device made for it both allow it.
+const recording = (row: Row) => row.mcp !== undefined && row.mcp.recordActivity &&
+  (row.attached === undefined || row.attached.consent.mode === "managed-content");
+const activity = (row: Row, ingestEnabled: boolean) => (row.mcp ? recording(row) : ingestEnabled && row.uploadAllowed) ? "허용" : "꺼짐";
 const expiryFormat = new Intl.DateTimeFormat("ko-KR", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: KST_TIME_ZONE,
 });
@@ -50,7 +54,7 @@ const deviceName = (device: DeviceState) => device.label?.trim() || `이름 없�
 
 export function connectionRows(model: Model, devices: readonly DeviceState[], now: number, view: (device: DeviceState) => DisconnectView): readonly Row[] {
   return [
-    ...devices.map(device => ({ device, disconnect: describeDisconnect(view(device)) })).map(({ device, disconnect }) => ({
+    ...devices.filter(device => device.mcpConnectionId === undefined).map(device => ({ device, disconnect: describeDisconnect(view(device)) })).map(({ device, disconnect }) => ({
       // 토큰 해시 대신 기기 이름(승인 시 저장된 label). 없으면 "이름 없음 · id 앞6"로 미제공을 명시.
       id: `device:${device.deviceId}`,
       name: deviceName(device),
@@ -62,6 +66,7 @@ export function connectionRows(model: Model, devices: readonly DeviceState[], no
     ...model.connections.map(mcp => ({
       id: mcp.connectionId, name: mcp.name, kind: mcp.kind === "oauth" ? "OAuth" : "개인 토큰",
       status: statusText[connectionStatus(mcp, now)], scope: "비공개 스킬 읽기", created: mcp.createdAt, mcp,
+      attached: devices.find(device => device.mcpConnectionId === mcp.connectionId),
     })),
   ];
 }
@@ -75,6 +80,32 @@ function readView() {
     status: query.has("status") ? query.getAll("status").filter(value => states.includes(value)) : ["활성"],
     sort: { column: query.get("sort") ?? "created", direction } satisfies TableSort,
   };
+}
+
+function RecordingOff({ device, signal, onChanged, onUnauthorized }: {
+  readonly device: DeviceState; readonly signal: AbortSignal;
+  readonly onChanged: () => void; readonly onUnauthorized: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const off = async () => {
+    setBusy(true);
+    setMessage("활동 기록을 끄는 중…");
+    try {
+      await writeConsent(device.deviceId, device.version, { mode: "local-only" }, signal);
+      setMessage("");
+      onChanged();
+    } catch (error) {
+      if (isUnauthorized(error)) onUnauthorized();
+      else setMessage(describeFailure(error, "활동 기록 끄기"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h("div", { className: "connection-recording" },
+    h("button", { type: "button", className: "button secondary", disabled: busy, onClick: () => void off() }, "활동 기록 끄기"),
+    h("p", { className: "note" }, "끄면 이 연결의 새 활동은 기록되지 않아요. 이미 올라간 기록은 지워지지 않아요."),
+    message && h("p", { className: "note", role: "status" }, message));
 }
 
 function RecentRemoval({ result }: { result: RemovalView }) {
@@ -137,7 +168,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
     const controller = new AbortController();
     signal.current = controller;
     setLoading(true);
-    void readProfiles(controller.signal).then(result => {
+    void readProfiles(controller.signal, undefined, true).then(result => {
       setDevices(result.devices.map(device => ({ ...device, version: device.consentVersion,
         label: device.label ?? null, lastUsedAt: device.lastUsedAt ?? null })));
       setIngestEnabled(result.ingestEnabled);
@@ -226,7 +257,7 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
     { id: "scope", label: "권한", value: row => row.mcp?.scopes.includes("skills:read") ? "스킬 읽기" : "—" },
     { id: "activity", label: "활동 기록", value: row => activity(row, ingestEnabled), render: row => h("span", {
       title: row.device ? describeConsent(row.device.consent)
-        : row.mcp?.recordActivity ? "검색과 스킬 읽기 활동을 기록합니다." : "검색과 스킬 읽기 활동을 기록하지 않습니다.",
+        : recording(row) ? "검색과 스킬 읽기 활동을 기록합니다." : "검색과 스킬 읽기 활동을 기록하지 않습니다.",
     }, activity(row, ingestEnabled)) },
     { id: "expires", label: "만료일", value: row => row.mcp?.expiresAt ?? 0,
       render: row => row.mcp?.expiresAt == null ? "—" : expiryFormat.format(row.mcp.expiresAt * 1000) },
@@ -324,9 +355,11 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
         ...(current.mcp ? [
           { label: "만료일", value: date(current.mcp.expiresAt) },
           { label: "권한", value: current.mcp.scopes.map(scope => h("code", { key: scope }, `${scope} `)) },
-          { label: "활동 기록", value: current.mcp.recordActivity ? "켜짐 · 검색과 읽기를 기록합니다." : "꺼짐" },
+          { label: "활동 기록", value: recording(current) ? "켜짐 · 검색과 읽기를 기록합니다." : "꺼짐" },
         ] : []),
       ] }),
+      current.attached && current.status === "활성" && recording(current) && h(RecordingOff, {
+        key: `recording-${current.id}`, device: current.attached, ...common }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled, disconnects }),
       selectedOAuth && current.status === "만료" && h("div", { role: "status", className: "note" },
         h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),

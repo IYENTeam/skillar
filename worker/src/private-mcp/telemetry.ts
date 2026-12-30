@@ -1,3 +1,5 @@
+import { contentKinds } from "../../../shared/activity-schema.ts";
+import { consentSchema } from "../../../shared/activity-consent.ts";
 import { z } from "zod";
 import type { McpObservationContext } from "../../../shared/mcp-auth.ts";
 import { contentRowSchema } from "../../../shared/activity-content.ts";
@@ -29,6 +31,15 @@ async function record(env: ContentEnv, context: McpObservationContext, observati
   readonly skillUri: string | null; readonly data: object; readonly manifestDigest?: string;
 }) {
   if (!context.recordActivity) return false;
+  // The account may have switched this connection's recording off; searching and reading must keep working.
+  const chosen = await env.ACCOUNTS.prepare(`SELECT consent_json FROM device_consents
+    WHERE account_id=? AND device_id=? AND generation=? ORDER BY version DESC LIMIT 1`)
+    .bind(context.principal.accountId, context.principal.deviceId, context.principal.generation)
+    .first<{ consent_json: string }>();
+  if (chosen !== null) {
+    const saved = consentSchema.parse(JSON.parse(chosen.consent_json));
+    if (saved.mode !== "managed-content" || contentKinds.some(kind => !saved.contentKinds.includes(kind))) return false;
+  }
   const consent = await requireMcpRecording(env, context);
   const principal = mcpIngestPrincipal(context), now = Date.now();
   const scope = { deviceId: principal.deviceId, projectId: `device:${principal.deviceId}`,

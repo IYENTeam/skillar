@@ -32,6 +32,7 @@ const deviceListSchema = z.object({
   devices: z.array(z.object({
     deviceId: z.string().min(1), createdAt: z.number().int(), revokedAt: z.number().int().nullable(),
     label: z.string().nullable(), lastUsedAt: z.number().int().nullable(),
+    mcpConnectionId: z.string().optional(),
   })),
 });
 const consentStateSchema = z.object({
@@ -149,9 +150,10 @@ export async function readSession(signal?: AbortSignal): Promise<SessionState> {
   return parsed.data.user === null ? { kind: "signed-out" } : { kind: "signed-in", user: parsed.data.user };
 }
 
-export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }): Promise<DashboardProfiles> {
-  const path = activityWindow === undefined ? routes.profiles :
-    `${routes.profiles}?fromMs=${activityWindow.fromMs}&toMs=${activityWindow.toMs}`;
+export function readProfiles(signal?: AbortSignal, activityWindow?: { fromMs: number; toMs: number }, mcp = false): Promise<DashboardProfiles> {
+  const query = [mcp ? "mcp=1" : "", activityWindow === undefined ? "" : `fromMs=${activityWindow.fromMs}&toMs=${activityWindow.toMs}`]
+    .filter(Boolean).join("&");
+  const path = query === "" ? routes.profiles : `${routes.profiles}?${query}`;
   return call(path, dashboardProfilesSchema, { signal });
 }
 
