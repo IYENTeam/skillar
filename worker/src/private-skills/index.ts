@@ -41,8 +41,29 @@ const prefix = PRIVATE_SKILL_SERVICE_PREFIX;
 const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** One actor per account, across generations, serializes the complete async operation. */
+const recordingTurnMs = 45_000;
+
 export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
+  /** Recording takes its own turns: a slow save must not hold this account's searches and reads. */
+  private recording: Promise<unknown> = Promise.resolve();
+  private record(request: Request): Promise<Response> {
+    const turn = this.recording.then(async () => {
+      try { return await this.dispatch(request, undefined); }
+      catch (error) {
+        const failure = error as { name?: string; code?: unknown };
+        console.error("mcp_observation_failed", failure.name, String(failure.code ?? ""));
+        return privateFailure(error);
+      }
+    });
+    // A save that never settles gives up its turn, so later ones can still be recorded.
+    this.recording = new Promise(resolve => {
+      const release = setTimeout(resolve, recordingTurnMs);
+      void turn.finally(() => { clearTimeout(release); resolve(undefined); });
+    });
+    return turn;
+  }
   fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === mcpObservationPath) return this.record(request);
     const timing = this.env.MCP_SEARCH_PROVIDER_DIAGNOSTICS === "1" &&
       request.method === "POST" && new URL(request.url).pathname === `${prefix}/mcp/search`
       ? mcpSearchTiming(request.headers.get(mcpSearchTimingHeader), Date.now()) : undefined;
@@ -69,6 +90,7 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
           await storedDeletion(this.env.ACCOUNTS, target) === null) {
         throw new PrivateSkillError(403, "account_not_revoked");
       }
+      await this.recording;
       createPrivateSkillSearch(this.ctx.storage).rebuild([]);
       await this.ctx.storage.deleteAll();
       return Response.json({ purged: true }, { headers: privateHeaders });
@@ -84,7 +106,11 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     if (observation) {
       await requireAuthority(this.env, principal, "skills:read");
       admitPrivateSkill(this.ctx.storage, principal, "read");
-      const response = await recordMcpObservation(request, this.env, principal);
+      // A connection revoked while the save ran is refused even when the save failed for that reason.
+      const response = await recordMcpObservation(request, this.env, principal).catch(async (error: unknown) => {
+        await requireAuthority(this.env, principal, "skills:read");
+        throw error;
+      });
       await requireAuthority(this.env, principal, "skills:read");
       return response;
     }

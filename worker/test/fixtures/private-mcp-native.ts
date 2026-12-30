@@ -11,19 +11,44 @@ import { onRequest as authRequest } from "../../../site/functions/auth/[[path]].
 import { onRequest as apiRequest } from "../../../site/functions/api/[[path]].ts";
 import resourceServer from "../../src/private-mcp/resource-server.ts";
 import type { McpResourceEnv } from "../../src/private-mcp/contracts.ts";
-export { PrivateSkillCatalog } from "../../src/private-skills/index.ts";
+import { PrivateSkillCatalog as Catalog } from "../../src/private-skills/index.ts";
 export { AccountHub } from "../../src/activity/account-hub.ts";
 
 type Env = ReportEnv & McpPagesEnv & McpResourceEnv & { readonly RESOURCE: Fetcher };
+/** What goes wrong with the next activity records; the request they belong to is left alone. */
+const fault = { mode: "none" as "none" | "unavailable" | "hang" | "slow" | "revoke", delayMs: 0, storeMs: 0 };
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+export class PrivateSkillCatalog extends Catalog {
+  constructor(ctx: DurableObjectState, env: ConstructorParameters<typeof Catalog>[1]) {
+    const bucket = env.ACTIVITY_RAW;
+    super(ctx, bucket === undefined ? env : { ...env, ACTIVITY_RAW: new Proxy(bucket, { get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (key === "put") return async (...args: unknown[]) => { await pause(fault.storeMs); return value.apply(target, args); };
+      return typeof value === "function" ? value.bind(target) : value;
+    } }) });
+  }
+}
 const envelope = z.strictObject({
-  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations"]), url: z.url(), method: z.string().default("POST"),
+  target: z.enum(["resource", "activity", "pages", "session", "web", "cancel", "observations", "fault"]), url: z.url(), method: z.string().default("POST"),
   headers: z.record(z.string(), z.string()).default({}), body: z.string().optional(),
 });
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (new URL(request.url).pathname !== "/__test/forward") return activityContentRequest(request, env);
+    if (new URL(request.url).pathname !== "/__test/forward") {
+      if (new URL(request.url).pathname === "/v1/private-mcp/observations") {
+        if (fault.mode === "unavailable") return Response.json({ error: "private_skills_unavailable" }, { status: 503 });
+        if (fault.mode === "hang") return new Promise<Response>(() => undefined);
+        if (fault.mode === "slow") await pause(fault.delayMs);
+        if (fault.mode === "revoke") await env.ACCOUNTS.prepare("UPDATE mcp_connections SET revoked_at=1").run();
+      }
+      return activityContentRequest(request, env);
+    }
     // Test-only canonical URL bridge; it is not an authentication shortcut in the resource Worker.
     const input = envelope.parse(await request.json());
+    if (input.target === "fault") {
+      Object.assign(fault, { mode: "none", delayMs: 0, storeMs: 0 }, JSON.parse(input.body ?? "{}"));
+      return Response.json({ set: true });
+    }
     if (input.target === "observations") {
       const batches = z.array(z.object({ account_id: accountIdSchema, generation: z.number(),
         device_id: deviceIdSchema, batch_id: z.string() })).parse((await env.ACTIVITY.prepare(

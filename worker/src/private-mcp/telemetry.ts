@@ -8,6 +8,7 @@ import type { Candidate } from "../../../shared/facts/types.ts";
 import type { ContentEnv } from "../activity/content-env.ts";
 import { acceptContentBatch } from "../activity/content-service.ts";
 import { commitRuntime } from "../activity/runtime-api.ts";
+import { findRuntime } from "../activity/runtime-store.ts";
 import { isOmoMcpClient } from "./observation-identity.ts";
 import {
   initializeMcpSource, mcpIngestPrincipal, mcpRecordingEnv, requireMcpRecording, uploadMcpContent,
@@ -85,13 +86,15 @@ async function record(env: ContentEnv, context: McpObservationContext, observati
   await acceptContentBatch(guarded, principal, { ...scope, schemaVersion: 2,
     sourceDomain: "mcp", generation: principal.generation, batchId, sequence,
     journal: { from: head.journal_through, through: revision }, metadataMutations: [], ...content });
+  // Runtime cuts number themselves: one that failed to commit after its content must not leave a gap for good.
+  const runtimeSequence = ((await findRuntime(env.ACTIVITY, principal, "mcp"))?.sequence ?? 0) + 1;
   const runtimeBatchId = crypto.randomUUID();
   const runtime = await uploadMcpContent(guarded, principal, {
     scope, batchId: runtimeBatchId, revision, value: { schemaVersion: 1, capturedAtMs: now,
       activeRequests: [], ingest: { accepted: sequence, rejected: 0, dropped: 0 }, tz: "UTC" },
   });
   await commitRuntime(guarded, principal, { ...scope, schemaVersion: 1, sourceDomain: "mcp",
-    generation: principal.generation, batchId: runtimeBatchId, sequence, sourceCut: revision,
+    generation: principal.generation, batchId: runtimeBatchId, sequence: runtimeSequence, sourceCut: revision,
     capturedAtMs: now, ...runtime });
   return true;
 }

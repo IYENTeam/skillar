@@ -86,12 +86,12 @@ function skillVersions(catalog: McpCatalog) {
 
 /** Fresh factory per exchange; only the native SDK parses and dispatches JSON-RPC. */
 export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext, omoSessionHeader: string | null = null,
-  discoveryHeader: string | null = null): McpServer {
+  discoveryHeader: string | null = null, defer?: (work: Promise<unknown>) => void): McpServer {
   // The new search answers from a model that only the listed accounts may use; everyone else is served as before.
   const newSearch = newSearchAccount(env.MCP_DISCOVERY_ACCOUNT_IDS, context.principal.accountId);
   const packPreview = newSearch && env.MCP_PACK_RECOMMENDATION_PREVIEW === "1";
   const recover = <T>(signal: AbortSignal, run: () => Promise<T>) => newSearch ? withRecovery(signal, run) : run();
-  const backend = mcpBackend(env, context, packPreview);
+  const backend = mcpBackend(env, context, packPreview, defer);
   const server = new McpServer({ name: "skillar", version: "0.2.0" }, {
     instructions: newSearch ? newSearchInstructions : instructions,
     // Per-request servers have no shared change-event bus; clients refresh by request.

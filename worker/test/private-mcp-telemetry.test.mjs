@@ -275,3 +275,16 @@ test("recording resumes after the account switches it off and on again", async t
   await save(3, { ...grant, version: 3, grantedAtMs: Date.now() });
   assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
 });
+
+// put 1 builds the source, 2 is the activity row, 3 the runtime cut: failing there leaves content ahead.
+for (let at = 1; at <= 3; at++) test(`IYEN-339: a record that fails at R2 put ${at} does not block the next one`, async t => {
+  const f = await fixture(t);
+  const failed = await f.send("/search", { observation: search, fence: "storage", at });
+  assert.equal(failed.status, 403, JSON.stringify(failed));
+  for (let again = 0; again < 2; again++) {
+    assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
+  }
+  const [stream] = await f.rows("SELECT sequence FROM device_streams");
+  const [runtime] = await f.rows("SELECT MAX(sequence) AS sequence,MAX(source_sequence) AS source FROM runtime_contexts");
+  assert.equal(runtime.source, stream.sequence);
+});

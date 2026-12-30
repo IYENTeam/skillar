@@ -29,11 +29,14 @@ export function storageUri(uri: string): string {
 }
 
 const searchPath = "/v1/private-skills/mcp/search";
+/** How long a finished search or read waits for its record, and how long the record itself may take. */
+const recordWaitMs = 1_500, recordTimeoutMs = 28_000;
 export class SearchToolError extends Error {}
 
 type ErrorMode = "default" | "contextualSearch" | "resourceRead";
 
-export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview: boolean) {
+export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview: boolean,
+  defer: (work: Promise<unknown>) => void = () => undefined) {
   async function call(path: string, signal: AbortSignal, input?: unknown, errorMode: ErrorMode = "default", discovery = false) {
     signal.throwIfAborted();
     const response = await env.ACTIVITY_SERVICE.fetch(new Request(`https://activity.internal${path}`, {
@@ -94,11 +97,39 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview
     } & ({ readonly kind: "search"; readonly observation: McpSearchObservation } |
       { readonly kind: "read"; readonly observation: McpReadObservation }), signal: AbortSignal) {
       if (!context.recordActivity) return;
+      signal.throwIfAborted();
       const { identity, ...observation } = input;
-      z.strictObject({ recorded: z.boolean() }).parse(await call(
-        "/v1/private-mcp/observations", signal, { ...observation,
-          context: { ...context, observationIdentity: identity } },
-      ));
+      // One line per lost record, with nothing of the request or the account in it.
+      const missed = (reason: string) => console.warn("mcp_record_missed", observation.kind, reason);
+      // Resolves to an error only when the connection is refused; a save that fails or lags never costs the result.
+      const saving = (async () => {
+        try {
+          const response = await env.ACTIVITY_SERVICE.fetch(new Request("https://activity.internal/v1/private-mcp/observations", {
+            method: "POST", signal: AbortSignal.timeout(recordTimeoutMs),
+            headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify(context.principal) },
+            body: JSON.stringify({ ...observation, context: { ...context, observationIdentity: identity } }),
+          }));
+          if (response.ok) {
+            z.strictObject({ recorded: z.boolean() }).parse(await response.json());
+            return undefined;
+          }
+          await response.body?.cancel();
+          missed(`status_${response.status}`);
+          if (response.status === 401 || response.status === 403) {
+            return new ProtocolError(ProtocolErrorCode.InternalError, "Private authorization expired");
+          }
+        } catch (error) {
+          missed(error instanceof Error ? error.name : "unknown");
+        }
+        return undefined;
+      })();
+      // Keeps the Worker alive for a save that outlasts the reply.
+      defer(saving);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const refused = await Promise.race([saving,
+        new Promise<undefined>(resolve => { timer = setTimeout(resolve, recordWaitMs); })]);
+      clearTimeout(timer);
+      if (refused !== undefined) throw refused;
     },
   };
 }
