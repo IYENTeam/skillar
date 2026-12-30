@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { DashboardDevice } from "../../../shared/dist/activity-dashboard.js";
+import type { DashboardDevice, DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import type { Consent } from "../../../shared/dist/activity-consent.js";
 import { createGrant, describeFailure, isUnauthorized, writeConsent } from "./api";
 import type { DeviceGrant } from "./api";
@@ -29,6 +29,13 @@ export type DeviceState = {
   readonly disconnect?: DashboardDevice["disconnect"];
   readonly mcpConnectionId?: string | undefined;
 };
+/** The profiles answer already holds every device with its latest consent. */
+export function deviceStates(profiles: DashboardProfiles): readonly DeviceState[] {
+  return profiles.devices.map(device => ({ ...device, label: device.label ?? null, lastUsedAt: device.lastUsedAt ?? null,
+    version: device.revokedAt === null ? device.consentVersion : 0,
+    consent: device.revokedAt === null ? device.consent : LOCAL_ONLY })).sort((a, b) => b.createdAt - a.createdAt);
+}
+
 type Common = {
   readonly signal: AbortSignal;
   readonly onChanged: () => void;

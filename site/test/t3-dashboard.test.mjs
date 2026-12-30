@@ -23,7 +23,7 @@ const workspace = container => all(container, node => node.getAttribute("class")
 for (const name of [user.name, ""]) {
   test(`signed-in dashboard supplies the shell account and native logout with name ${JSON.stringify(name)}`, async t => {
     // Given
-    t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+    t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
       Response.json(response([])) : Response.json({ devices: [] }));
     // When
     const { container } = await mount(t, SignedIn, { ...common, user: { ...user, name } });
@@ -44,7 +44,7 @@ for (const state of ["loading", "failed"]) {
   test(`${state} source guidance is the only panel before a source choice`, async t => {
     // Given
     const held = Promise.withResolvers();
-    t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+    t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
       state === "loading" ? held.promise : state === "failed" ?
         Response.json({ error: "dashboard_unavailable" }, { status: 503 }) : Response.json(response([])) :
       url === "/api/skills" ? Response.json({ revision: 1, skills: [] }) :
@@ -62,7 +62,7 @@ for (const state of ["loading", "failed"]) {
 
 test("no viewable source shows the empty skills view, not the removed onboarding block", async t => {
   // Given
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, common);
   // When: the empty skills view appears (owner ts 1795051070.800359: onboarding block removed)
@@ -85,7 +85,7 @@ for (const receivedAtMs of [null, profile.receivedAtMs]) {
     const consent = { mode: "metadata", version: 1, grantedAtMs: 1,
       scope: { deviceId: profile.deviceId, projectIds: ["project"], rootIds: [] },
       retention: { contentDays: 30, projectionDays: 30, backupDays: 30 } };
-    t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+    t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
       Response.json(response([{ ...profile, receivedAtMs, availability: "metadata-only" }])) :
       url === routes.consent(profile.deviceId) ? Response.json({ version: 1, consent }) :
         Response.json({ devices: [{ deviceId: profile.deviceId, createdAt: 1, revokedAt: null }] }));
@@ -101,7 +101,7 @@ for (const receivedAtMs of [null, profile.receivedAtMs]) {
 test("selected-source refresh failure exposes retry and stale facts without losing close focus", async t => {
   // Given
   let status = 200;
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     status === 200 ? Response.json(response([profile])) :
       Response.json({ error: "dashboard_unavailable" }, { status }) : Response.json({ devices: [] }));
   const props = { ...common, selected: profile };
@@ -130,7 +130,7 @@ test("a single live source opens its record automatically with links to its sess
   // Given
   globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, refresh() {} });
   t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
-    url === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
+    String(url).split("?")[0] === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, Dashboard, { signal });
   // When: no click — the only live source is selected automatically
   await waitFor(dom, () => all(container, node => node.id === "snapshot-title")[0], "auto-opened record");
@@ -150,7 +150,7 @@ test("the open record asks for its reports, and again for each rebuild", async t
     refresh() { for (const listener of listeners) listener.onRefresh?.(); },
     events(listener) { listeners.add(listener); return () => listeners.delete(listener); } });
   t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
-    url === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
+    String(url).split("?")[0] === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, Dashboard, { signal });
   await waitFor(dom, () => all(container, node => node.id === "snapshot-title")[0], "auto-opened record");
   assert.deepEqual(asked, ["sessions", "stats"]);
@@ -165,7 +165,7 @@ test("a source the user picks takes the focus to its record", async t => {
   globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, refresh() {} });
   const second = { ...profile, deviceId: "device-second", sourceDomain: "source/second" };
   t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
-    url === routes.profiles ? Response.json(response([profile, second])) : Response.json({ devices: [] }));
+    String(url).split("?")[0] === routes.profiles ? Response.json(response([profile, second])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, Dashboard, { signal });
   await waitFor(dom, () => buttonNamed(container, "기록 보기")[1], "two sources");
   // When
@@ -180,7 +180,7 @@ test("source loading transitions through failure and retry to explicit choice am
   const held = Promise.withResolvers();
   const second = { ...profile, deviceId: "device-second", sourceDomain: "source-second" };
   let reads = 0, selections = 0;
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     ++reads === 1 ? held.promise : Response.json(response([profile, second])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, { ...common, onSelect() { selections++; } });
   assert.equal(home(container)?.getAttribute("data-state"), "loading");
@@ -200,7 +200,7 @@ test("source loading transitions through failure and retry to explicit choice am
 
 test("successful empty or unavailable sources show the empty skills view instead of a picker", async t => {
   // Given
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([{ ...profile, availability: "metadata-only" }])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, common);
   // When
@@ -212,7 +212,7 @@ test("successful empty or unavailable sources show the empty skills view instead
 test("refreshed profile facts replace the originally selected snapshot facts", async t => {
   // Given
   let latest = profile;
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([latest])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, { ...common, selected: profile });
   await waitFor(dom, () => picker(container), "source read");
@@ -230,7 +230,7 @@ test("closing an auto-opened record restores focus to the reopened source picker
   // Given
   globalThis.__t10Cloud = () => ({ mode: "cloud", dispose() {}, refresh() {} });
   t.mock.method(globalThis, "fetch", async url => url === routes.session ? Response.json({ user }) :
-    url === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
+    String(url).split("?")[0] === routes.profiles ? Response.json(response([profile])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, Dashboard, { signal });
   await waitFor(dom, () => all(container, node => node.id === "snapshot-title")[0], "auto-opened record");
   const close = buttonNamed(container, "기록 닫기")[0];
@@ -254,7 +254,7 @@ const readyDevices = data => ({ status: "ready", data, message: "", technical: "
 test("revoked sources do not block auto-selection of the only live source", async t => {
   // Given: one live ready source plus revoked ones
   let selections = 0;
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([profile,
       { ...profile, deviceId: "device-old", sourceDomain: "source-old", availability: "revoked" },
       { ...profile, deviceId: "device-older", sourceDomain: "source-older", availability: "revoked" }])) :
@@ -269,7 +269,7 @@ test("revoked sources do not block auto-selection of the only live source", asyn
 test("a single live source that is not ready does not auto-select", async t => {
   // Given
   let selections = 0;
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([{ ...profile, availability: "awaiting-runtime" }])) : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, { ...common, onSelect() { selections++; } });
   // When
@@ -280,7 +280,7 @@ test("a single live source that is not ready does not auto-select", async t => {
 
 test("revoked sources are hidden by default and revealed by the toggle", async t => {
   // Given
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ?
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ?
     Response.json(response([profile,
       { ...profile, deviceId: "device-old", sourceDomain: "source-old", availability: "revoked" }])) :
     Response.json({ devices: [] }));
