@@ -10,6 +10,8 @@ const mcp = { connectionId: "test", name: "test", kind: "pat", createdAt: now - 
 const device = { deviceId: "test", createdAt: now - 20, revokedAt: null, version: 1, consent: { mode: "local-only" }, label: null, lastUsedAt: null };
 const connected = () => ({ phase: null, lookupFailed: false });
 
+const allKinds = [...(await import("../../shared/dist/activity-schema.js")).contentKinds];
+
 test("device and MCP identifiers cannot collide in a combined connection table", () => {
   // Given
   const model = { connections: [mcp] };
@@ -248,11 +250,17 @@ test("a device made for an MCP connection stays out of the list, and its recordi
     attached: [{ deviceId, createdAt: now, revokedAt: null, consentVersion: 1, mcpConnectionId: connectionId,
       consent: { mode: "managed-content", version: 1, grantedAtMs: now * 1000,
         scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] },
-        serverProcessingAcknowledged: true, contentKinds: ["query"] } }],
+        serverProcessingAcknowledged: true, contentKinds: allKinds } }],
   });
   await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 끄기").length === 1, "recording control").catch(error => { console.log(fixture.container.textContent); throw error; });
   assert.deepEqual(fixture.rows().map(row => byTag(row, "button")[0].getAttribute("data-id")), [connectionId, "device:test"]);
   await act(() => buttonNamed(fixture.container, "활동 기록 끄기")[0].click());
   await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 끄기").length === 0, "recording off");
   assert.deepEqual(consents, [[`/api/devices/${deviceId}/consent`, { baseVersion: 1, consent: { mode: "local-only" } }]]);
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 켜기").length === 1, "switch back");
+  await act(() => buttonNamed(fixture.container, "활동 기록 켜기")[0].click());
+  await waitFor(fixture.dom, () => buttonNamed(fixture.container, "활동 기록 끄기").length === 1, "recording on");
+  const [, { baseVersion, consent }] = consents.at(-1);
+  assert.deepEqual([baseVersion, consent.version, consent.mode, consent.contentKinds, consent.scope],
+    [2, 3, "managed-content", allKinds, { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }]);
 });

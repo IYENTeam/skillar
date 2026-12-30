@@ -9,6 +9,8 @@ import { ConnectDevice, DeviceCard } from "./dashboard/devices";
 import { describeDisconnect, useDisconnects } from "./dashboard/disconnects";
 import type { DisconnectView } from "./dashboard/disconnects";
 import type { DeviceState } from "./dashboard/devices";
+import { consentSchema } from "../../shared/dist/activity-consent.js";
+import { contentKinds } from "../../shared/dist/activity-schema.js";
 import { describeConsent } from "./dashboard/consent";
 import { FacetPanel, KeyValueGrid, PeekPanel, Pill, Skeleton, sortRows, usePeekSelection } from "./ui";
 import type { TableColumn, TableSort } from "./ui";
@@ -43,8 +45,10 @@ const statusText = { active: "활성", expired: "만료", revoked: "해제됨" }
 const facetStatus = (row: Row) => row.device && row.status !== "해제됨" ? "활성" : row.status;
 const method = (row: Row) => row.mcp?.kind === "oauth" ? "브라우저 승인" : row.mcp ? "토큰" : "기기";
 // An MCP connection records only while its own choice and the consent of the device made for it both allow it.
+const allowsRecords = (consent: DeviceState["consent"]) =>
+  consent.mode === "managed-content" && contentKinds.every(kind => consent.contentKinds.includes(kind));
 const recording = (row: Row) => row.mcp !== undefined && row.mcp.recordActivity &&
-  (row.attached === undefined || row.attached.consent.mode === "managed-content");
+  (row.attached === undefined || allowsRecords(row.attached.consent));
 const activity = (row: Row, ingestEnabled: boolean) => (row.mcp ? recording(row) : ingestEnabled && row.uploadAllowed) ? "허용" : "꺼짐";
 const expiryFormat = new Intl.DateTimeFormat("ko-KR", {
   year: "numeric", month: "2-digit", day: "2-digit", timeZone: KST_TIME_ZONE,
@@ -82,29 +86,38 @@ function readView() {
   };
 }
 
-function RecordingOff({ device, signal, onChanged, onUnauthorized }: {
-  readonly device: DeviceState; readonly signal: AbortSignal;
+/** The same consent the server saves when a connection is approved with recording. */
+const recordingConsent = (device: DeviceState) => consentSchema.parse({
+  mode: "managed-content", version: device.version + 1, grantedAtMs: Date.now(),
+  scope: { deviceId: device.deviceId, projectIds: [`device:${device.deviceId}`], rootIds: [] },
+  serverProcessingAcknowledged: true, contentKinds,
+});
+
+function RecordingSwitch({ on, device, signal, onChanged, onUnauthorized }: {
+  readonly on: boolean; readonly device: DeviceState; readonly signal: AbortSignal;
   readonly onChanged: () => void; readonly onUnauthorized: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const off = async () => {
+  const action = on ? "활동 기록 끄기" : "활동 기록 켜기";
+  const change = async () => {
     setBusy(true);
-    setMessage("활동 기록을 끄는 중…");
+    setMessage(on ? "활동 기록을 끄는 중…" : "활동 기록을 켜는 중…");
     try {
-      await writeConsent(device.deviceId, device.version, { mode: "local-only" }, signal);
+      await writeConsent(device.deviceId, device.version, on ? { mode: "local-only" } : recordingConsent(device), signal);
       setMessage("");
       onChanged();
     } catch (error) {
       if (isUnauthorized(error)) onUnauthorized();
-      else setMessage(describeFailure(error, "활동 기록 끄기"));
+      else setMessage(describeFailure(error, action));
     } finally {
       setBusy(false);
     }
   };
   return h("div", { className: "connection-recording" },
-    h("button", { type: "button", className: "button secondary", disabled: busy, onClick: () => void off() }, "활동 기록 끄기"),
-    h("p", { className: "note" }, "끄면 이 연결의 새 활동은 기록되지 않아요. 이미 올라간 기록은 지워지지 않아요."),
+    h("button", { type: "button", className: "button secondary", disabled: busy, onClick: () => void change() }, action),
+    h("p", { className: "note" }, on ? "끄면 이 연결의 새 활동은 기록되지 않아요. 이미 올라간 기록은 지워지지 않아요."
+      : "켜면 이 연결의 새 검색과 스킬 읽기를 다시 기록해요."),
     message && h("p", { className: "note", role: "status" }, message));
 }
 
@@ -358,8 +371,9 @@ export function ConnectionsWorkspace({ model, operationMessage, onUnauthorized, 
           { label: "활동 기록", value: recording(current) ? "켜짐 · 검색과 읽기를 기록합니다." : "꺼짐" },
         ] : []),
       ] }),
-      current.attached && current.status === "활성" && recording(current) && h(RecordingOff, {
-        key: `recording-${current.id}`, device: current.attached, ...common }),
+      // A connection approved without recording cannot be switched on here: its approval never allowed it.
+      current.attached && current.status === "활성" && current.mcp?.recordActivity && h(RecordingSwitch, {
+        key: `recording-${current.id}`, on: recording(current), device: current.attached, ...common }),
       current.device && h(DeviceCard, { ...common, key: current.device.deviceId, device: current.device, ingestEnabled, disconnects }),
       selectedOAuth && current.status === "만료" && h("div", { role: "status", className: "note" },
         h("p", null, "이 OAuth 연결이 만료되어 스킬을 배정하거나 해제할 수 없습니다."),

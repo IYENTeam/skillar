@@ -261,3 +261,17 @@ for (const [name, sql] of Object.entries({
     assert.deepEqual((await f.bucket.list()).objects, []);
   });
 }
+
+test("recording resumes after the account switches it off and on again", async t => {
+  const f = await fixture(t);
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
+  const first = await f.accounts.prepare("SELECT consent_json FROM device_consents").first();
+  const grant = JSON.parse(first.consent_json);
+  const save = (version, consent) => f.accounts.prepare(`INSERT INTO device_consents
+    (account_id,device_id,generation,version,consent_json,granted_at_ms) VALUES ('account-a','device-a',1,?,?,?)`)
+    .bind(version, JSON.stringify(consent), Date.now()).run();
+  await save(2, { mode: "local-only" });
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: false } });
+  await save(3, { ...grant, version: 3, grantedAtMs: Date.now() });
+  assert.deepEqual(await f.send("/search", { observation: search }), { status: 200, body: { saved: true } });
+});
