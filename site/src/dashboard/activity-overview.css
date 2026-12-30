@@ -107,3 +107,11 @@
   .dashboard-top-tabs.hosted-screen .kit .k-first__start { margin-top: 16px; padding: 24px 18px; }
   .dashboard-top-tabs.hosted-screen .kit .activity-overview__shelf h2 a { min-height: 44px; }
 }
+/* Nobody to show on the left: the shelf takes that place instead of leaving it empty. */
+@media (min-width: 701px) {
+  .dashboard-top-tabs.hosted-screen .kit .activity-overview__stage[data-no-agents] { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); column-gap: 30px; }
+  .dashboard-top-tabs.hosted-screen .kit .activity-overview__stage[data-no-agents] > .activity-overview__recent { grid-column: auto; margin: 0; }
+}
+@media (max-width: 700px) {
+  .dashboard-top-tabs.hosted-screen .kit .activity-overview__stage[data-no-agents] { grid-template-columns: minmax(0, 1fr); }
+}
