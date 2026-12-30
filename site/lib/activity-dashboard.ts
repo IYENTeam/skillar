@@ -54,8 +54,11 @@ const sessionRoutes = [
 const sessionRoute = (path: string) => sessionRoutes.find(route => route.path === path);
 
 async function ownedConsent(env: ActivityEnv, principal: BrowserPrincipal, profile: DashboardSource) {
-  const owned = await sourceNamespace(principal, { ...profile, sourceId: "dashboard" }, env.ACCOUNTS);
-  return owned === null ? null : currentDeviceConsent(env, { ...principal, deviceId: profile.deviceId });
+  const [owned, saved] = await Promise.all([
+    sourceNamespace(principal, { ...profile, sourceId: "dashboard" }, env.ACCOUNTS),
+    currentDeviceConsent(env, { ...principal, deviceId: profile.deviceId }),
+  ]);
+  return owned === null ? null : saved;
 }
 
 /** The private service sees only server-created identity, never browser credentials. */
@@ -98,13 +101,15 @@ async function release(
   const body: unknown = await response.json();
   const result = response.ok && schema === serviceSessionEventDetailResultSchema
     ? await resolveEventDetail(request, env, body) : undefined;
-  const current = await browserPrincipal(request, env);
+  // Both are asked at once; neither answer is used unless the session one still names the same caller.
+  const [current, consent] = await Promise.all([
+    browserPrincipal(request, env), profile === undefined ? null : ownedConsent(env, principal, profile),
+  ]);
   if (current === null || current.accountId !== principal.accountId ||
       current.generation !== principal.generation || current.sessionId !== principal.sessionId) {
     return activityError(401, "unauthorized");
   }
   if (profile !== undefined) {
-    const consent = await ownedConsent(env, current, profile);
     if (consent === null) return activityError(404, "not_found");
     if (consent.version !== consentVersion) return activityError(409, "consent_conflict");
   }
@@ -132,15 +137,17 @@ export async function dashboardRequest(
     });
     const response = await service(env, principal, dashboardServicePaths.profiles,
       { disconnects: true, ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}) });
-    const checked = await release(request, env, principal, response, dashboardProfilesSchema);
+    // core-minimum C: 기기 이름·최근 사용은 D1 devices가 원천이다(활동 서비스 변경 없이 제공).
+    const [checked, rows, attached] = await Promise.all([
+      release(request, env, principal, response, dashboardProfilesSchema),
+      env.ACCOUNTS.prepare(
+        `SELECT device_id, label, last_used_at FROM devices WHERE account_id=? AND revoked_at IS NULL`)
+        .bind(principal.accountId).all(),
+      query.get("mcp") === "1" ? mcpDevices(env.ACCOUNTS, principal.accountId) : new Map<string, string>(),
+    ]);
     if (!checked.ok) return checked;
     const profiles = dashboardProfilesSchema.parse(await checked.json());
-    // core-minimum C: 기기 이름·최근 사용은 D1 devices가 원천이다(활동 서비스 변경 없이 제공).
-    const rows = await env.ACCOUNTS.prepare(
-      `SELECT device_id, label, last_used_at FROM devices WHERE account_id=? AND revoked_at IS NULL`)
-      .bind(principal.accountId).all();
     const byDevice = new Map((rows.results ?? []).map(row => [row["device_id"], row]));
-    const attached = query.get("mcp") === "1" ? await mcpDevices(env.ACCOUNTS, principal.accountId) : new Map<string, string>();
     return Response.json({
       ...profiles, ingestEnabled: profiles.ingestEnabled && env.ACTIVITY_INGEST_ENABLED === "true",
       devices: profiles.devices.map(device => {

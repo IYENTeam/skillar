@@ -464,3 +464,34 @@ test("a batched read answers each source as the single route would, and nothing 
   assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { cookie: "" })).status, 401);
   assert.equal((await f.request("/api/dashboard/batch", { path: "/api/dashboard/overview", bodies: [body] }, { origin: "https://evil.example" })).status, 403);
 });
+
+// Each step in a chain costs a round trip to D1 in Seoul from wherever Pages runs (IYEN-326).
+test("dashboard reads ask D1 for as few things one after another as they can", async t => {
+  const f = await fixture(t);
+  await f.consent();
+  let longest = 0;
+  const step = async work => {
+    const own = longest + 1;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const result = await work();
+    longest = Math.max(longest, own);
+    return result;
+  };
+  const wrap = statement => ({
+    bind: (...values) => wrap(statement.bind(...values)),
+    first: (...args) => step(() => statement.first(...args)),
+    all: () => step(() => statement.all()),
+    run: () => step(() => statement.run()),
+  });
+  const accounts = f.env.ACCOUNTS, service = f.env.ACTIVITY_SERVICE;
+  f.env.ACCOUNTS = { prepare: sql => wrap(accounts.prepare(sql)) };
+  f.env.ACTIVITY_SERVICE = { fetch: request => step(() => service.fetch(request)) };
+  const chain = async (...args) => { longest = 0; await f.request(...args); return longest; };
+  const body = { profile, requestId: crypto.randomUUID() };
+  // session, owner and consent, service, session and consent again
+  assert.equal(await chain("/api/dashboard/overview", { ...body, days: 7 }), 4);
+  // session, devices
+  assert.equal(await chain("/api/devices"), 2);
+  // session, service, session again
+  assert.equal(await chain("/api/dashboard/profiles"), 3);
+});
