@@ -178,7 +178,8 @@ test("IYEN-141: MCP search offers the model only what the connection was assigne
   const next = await packet("---\nname: deploy\ndescription: Unapproved next version\n---\nNext body\n");
   assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
   await search("quartz");
-  assert.deepEqual(offered.at(-1).map(c => c.description).sort(), ["Public quartz guide", "Unassigned quartz secret"]);
+  // The assigned version stands for the public skill of the same name (IYEN-369).
+  assert.deepEqual(offered.at(-1).map(c => c.description), ["Unassigned quartz secret"]);
 });
 
 test("IYEN-141: a match only among unassigned skills answers like no match at all", async t => {
