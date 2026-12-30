@@ -1,6 +1,5 @@
-/* The landing scroll story (IYEN-280): the approved 1.5x landing stylesheet scoped
+/* The landing sections (IYEN-280, IYEN-382): the approved landing stylesheet scoped
    to .stage, with its token values from tokens.css and extra.css. */
-#home { height: calc(var(--total, 13) * 100svh + 100svh); }
 .stage {
   --font: Pre, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --ground-quiet: light-dark(#f7f8f9, #0f1215);
@@ -28,8 +27,8 @@
   :focus-visible { outline: 3px solid var(--hot); outline-offset: 3px; border-radius: 8px; }
   & .panel { border: 0; padding: 0; border-radius: 1.6em; }
   & .tile .word { font-size: calc(var(--s) * .13); text-align: center; color: #16191d; padding: 0 6%; }
-& .ground,& .ground i{position:absolute;inset:0}& .ground i{opacity:0}& .ground i:first-child{opacity:1}
-&{position:sticky;top:0;height:100svh;overflow:hidden}
+& .ground,& .ground i{position:absolute;inset:0}
+&{position:relative;height:100svh;overflow:hidden}
 & .ground::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 55% at 50% 62%,light-dark(#ffffffc7,#d587701a),transparent)}
 & .top{position:absolute;z-index:9;left:calc(56px*var(--u));right:calc(56px*var(--u));top:calc(30px*var(--u));display:flex;align-items:center;gap:28px;font-size:var(--text-button);font-weight:550}
 & .top .logo{font-size:34.5px;margin-right:auto;color:var(--logo-ink)}

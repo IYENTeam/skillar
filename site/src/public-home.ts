@@ -160,7 +160,7 @@ function render(moveFocus: boolean) {
   const changed = currentSection !== next;
   currentSection = next;
   for (const section of [home, connect, local]) section.hidden = section !== next;
-  // The scroll story carries its own menu; the guide pages use the plain bar.
+  // The landing page carries its own menu; the guide pages use the plain bar.
   header.hidden = next === home;
   element("backToTop").hidden = next !== home;
   if (changed || hash === "#home") {
