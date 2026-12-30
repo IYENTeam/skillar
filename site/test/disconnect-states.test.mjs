@@ -23,7 +23,7 @@ function server(t, { state = null } = {}) {
     label: name, lastUsedAt: null, ...(f.state === null ? {} : { disconnect: f.state }) });
   t.mock.method(globalThis, "fetch", async path => {
     if (path === `/api/devices/${deviceId}/revoke`) { f.posts++; return f.accept(); }
-    assert.equal(path, "/api/dashboard/profiles");
+    assert.equal(path.split("?")[0], "/api/dashboard/profiles");
     f.reads++;
     if (f.readFails) return Response.json({ error: "activity_unavailable" }, { status: 503 });
     return Response.json({ schemaVersion: 1, ingestEnabled: true, profiles: [], devices: [{ ...f.device(), consentVersion: 1, consent }] });
