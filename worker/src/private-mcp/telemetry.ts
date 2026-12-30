@@ -31,6 +31,11 @@ async function record(env: ContentEnv, context: McpObservationContext, observati
   readonly skillUri: string | null; readonly data: object; readonly manifestDigest?: string;
 }) {
   if (!context.recordActivity) return false;
+  // Temporary dev diagnosis: the step and timing of a failing observation, never its content.
+  const started = Date.now();
+  let step = "consent";
+  const at = (next: string) => { console.log("mcp_observation_step", step, Date.now() - started); step = next; };
+  try {
   // The account may have switched this connection's recording off; searching and reading must keep working.
   const chosen = await env.ACCOUNTS.prepare(`SELECT consent_json FROM device_consents
     WHERE account_id=? AND device_id=? AND generation=? ORDER BY version DESC LIMIT 1`)
@@ -46,7 +51,9 @@ async function record(env: ContentEnv, context: McpObservationContext, observati
     rootId: null, consentVersion: consent.version,
     range: { fromMs: consent.grantedAtMs, toMs: 8_640_000_000_000_000 }, backfill: null };
   const guarded = mcpRecordingEnv(env, context, scope);
+  at("source");
   await initializeMcpSource(guarded, context, scope);
+  at("head");
   const head = z.object({ sequence: z.number().int(), journal_through: z.number().int() }).parse(
     await env.ACTIVITY.prepare(`SELECT sequence,journal_through FROM device_streams
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain='mcp'`)
@@ -80,20 +87,31 @@ async function record(env: ContentEnv, context: McpObservationContext, observati
     trace_id: observation.traceId, uri: observation.skillUri,
     manifest_digest: observation.manifestDigest ?? "", resources_json: "[]", created_at: now }));
   const batchId = crypto.randomUUID();
+  at("content-upload");
   const content = await uploadMcpContent(guarded, principal, { scope, batchId, revision,
     value: { schemaVersion: 2, rows } });
+  at("content-accept");
   await acceptContentBatch(guarded, principal, { ...scope, schemaVersion: 2,
     sourceDomain: "mcp", generation: principal.generation, batchId, sequence,
     journal: { from: head.journal_through, through: revision }, metadataMutations: [], ...content });
+  at("runtime-upload");
   const runtimeBatchId = crypto.randomUUID();
   const runtime = await uploadMcpContent(guarded, principal, {
     scope, batchId: runtimeBatchId, revision, value: { schemaVersion: 1, capturedAtMs: now,
       activeRequests: [], ingest: { accepted: sequence, rejected: 0, dropped: 0 }, tz: "UTC" },
   });
+  at("runtime-commit");
   await commitRuntime(guarded, principal, { ...scope, schemaVersion: 1, sourceDomain: "mcp",
     generation: principal.generation, batchId: runtimeBatchId, sequence, sourceCut: revision,
     capturedAtMs: now, ...runtime });
+  at("done");
   return true;
+  } catch (error) {
+    const failure = error as { name?: string; code?: unknown; message?: string };
+    console.error("mcp_observation_failed", step, Date.now() - started, failure.name, String(failure.code ?? ""),
+      failure.name === "ZodError" ? "" : String(failure.message).slice(0, 300));
+    throw error;
+  }
 }
 
 export function recordMcpSearch(env: ContentEnv, context: McpObservationContext, observation: McpSearchObservation) {
