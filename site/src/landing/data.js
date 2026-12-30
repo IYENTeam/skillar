@@ -1,10 +1,10 @@
 // Swap a tool's picture or name here; `icon: null` shows the name on the tile instead.
 export const AGENTS = {
-  claude: { name: 'Claude Code', icon: null },
-  codex: { name: 'Codex', icon: null },
-  cursor: { name: 'Cursor', icon: null },
-  gemini: { name: 'Gemini CLI', icon: null },
-  openclaw: { name: 'OpenClaw', icon: null },
+  claude: { name: 'Claude Code', icon: '/home/agents/claude.svg' },
+  codex: { name: 'Codex', icon: '/home/agents/codex.svg' },
+  cursor: { name: 'Cursor', icon: '/home/agents/cursor.svg' },
+  gemini: { name: 'Gemini CLI', icon: '/home/agents/gemini.svg' },
+  openclaw: { name: 'OpenClaw', icon: '/home/agents/openclaw.svg' },
 }
 export const SKILLS = {
   frontend: { name: 'frontend-design', desc: '웹 인터페이스 설계와 구현' },
