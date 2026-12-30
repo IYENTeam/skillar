@@ -148,7 +148,7 @@ export function DraftEditor({ draft, idPrefix, busy, notes, onChange, showErrors
   const chooseFolder = () => folderInput.current?.click();
   const chooseFiles = () => filesInput.current?.click();
   return h("div", { className: "k-editor", "data-started": started },
-    h("input", { ref: folderInput, type: "file", disabled: busy, webkitdirectory: true, multiple: true, hidden: true, tabIndex: -1,
+    h("input", { ref: folderInput, type: "file", disabled: busy, webkitdirectory: "", multiple: true, hidden: true, tabIndex: -1,
       "aria-hidden": "true", onChange: picked }),
     h("input", { ref: filesInput, type: "file", disabled: busy, multiple: true, hidden: true, tabIndex: -1, "aria-hidden": "true", onChange: picked }),
     h("div", { className: "k-pick", hidden: started },
