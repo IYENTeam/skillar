@@ -489,7 +489,7 @@ test("dashboard reads ask D1 for as few things one after another as they can", a
   const chain = async (...args) => { longest = 0; await f.request(...args); return longest; };
   const body = { profile, requestId: crypto.randomUUID() };
   // session, owner and consent, service, session and consent again
-  assert.equal(await chain("/api/dashboard/overview", { ...body, days: 7 }), 4);
+  assert.equal(await chain("/api/dashboard/overview", { ...body, activityWindow: { fromMs: 1, toMs: 5 } }), 4);
   // session, devices
   assert.equal(await chain("/api/devices"), 2);
   // session, service, session again
