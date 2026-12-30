@@ -236,3 +236,43 @@ test("a reference whose name cannot be learned keeps its earlier address instead
   const down = await scripted(t, { catalog: () => undefined, search: planned });
   assert.equal((await down.tool("search_skills", task)).recommendation.uri, older);
 });
+
+test("skills/list reads a page of SKILL.md files together and answers as skills/get does", async t => {
+  const f = await fixture(t), agent = await f.pat();
+  // More skills than are read at the same time.
+  const ids = Array.from({ length: 8 }, (_, n) => `1381f285-e3d8-49c2-9c51-228f1d85300${n}`);
+  for (const [n, id] of ids.entries()) {
+    const value = await packet(skillMd(`deploy-${n}`));
+    assert.equal((await f.publish(value, null, undefined, id)).status, 200);
+    await f.assign(agent.connection.connectionId, value.manifestDigest, id);
+  }
+  const { skills } = completed(await f.mcp(agent.token, "skills/list"));
+  assert.deepEqual(skills.map(skill => skill.frontmatter.name), ids.map((_, n) => `deploy-${n}`));
+  for (const skill of skills) {
+    assert.deepEqual(completed(await f.mcp(agent.token, "skills/get", { uri: skill.uri })).skill, skill);
+  }
+});
+
+test("one unassigned or deleted skill among many refuses the whole batch and leaves the listing", async t => {
+  const f = await fixture(t), agent = await f.pat();
+  const ids = Array.from({ length: 8 }, (_, n) => `1381f285-e3d8-49c2-9c51-228f1d85301${n}`);
+  const values = [], heads = [];
+  for (const [n, id] of ids.entries()) {
+    values.push(await packet(skillMd(`release-${n}`)));
+    const published = await f.publish(values[n], null, undefined, id);
+    assert.equal(published.status, 200);
+    heads.push(published.body.skill.head);
+    if (n !== 3) await f.assign(agent.connection.connectionId, values[n].manifestDigest, id);
+  }
+  const { principal } = (await f.authValidate(agent.token)).props;
+  const read = indexes => f.api("/resources/skill-files", "POST",
+    { uris: indexes.map(n => `skillar://private/${ids[n]}/${values[n].manifestDigest}/SKILL.md`) }, principal);
+  const names = async () => completed(await f.mcp(agent.token, "skills/list")).skills.map(skill => skill.frontmatter.name);
+  const assigned = [0, 1, 2, 4, 5, 6, 7];
+  assert.equal((await read(assigned)).body.files.length, 7);
+  assert.equal((await read([0, 1, 2, 3, 4, 5, 6, 7])).status, 404);
+  assert.deepEqual(await names(), assigned.map(n => `release-${n}`));
+  assert.equal((await f.api(`/${ids[5]}`, "DELETE", { base: heads[5] })).status, 200);
+  assert.equal((await read(assigned)).status, 404);
+  assert.deepEqual(await names(), [0, 1, 2, 4, 6, 7].map(n => `release-${n}`));
+});

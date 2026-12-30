@@ -66,6 +66,20 @@ export async function requireAssignedVersion(store: PrivateSkillStore, skillId: 
   if (row === null) throw new PrivateSkillError(404, "not_found");
 }
 
+/** requireAssignedVersion for many versions in one query. */
+export async function requireAssignedVersions(store: PrivateSkillStore,
+  versions: readonly { readonly skillId: string; readonly digest: string }[]) {
+  const p = store.principal;
+  if (p.kind !== "mcp") return;
+  const rows = await store.env.ACCOUNTS.prepare(`SELECT skill_id,digest FROM agent_skill_assignments
+    WHERE account_id=? AND generation=? AND connection_id=?`)
+    .bind(p.accountId, p.generation, p.connectionId).all<{ skill_id: string; digest: string }>();
+  const assigned = new Set(rows.results.map(row => `${row.skill_id}/${row.digest}`));
+  if (versions.some(({ skillId, digest }) => !assigned.has(`${skillId}/${digest}`))) {
+    throw new PrivateSkillError(404, "not_found");
+  }
+}
+
 export async function mcpSearchAssignments(store: PrivateSkillStore) {
   const p = store.principal;
   if (p.kind !== "mcp") return null;

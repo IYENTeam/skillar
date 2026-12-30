@@ -17,7 +17,7 @@ import { privateFailure, privateJson } from "./http.ts";
 import { PrivateSkillStore } from "./store.ts";
 import { publish, changeHead, pinVersion } from "./mutations.ts";
 import { deleteSkill, deleteVersion } from "./deletion.ts";
-import { exportVersion, readResource } from "./objects.ts";
+import { exportVersion, readResource, readSkillFiles } from "./objects.ts";
 import { createPrivateSkillSearch } from "./search-index.ts";
 import { admitPrivateSkill } from "./rate-limit.ts";
 import { mcpCatalog, mcpSearchAssignments } from "./mcp.ts";
@@ -39,6 +39,9 @@ const searchSchema = z.strictObject({
 const resourceSchema = z.strictObject({
   uri: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH),
   name: z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH).optional(),
+}).readonly();
+const skillFilesSchema = z.strictObject({
+  uris: z.array(z.string().min(1).max(PRIVATE_SKILL_MAX_URI_LENGTH)).min(1).max(50),
 }).readonly();
 const prefix = PRIVATE_SKILL_SERVICE_PREFIX;
 const handles = (path: string) => path === prefix || path.startsWith(`${prefix}/`);
@@ -182,7 +185,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     const mcpSearch = path === "/mcp/search" && method === "POST";
     const search = (path === "/search" && method === "POST") || mcpSearch;
     const resource = path === "/resources/read" && method === "POST";
-    const read = method === "GET" || search || resource;
+    const skillFiles = path === "/resources/skill-files" && method === "POST";
+    const read = method === "GET" || search || resource || skillFiles;
     const store = new PrivateSkillStore(this.env, principal, read ? "skills:read" : "skills:write");
     await store.live();
     pendingTiming?.mark("authorityCheckedAtMs");
@@ -324,6 +328,8 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
     } else if (resource) {
       const { uri, name } = resourceSchema.parse(await privateJson(request));
       output = await readResource(store, uri, name);
+    } else if (skillFiles) {
+      output = await readSkillFiles(store, skillFilesSchema.parse(await privateJson(request)).uris);
     } else {
       const segments = path.split("/");
       const skillId = privateSkillIdSchema.parse(segments[1]);

@@ -16,7 +16,8 @@ export async function privateSkillsRequest(request: Request, env: PrivateSkillsE
     }
     const principal = requestPrincipal(request, env);
     const read = request.method === "GET" ||
-      [`${prefix}/search`, `${prefix}/mcp/search`, `${prefix}/resources/read`].includes(path);
+      [`${prefix}/search`, `${prefix}/mcp/search`, `${prefix}/resources/read`,
+        `${prefix}/resources/skill-files`].includes(path);
     await requireAuthority(env, principal, read ? "skills:read" : "skills:write");
     const catalog = env.PRIVATE_SKILL_CATALOG.get(env.PRIVATE_SKILL_CATALOG.idFromName(principal.accountId));
     if (activityReceivedAtMs !== undefined && principal.kind === "mcp" &&

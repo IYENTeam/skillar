@@ -8,8 +8,9 @@ import type {
 } from "../../../shared/private-skills.ts";
 import { encodePrivateSkillBytes, verifyPrivateSkillPackage } from "../../../shared/private-skill-package.ts";
 import { PrivateSkillError, searchEntrySchema } from "./contracts.ts";
-import { requireAssignedVersion } from "./mcp.ts";
+import { requireAssignedVersion, requireAssignedVersions } from "./mcp.ts";
 import type { PrivateSkillStore } from "./store.ts";
+import { z } from "zod";
 
 export function resourceKey(store: PrivateSkillStore, resource: {
   readonly skillId: PrivateSkillId; readonly version: string; readonly digest: string;
@@ -101,6 +102,44 @@ export async function readResource(store: PrivateSkillStore, uri: string, name?:
   await requireAssignedVersion(store, skillId, digest);
   return { uri, digest: resource.digest, bytes: bytes.length, mediaType: resource.mediaType,
     body: encodePrivateSkillBytes(bytes) };
+}
+/** Workers keep six connections open at once; more reads would only queue behind them. */
+const concurrentReads = 6;
+/**
+ * The SKILL.md of up to one listing page, under the same checks as readResource. Read one by one, each file costs
+ * its own authority and version queries, and a connection with many skills cannot be listed in time (IYEN-357).
+ */
+export async function readSkillFiles(store: PrivateSkillStore, uris: readonly string[]) {
+  const wanted = uris.map(uri => ({ uri, ...parsePrivateSkillUri(uri) }));
+  const skillIds = JSON.stringify([...new Set(wanted.map(value => value.skillId))]);
+  const { accountId, generation } = store.principal;
+  await requireAssignedVersions(store, wanted);
+  const rows = z.array(z.object({ skill_id: z.string(), digest: z.string(), manifest_json: z.string() })).parse(
+    (await store.env.ACCOUNTS.prepare(`SELECT v.skill_id,v.digest,v.manifest_json FROM private_skill_versions v
+      JOIN private_skills s USING(account_id,generation,skill_id)
+      WHERE v.account_id=? AND v.generation=? AND s.tombstoned=0 AND v.deleting_revision IS NULL
+      AND v.skill_id IN (SELECT value FROM json_each(?))`).bind(accountId, generation, skillIds).all()).results);
+  const manifests = new Map(rows.map(row => [`${row.skill_id}/${row.digest}`, row.manifest_json]));
+  const read = async ({ uri, skillId, digest, path }: typeof wanted[number]) => {
+    const json = manifests.get(`${skillId}/${digest}`);
+    if (json === undefined) throw new PrivateSkillError(404, "not_found");
+    const manifest = privateSkillManifestSchema.parse(JSON.parse(json));
+    if (await hashContent(new TextEncoder().encode(JSON.stringify(manifest))) !== digest) {
+      throw new PrivateSkillError(409, "resource_integrity");
+    }
+    const resource = manifest.resources.find(value => value.path === path);
+    if (resource === undefined || path !== "SKILL.md") throw new PrivateSkillError(404, "not_found");
+    const bytes = await verifiedResourceBytes(store, resourceKey(store, { skillId, version: digest, digest: resource.digest }), resource);
+    return { uri, body: encodePrivateSkillBytes(bytes) };
+  };
+  const files: Awaited<ReturnType<typeof read>>[] = [];
+  for (let start = 0; start < wanted.length; start += concurrentReads) {
+    files.push(...await Promise.all(wanted.slice(start, start + concurrentReads).map(read)));
+  }
+  // Nothing leaves if the connection was revoked or a skill unassigned while the files were read.
+  await store.live();
+  await requireAssignedVersions(store, wanted);
+  return { files };
 }
 export async function purgeManifest(store: PrivateSkillStore, skillId: PrivateSkillId, version: {
   readonly digest: string; readonly manifest: PrivateSkillManifest;
