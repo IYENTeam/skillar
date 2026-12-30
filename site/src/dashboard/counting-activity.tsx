@@ -4,15 +4,22 @@ import { contentKinds } from "../../../shared/dist/activity-schema.js";
 import { OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized } from "../skills/version-metrics";
 import { kstActivityWindow } from "../../../local/dashboard/time";
+import { batchedFetch } from "./batch";
 import { formatWhen, shortId } from "./status";
 
-export async function readCountingActivity(profiles: DashboardProfiles, days: number, signal: AbortSignal, overviewWindow?: ReturnType<typeof kstActivityWindow>) {
-  const activityWindow = overviewWindow ?? kstActivityWindow(Date.now(), days);
+/** Devices whose consent allows counting, and those of them that allow full records. */
+export function countingDevices(profiles: DashboardProfiles) {
   const devices = profiles.devices.filter(({ revokedAt, deviceId, consent, consentVersion }) => revokedAt === null &&
     consent.mode === "managed-content" && consent.version === consentVersion && consent.scope.deviceId === deviceId &&
     consent.scope.projectIds.includes(`device:${deviceId}`) && consent.scope.rootIds.length === 0);
   const fullIds = new Set(devices.filter(({ consent }) => consent.mode === "managed-content" &&
     contentKinds.every(kind => consent.contentKinds.includes(kind))).map(({ deviceId }) => deviceId));
+  return { devices, fullIds, hasPartial: devices.length > fullIds.size };
+}
+
+export async function readCountingActivity(profiles: DashboardProfiles, days: number, signal: AbortSignal, overviewWindow?: ReturnType<typeof kstActivityWindow>) {
+  const activityWindow = overviewWindow ?? kstActivityWindow(Date.now(), days);
+  const { devices, fullIds } = countingDevices(profiles);
   const selected = devices.filter(({ consent, deviceId }) => fullIds.has(deviceId) ||
     (consent.mode === "managed-content" && consent.countingKinds !== undefined));
   const sources = profiles.profiles.filter(profile => selected.some(device => device.deviceId === profile.deviceId));
@@ -21,7 +28,7 @@ export async function readCountingActivity(profiles: DashboardProfiles, days: nu
     full: fullIds.has(deviceId),
     label: devices.find(device => device.deviceId === deviceId)?.label ?? `기기 ${shortId(deviceId)}`,
     result: dashboardActivityCountsResultSchema.parse(await postDashboard(dashboardPaths.activityCounts,
-      { profile: { deviceId, sourceDomain }, activityWindow, ...(overviewWindow && fullIds.has(deviceId) ? { includeDailyCoverage: true } : {}) }, signal)),
+      { profile: { deviceId, sourceDomain }, activityWindow, ...(overviewWindow && fullIds.has(deviceId) ? { includeDailyCoverage: true } : {}) }, signal, batchedFetch)),
   })));
   const visible = results.filter(({ full, result }) => !full ||
     result.sessions.length > 0 || result.searches > 0 || result.reads > 0 || result.omitted);

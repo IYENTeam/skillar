@@ -5,6 +5,19 @@ import { act, byTag, loadViews, mount, waitFor } from "./helpers/t10-dom.mjs";
 
 const { ActivityOverview, ApiError } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx"; export { ApiError } from "./local/dashboard/api";', { cloud: true });
 
+// Several sources read together arrive as one request; each body is answered as if it came alone.
+function batched(answer) {
+  const respond = async (path, options) => {
+    if (path !== "/api/dashboard/batch") return answer(path, options);
+    const batch = JSON.parse(options.body);
+    return Response.json({ answers: await Promise.all(batch.bodies.map(async body => {
+      const response = await respond(batch.path, { body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    })) });
+  };
+  return respond;
+}
+
 for (const full of [false, true]) {
   for (const hasCoverage of [false, true]) {
     test(`overview renders ${hasCoverage ? "confirmed zero" : "unavailable counts"} (${full ? "full" : "partial"} consent)`, async t => {
@@ -427,7 +440,7 @@ test("popular skills add up a history-only device and a live device and keep the
     sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
   });
   t.after(() => { delete globalThis.__t10Cloud; });
-  t.mock.method(globalThis, "fetch", async (path, options) => {
+  t.mock.method(globalThis, "fetch", batched(async (path, options) => {
     if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
       schemaVersion: 1, ingestEnabled: true,
       devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
@@ -448,7 +461,7 @@ test("popular skills add up a history-only device and a live device and keep the
     }
     if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
     return new Response(null, { status: 403 });
-  });
+  }));
   const { container, dom } = await mount(t, ActivityOverview, {
     signal: new AbortController().signal, onUnauthorized() {},
   });
@@ -466,7 +479,7 @@ async function mountRanking(t, usage) {
     sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
   });
   t.after(() => { delete globalThis.__t10Cloud; });
-  t.mock.method(globalThis, "fetch", async (path, options) => {
+  t.mock.method(globalThis, "fetch", batched(async (path, options) => {
     if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
       schemaVersion: 1, ingestEnabled: true,
       devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
@@ -481,7 +494,7 @@ async function mountRanking(t, usage) {
     if (path === "/api/dashboard/skill-usage") return usage(JSON.parse(options.body).profile.deviceId);
     if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
     return new Response(null, { status: 404 });
-  });
+  }));
   const { container } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
   return container;
 }
@@ -530,3 +543,11 @@ for (const [status, message] of [[403, "스킬 읽기 집계를 조회할 수 �
     assert.ok(!container.textContent.includes(changingNotice));
   });
 }
+
+test("popular skills read two sources with one request", async t => {
+  const container = await mountRanking(t, () => usageBody("current", { 1: 2 }));
+  assert.deepEqual(rankedReads(container), ["4"]);
+  const paths = globalThis.fetch.mock.calls.map(call => String(call.arguments[0]).split("?")[0]);
+  assert.equal(paths.filter(path => path === "/api/dashboard/batch").length, 2);
+  assert.equal(paths.filter(path => path === "/api/dashboard/skill-usage").length, 0);
+});

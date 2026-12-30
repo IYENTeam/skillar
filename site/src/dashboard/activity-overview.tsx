@@ -14,7 +14,8 @@ import { agentOf, knownAgent, type Agent } from "../agents";
 import { AgentLink, AgentTile } from "../kit/agent-tile";
 import { KitIcon, StateBox } from "../kit/parts";
 import { reducedMotion, tokenMs, useWires, Wires } from "../kit/wires";
-import { readCountingActivity } from "./counting-activity";
+import { batchedFetch } from "./batch";
+import { countingDevices, readCountingActivity } from "./counting-activity";
 import "./activity-overview.css";
 
 const metrics = [
@@ -53,7 +54,7 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
     const [usage, catalog] = await Promise.all([
       Promise.all(profiles.map(async ({ deviceId, sourceDomain }) => dashboardSkillUsageResultSchema.parse(await postDashboard(dashboardPaths.skillUsage, {
         profile: { deviceId, sourceDomain }, days, requestId: crypto.randomUUID(),
-      }, signal)))),
+      }, signal, batchedFetch)))),
       catalogRead,
     ]);
     const names = namesOf(catalog);
@@ -77,23 +78,30 @@ async function readTopSkills(profiles: DashboardProfiles["profiles"], days: numb
   }
 }
 
+type CountingRead = Awaited<ReturnType<typeof readCountingActivity>>;
+
 async function readTotals(profiles: DashboardProfiles, days: number, window: ReturnType<typeof kstActivityWindow>,
     signal: AbortSignal, expire: () => void): Promise<Result> {
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
-  const counting = await readCountingActivity(profiles, days, signal, window);
-  const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[]) =>
+  const countingRead = readCountingActivity(profiles, days, signal, window);
+  countingRead.catch(() => undefined);
+  // Only a partial or not yet arrived source changes which reads follow, so only then are the counts waited for first.
+  const early = countingDevices(profiles).hasPartial || active.some(source => source.availability === "awaiting-runtime")
+    ? await countingRead : null;
+  const hasFullCoverage = (profiles: DashboardProfiles["profiles"], rows: readonly Overview[], counting: CountingRead) =>
     profiles.some(({ deviceId, sourceDomain }, index) => rows[index]!.sessions > 0 ||
       counting.coverageBySource.get(JSON.stringify([deviceId, sourceDomain])) !== false);
-  const hasCountingCoverage = counting.results.some(({ result }) => result.hasCoverage);
-  if (counting.hasPartial || (counting.results.length > 0 && active.some(source => source.availability === "awaiting-runtime"))) {
+  const covered = (counting: CountingRead) => counting.results.some(({ result }) => result.hasCoverage);
+  if (early !== null && (early.hasPartial || (early.results.length > 0 && active.some(source => source.availability === "awaiting-runtime")))) {
+    const counting = early;
     const full = active.filter(profile => profile.availability === "ready");
-    const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
+    const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire, fetch: batchedFetch }));
     try {
       const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
       const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(full, fullRows), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(full, fullRows, counting), omitted: counting.omitted || active.some(source => source.availability === "awaiting-runtime") };
     } finally {
       for (const source of sources) source.dispose();
     }
@@ -101,10 +109,11 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
   if (!profiles.ingestEnabled || active.length === 0 || active.some(item => item.availability !== "ready")) {
     return { kind: "unavailable" };
   }
-  const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire }));
+  const sources = active.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire, fetch: batchedFetch }));
   try {
     const catalogRead: Promise<Catalog> = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
-    const [result, recentPages, top, names] = await Promise.all([
+    const [counting, result, recentPages, top, names] = await Promise.all([
+      countingRead,
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {
         const { deviceId, sourceDomain } = active[index];
@@ -135,7 +144,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: hasCountingCoverage || hasFullCoverage(active, result),
+    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(active, result, counting),
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();

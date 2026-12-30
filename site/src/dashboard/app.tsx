@@ -23,7 +23,7 @@ import { ActivityOverview } from "./activity-overview";
 import { hasLimitedActivity } from "./limited-activity";
 import { CountingSessions } from "./counting-activity";
 import { SkillsEmpty } from "./skills-empty";
-import { loadDevices } from "./devices";
+import { deviceStates, loadDevices } from "./devices";
 import { ReportAddressNotice, useReportAddress } from "./report-address";
 import { devicesSettledForAutoSelect, formatWhen, mergeReports, profileKey, shortId, sourceKey } from "./status";
 import type { RequestFailure } from "./status";
@@ -66,6 +66,23 @@ function useLoad<T>(
   return [state, () => setTick(current => current + 1)];
 }
 
+const readSettingsProfiles = (signal: AbortSignal) => readProfiles(signal, undefined, true);
+const noDevices = async () => [];
+
+/** Who is signed in, above both the overview and the settings. */
+function AccountBlock({ user }: { readonly user: SessionUser }) {
+  return <div className="dash-account">
+        <div className="account-user">
+          <div>
+            <p className="note">로그인 계정</p>
+            <p className="account-name">{user.name === "" ? user.email : user.name}</p>
+            {user.name !== "" && <p className="account-email">{user.email}</p>}
+          </div>
+        </div>
+        <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
+      </div>;
+}
+
 function SignedOut({ phase }: { readonly phase: Exclude<Phase, { kind: "signed-in" | "checking" }> }) {
   if (phase.kind === "signed-out") {
     // /sessions/ 해시 라우트(#/sessions 등)까지 보존해 로그인 뒤 같은 뷰로 돌아온다.
@@ -103,8 +120,13 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
   const sourcePicker = useRef<HTMLDetailsElement>(null);
   const sourceSummary = useRef<HTMLElement>(null);
   const picked = useRef(false);
-  const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(readProfiles, "출처 읽기", signal, onUnauthorized);
-  const [devices, reloadDevices] = useLoad(loadDevices, "기기 읽기", signal, onUnauthorized);
+  const fromProfiles = emptyView === "skills";
+  const [profiles, reloadProfiles] = useLoad<DashboardProfiles>(fromProfiles ? readSettingsProfiles : readProfiles, "출처 읽기", signal, onUnauthorized);
+  // Only the sessions screen still asks for the device list: it needs the names and nothing else in the profiles answer has to wait for it.
+  const [listed, reloadDevices] = useLoad(fromProfiles ? noDevices : loadDevices, "기기 읽기", signal, onUnauthorized);
+  const devices = fromProfiles
+    ? { ...profiles, data: profiles.data === null ? null : deviceStates(profiles.data), message: profiles.message.replace("출처 읽기", "기기 읽기") }
+    : listed;
   const reload = () => {
     reloadProfiles();
     reloadDevices();
@@ -190,17 +212,7 @@ function SignedIn({ user, signal, selected, report, failure, onSelect, onClose, 
     stale={hasViewableSources} />;
   return (
     <>
-      {emptyView === "skills" && overviewOnly && <ActivityOverview signal={signal} onUnauthorized={onUnauthorized} />}
-      {emptyView !== "sessions" && <div className="dash-account">
-        <div className="account-user">
-          <div>
-            <p className="note">로그인 계정</p>
-            <p className="account-name">{user.name === "" ? user.email : user.name}</p>
-            {user.name !== "" && <p className="account-email">{user.email}</p>}
-          </div>
-        </div>
-        <form method="post" action="/auth/logout"><button className="button secondary" type="submit">로그아웃</button></form>
-      </div>}
+      {emptyView !== "sessions" && <AccountBlock user={user} />}
       {!overviewOnly && <>
       {emptyView !== "sessions" && <div className="set">
         <h1 className="set__title">설정</h1>
@@ -348,6 +360,8 @@ export function Dashboard({ signal, emptyView = "skills", overviewOnly }: { read
   };
   if (phase.kind === "checking") return <p className="note session-status" role="status" aria-live="polite">계정을 확인하는 중{"\u2026"}</p>;
   if (phase.kind !== "signed-in") return <SignedOut phase={phase} />;
+  // The overview reads its own data; the settings' reads would only delay it.
+  if (overviewOnly && emptyView === "skills") return <><ActivityOverview signal={signal} onUnauthorized={expire} /><AccountBlock user={phase.user} /></>;
   return (
     <SignedIn user={phase.user} signal={signal} selected={selected} report={mergeReports(reports.values())} failure={failures.values().next().value ?? null} onSelect={select}
       onClose={close} onUnauthorized={expire} emptyView={emptyView} overviewOnly={overviewOnly}

@@ -14,7 +14,7 @@ const common = { user, signal, selected: null, report: null, failure: null, onSe
 test("CV-010 sources pending and failed never masquerade as selection waiting", async t => {
   // Given
   const held = Promise.withResolvers();
-  t.mock.method(globalThis, "fetch", async url => url === routes.profiles ? held.promise : Response.json({ devices: [] }));
+  t.mock.method(globalThis, "fetch", async url => String(url).split("?")[0] === routes.profiles ? held.promise : Response.json({ devices: [] }));
   const { dom, container } = await mount(t, SignedIn, common);
   // When: the source query is pending
   const title = all(container, node => node.id === "dash-empty-title")[0];
@@ -32,7 +32,7 @@ test("CV-011 unrelated successes preserve failure while a matching recovery clea
   let failing = true;
   t.mock.method(globalThis, "fetch", async url => {
     if (url === routes.session) return Response.json({ user });
-    if (url === routes.profiles) return Response.json(profiles);
+    if (String(url).split("?")[0] === routes.profiles) return Response.json(profiles);
     if (url === routes.devices) return Response.json({ devices: [] });
     return failing ? Response.json({ error: "test_failure" }, { status: 503 }) : Response.json({});
   });
@@ -76,7 +76,7 @@ async function dashboardRequests(t, fetchReport) {
   globalThis.__t10Cloud = (_profile, next) => { options = next; return { mode: "cloud", dispose() {}, refresh() {} }; };
   t.mock.method(globalThis, "fetch", async (url, init) => {
     if (url === routes.session) return Response.json({ user });
-    if (url === routes.profiles) return Response.json(profiles);
+    if (String(url).split("?")[0] === routes.profiles) return Response.json(profiles);
     if (url === routes.devices) return Response.json({ devices: [] });
     if (url === "/api/skills") return Response.json({ revision: 1, skills: [] });
     if (url === "/api/mcp/connections") return Response.json({ resource: "https://skillar.sh/mcp", connections: [] });
@@ -203,7 +203,7 @@ const noSources = { schemaVersion: 1, devices: [], profiles: [], ingestEnabled: 
 function mockNoSourceAccount(t) {
   t.mock.method(globalThis, "fetch", async url => {
     if (url === routes.session) return Response.json({ user });
-    if (url === routes.profiles) return Response.json(noSources);
+    if (String(url).split("?")[0] === routes.profiles) return Response.json(noSources);
     if (url === routes.devices) return Response.json({ devices: [] });
     return Response.json({});
   });
@@ -240,7 +240,7 @@ for (const [state, respond, settled] of [
     const held = Promise.withResolvers();
     t.mock.method(globalThis, "fetch", async url => {
       if (url === routes.session) return Response.json({ user });
-      if (url === routes.profiles) return held.promise;
+      if (String(url).split("?")[0] === routes.profiles) return held.promise;
       return Response.json({ devices: [] });
     });
     const { dom, container } = await mount(t, Dashboard, { signal, emptyView: "sessions" });
@@ -261,3 +261,20 @@ for (const [state, respond, settled] of [
     assertNoAccount();
   });
 }
+
+test("IYEN-326 settings and overview never ask for the device list or a per-device consent", async t => {
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    paths.push(String(url).split("?")[0]);
+    if (url === routes.session) return Response.json({ user });
+    if (String(url).split("?")[0] === routes.profiles) return Response.json(noSources);
+    return new Response(null, { status: 404 });
+  });
+  for (const overviewOnly of [false, true]) {
+    paths.length = 0;
+    const { dom, container } = await mount(t, Dashboard, { signal, overviewOnly });
+    await waitFor(dom, () => container.textContent.includes(user.email) && paths.includes(routes.profiles), "signed-in screen");
+    assert.equal(paths.filter(path => path === routes.profiles).length, 1);
+    assert.equal(paths.filter(path => path.startsWith(routes.devices)).length, 0);
+  }
+});
