@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 const packUri = /^pack:\/\/private\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const skillUri = /^skill:\/\/private\/[^/]+\/[a-f0-9]{64}\/SKILL\.md$/;
+const skillUri = /^skill:\/\/private\/[^/]+\/(?:[a-f0-9]{64}|sha256-[a-f0-9]{64}\/[^/]+)\/SKILL\.md$/;
 const digestFormat = /^[a-f0-9]{64}$/;
 const phases = ["scope", "investigate", "verify", "handoff", "explain"];
 export type PackRef = { uri: string; digest: string };

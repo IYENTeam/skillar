@@ -144,7 +144,8 @@ for (const failure of [null, "load", "second read", "condition"]) {
     const digest = "a".repeat(64);
     const packs = [{ uri: "pack://private/review", digest }];
     const members = ["scope", "investigate", "verify"].map((phase, index) => ({
-      uri: `skill://private/member-${index}/${digest}/SKILL.md`, phase, required: true, invocation: "automatic",
+      // The hosted server names the skill; the earlier address, still valid, has no name.
+      uri: `skill://private/member-${index}/${index === 0 ? digest : `sha256-${digest}/%EB%B0%B0-${phase}`}/SKILL.md`, phase, required: true, invocation: "automatic",
       requirements: [{ selection: index === 1 && failure === "condition" ? "when_applicable" : "required", when: "Review", phase }],
     }));
     const calls = [];
