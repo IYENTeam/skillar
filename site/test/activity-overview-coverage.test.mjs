@@ -530,3 +530,46 @@ for (const [status, message] of [[403, "스킬 읽기 집계를 조회할 수 �
     assert.ok(!container.textContent.includes(changingNotice));
   });
 }
+
+// IYEN-342: one source that cannot be read in full must not hide the others.
+for (const [availability, waits] of [["awaiting-runtime", true], ["local-only", false], ["metadata-only", false]]) {
+  for (const other of ["ready", "alone"]) test(`overview with a ${availability} source ${other === "ready" ? "beside a ready one" : "alone"}`, async t => {
+    const sourceDomain = "source-a", read = [];
+    const ids = other === "ready" ? ["device-a", "device-b"] : ["device-b"];
+    globalThis.__t10Cloud = source => ({
+      overview: async () => { read.push(source.deviceId); return { sessions: 7, searches: 5, reads: 3, searchWithoutRead: 1, trend: [] }; },
+      sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+    });
+    t.after(() => { delete globalThis.__t10Cloud; });
+    t.mock.method(globalThis, "fetch", async path => {
+      if (path.startsWith("/api/dashboard/profiles?")) return Response.json({
+        schemaVersion: 1, ingestEnabled: true,
+        devices: ids.map(deviceId => ({ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2,
+          consent: deviceId === "device-b" && !waits ? { mode: "local-only" } : {
+            mode: "managed-content", version: 2, grantedAtMs: 1, serverProcessingAcknowledged: true,
+            scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds,
+          } })),
+        profiles: ids.map(deviceId => ({ deviceId, sourceDomain, sourceSequence: 1, journalThrough: 1,
+          availability: deviceId === "device-b" ? availability : "ready",
+          runtimeSequence: null, capturedAtMs: null, receivedAtMs: null })),
+      });
+      // The source that is still saving has its content but no runtime yet; count-only records are none.
+      if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
+        hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
+      if (path === "/api/dashboard/skill-usage") return usageBody("current", { 1: 3 });
+      if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
+      return new Response(null, { status: 404 });
+    });
+    const { container, dom } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+    await waitFor(dom, () => !container.textContent.includes("불러오는 중"), "overview");
+    if (other === "alone") {
+      assert.match(container.textContent, /조회할 수 있는 활동 기록이 없습니다/);
+      assert.deepEqual(read, []);
+      return;
+    }
+    assert.deepEqual(read, ["device-a"]);
+    assert.match(container.textContent, /세션7/);
+    assert.match(container.textContent, /스킬 검색5/);
+    assert.equal(container.textContent.includes("아직 반영 전이에요"), waits);
+  });
+}
