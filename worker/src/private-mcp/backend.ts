@@ -39,6 +39,7 @@ export function parseMcpUri(uri: string): { readonly uri: string; readonly name?
 }
 
 const searchPath = "/v1/private-skills/mcp/search";
+const skillFilesResultSchema = z.object({ files: z.array(z.object({ uri: z.string(), body: z.string() })) });
 /** How long a finished search or read waits for its record, and how long the record itself may take. */
 const recordWaitMs = 1_500, recordTimeoutMs = 28_000;
 export class SearchToolError extends Error {}
@@ -103,6 +104,10 @@ export function mcpBackend(env: McpResourceEnv, context: McpContext, packPreview
       return privateSkillReadSchema.parse(await call("/v1/private-skills/resources/read", signal, {
         uri, ...(name === undefined ? {} : { name }),
       }, mode));
+    },
+    /** The SKILL.md of each storage URI, at most a listing page of them, in one call. */
+    async skillFiles(uris: readonly string[], signal: AbortSignal) {
+      return skillFilesResultSchema.parse(await call("/v1/private-skills/resources/skill-files", signal, { uris })).files;
     },
     async observe(input: {
       readonly identity: McpObservationContext["observationIdentity"];
