@@ -134,6 +134,22 @@ export function readCatalog(signal?: AbortSignal): Promise<PrivateSkillCatalog> 
   return call(routes.catalog, privateSkillCatalogSchema, { signal });
 }
 
+let primed: Promise<PrivateSkillCatalog> | null = null;
+
+/** Starts the catalog read before the screen knows it needs one, so it does not wait behind the profiles read. */
+export function primeCatalog(signal?: AbortSignal): void {
+  primed = readCatalog(signal);
+  // A refusal is reported by whoever takes the answer; a screen with no use for it says nothing.
+  primed.catch(() => undefined);
+}
+
+/** The primed read, once: a later refresh asks again. */
+export function takePrimedCatalog(): Promise<PrivateSkillCatalog> | null {
+  const read = primed;
+  primed = null;
+  return read;
+}
+
 export function readSkill(skillId: PrivateSkillId, signal?: AbortSignal): Promise<PrivateSkillDetail> {
   return call(routes.skill(skillId), privateSkillDetailSchema, { signal });
 }

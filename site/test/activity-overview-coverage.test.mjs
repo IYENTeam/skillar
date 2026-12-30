@@ -594,3 +594,38 @@ for (const [availability, waits] of [["awaiting-runtime", true], ["local-only", 
     assert.equal(container.textContent.includes("아직 반영 전이에요"), waits);
   });
 }
+
+test("a catalog primed at boot goes out before the profiles answer and is not asked twice", async t => {
+  const { ActivityOverview, primeCatalog } = await loadViews('export { ActivityOverview } from "./site/src/dashboard/activity-overview.tsx"; export { primeCatalog } from "./site/src/skills/api.ts";', { cloud: true });
+  const deviceId = "device-a", sourceDomain = "source-a";
+  globalThis.__t10Cloud = () => ({
+    overview: async () => ({ sessions: 0, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
+    sessionIndex: { list: async () => ({ sessions: [] }) }, dispose() {},
+  });
+  t.after(() => { delete globalThis.__t10Cloud; });
+  const asked = [];
+  let answerProfiles;
+  const profiles = new Promise(resolve => { answerProfiles = resolve; });
+  t.mock.method(globalThis, "fetch", async path => {
+    asked.push(path);
+    if (path.startsWith("/api/dashboard/profiles?")) return profiles;
+    if (path === "/api/dashboard/activity-counts") return Response.json({
+      searches: 0, reads: 0, omitted: false, hasCoverage: true, sessions: [], moreSessions: false,
+    });
+    return new Response(null, { status: 403 });
+  });
+  primeCatalog();
+  assert.deepEqual(asked, ["/api/skills"]);
+  const { container, dom } = await mount(t, ActivityOverview, { signal: new AbortController().signal, onUnauthorized() {} });
+  answerProfiles(Response.json({
+    schemaVersion: 1, ingestEnabled: true,
+    devices: [{ deviceId, createdAt: 1, revokedAt: null, consentVersion: 2, consent: {
+      mode: "managed-content", version: 2, grantedAtMs: Date.now(), serverProcessingAcknowledged: true,
+      scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds } }],
+    profiles: [{ deviceId, sourceDomain, availability: "ready", sourceSequence: 1,
+      journalThrough: 1, runtimeSequence: null, capturedAtMs: null, receivedAtMs: null }],
+  }));
+  await waitFor(dom, () => asked.some(path => path === "/api/dashboard/skill-usage") &&
+    !container.textContent.includes("불러오는 중"), "settled overview");
+  assert.equal(asked.filter(path => path === "/api/skills").length, 1);
+});
