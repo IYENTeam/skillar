@@ -268,7 +268,9 @@ export class PrivateSkillCatalog extends DurableObject<CatalogEnv> {
             timing?.mark("packCandidatesReadAtMs");
             await store.live();
             timing?.mark("candidatesReadyAtMs");
-            return [...entries, ...publicEntries, ...offeredPacks];
+            // One skill per name: the version this connection was assigned stands for the public one (IYEN-369).
+            const assignedNames = new Set(entries.map(entry => entry.name));
+            return [...entries, ...publicEntries.filter(entry => !assignedNames.has(entry.name)), ...offeredPacks];
           },
         });
         timing?.mark("selectionReadyAtMs");
