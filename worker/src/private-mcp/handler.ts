@@ -164,10 +164,9 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     }, identity: identityFor(requestMeta) }, signal);
     return { uri, mimeType: result.mediaType, ...(isText ? { text } : { blob: result.body }) };
   }
-  async function entry(value: { readonly uri: string; readonly version: Version }, signal: AbortSignal) {
+  function entry(value: { readonly uri: string; readonly version: Version }, body: string) {
     // Metadata must be the complete original YAML, not the selected search routing fields.
-    const resource = await backend.read({ uri: value.version.entry.uri }, signal);
-    const markdown = new TextDecoder("utf-8", { fatal: true }).decode(decodePrivateSkillBytes(resource.body));
+    const markdown = new TextDecoder("utf-8", { fatal: true }).decode(decodePrivateSkillBytes(body));
     const parsed = splitSkillMarkdown(markdown, { rejectAliases: true });
     if (parsed.frontmatter === null) {
       throw new ProtocolError(ProtocolErrorCode.InternalError, "Published skill frontmatter unavailable");
@@ -182,8 +181,10 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
   }, async (params, ctx) => {
     const catalog = await backend.catalog(ctx.mcpReq.signal);
     const { values, ...next } = page("skills/list", await revision(catalog), skillVersions(catalog), params.cursor);
-    const skills = [];
-    for (const value of values) skills.push(await entry(value, ctx.mcpReq.signal));
+    const files = values.length === 0 ? [] :
+      await backend.skillFiles(values.map(({ version }) => version.entry.uri), ctx.mcpReq.signal);
+    const bodies = new Map(files.map(file => [file.uri, file.body]));
+    const skills = values.map(value => entry(value, bodies.get(value.version.entry.uri)!));
     // Fence the whole page after all resource IO, including a concurrent deletion.
     if (await revision(await backend.catalog(ctx.mcpReq.signal)) !== await revision(catalog)) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Catalog changed; restart listing");
@@ -202,7 +203,8 @@ export function createPrivateMcpServer(env: McpResourceEnv, context: McpContext,
     const value = skillVersions(catalog).find(({ version: { entry } }) =>
       entry.uri === requested.uri && (requested.name === undefined || requested.name === entry.name));
     if (value === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Skill not found");
-    return GetSkillResultSchema.parse({ skill: await entry(value, ctx.mcpReq.signal), ...cache });
+    const resource = await backend.read({ uri: value.version.entry.uri }, ctx.mcpReq.signal);
+    return GetSkillResultSchema.parse({ skill: entry(value, resource.body), ...cache });
   });
   server.server.registerCapabilities({ extensions: { "io.modelcontextprotocol/skills": {} } });
   server.registerTool("search_skills", {

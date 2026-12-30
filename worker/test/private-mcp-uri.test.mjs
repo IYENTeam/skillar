@@ -236,3 +236,19 @@ test("a reference whose name cannot be learned keeps its earlier address instead
   const down = await scripted(t, { catalog: () => undefined, search: planned });
   assert.equal((await down.tool("search_skills", task)).recommendation.uri, older);
 });
+
+test("skills/list reads a page of SKILL.md files together and answers as skills/get does", async t => {
+  const f = await fixture(t), agent = await f.pat();
+  // More skills than are read at the same time.
+  const ids = Array.from({ length: 8 }, (_, n) => `1381f285-e3d8-49c2-9c51-228f1d85300${n}`);
+  for (const [n, id] of ids.entries()) {
+    const value = await packet(skillMd(`deploy-${n}`));
+    assert.equal((await f.publish(value, null, undefined, id)).status, 200);
+    await f.assign(agent.connection.connectionId, value.manifestDigest, id);
+  }
+  const { skills } = completed(await f.mcp(agent.token, "skills/list"));
+  assert.deepEqual(skills.map(skill => skill.frontmatter.name), ids.map((_, n) => `deploy-${n}`));
+  for (const skill of skills) {
+    assert.deepEqual(completed(await f.mcp(agent.token, "skills/get", { uri: skill.uri })).skill, skill);
+  }
+});
