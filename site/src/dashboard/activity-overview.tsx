@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles } from "../../../shared/dist/activity-dashboard.js";
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
-import { readCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
+import { readCatalog, takePrimedCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
 import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "../skills/activity-filters";
 import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
 import { ApiError } from "../../../local/dashboard/api";
@@ -83,6 +83,8 @@ type CountingRead = Awaited<ReturnType<typeof readCountingActivity>>;
 
 async function readTotals(profiles: DashboardProfiles, days: number, window: ReturnType<typeof kstActivityWindow>,
     signal: AbortSignal, expire: () => void): Promise<Result> {
+  // Taken by the first read whichever way it goes, so a later one never shows the catalog from when the screen opened.
+  const primedCatalog = takePrimedCatalog();
   const active = profiles.profiles.filter(item => item.availability !== "revoked");
   if (active.length === 0 && !profiles.devices.some(device => device.revokedAt === null)) return { kind: "disconnected" };
   const countingRead = readCountingActivity(profiles, days, signal, window);
@@ -113,7 +115,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
   }
   const sources = full.map(({ deviceId, sourceDomain }) => createCloudApi({ deviceId, sourceDomain }, { signal, onUnauthorized: expire, fetch: batchedFetch }));
   try {
-    const catalogRead: Promise<Catalog> = readCatalog(signal).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
+    const catalogRead: Promise<Catalog> = (primedCatalog ?? readCatalog(signal)).then(catalog => new Map(catalog.skills.map(skill => [skill.skillId as string, skill])));
     const reads = Promise.all([
       Promise.all(sources.map(source => source.overview(window, signal))),
       Promise.all(sources.map(async (source, index) => {

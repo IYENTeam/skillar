@@ -8,6 +8,7 @@ import "../main";
 import {} from "react";
 import { Dashboard } from "./app";
 import { primeProfiles } from "./api";
+import { primeCatalog } from "../skills/api";
 import { kstActivityWindow } from "../../../local/dashboard/time";
 
 const root = document.getElementById("dashboard-app");
@@ -34,6 +35,7 @@ function boot(): void {
   // Settings is reached from the profile menu, not from a tab.
   if (settings) document.querySelector(".dashboard-tabs [aria-current]")?.removeAttribute("aria-current");
   primeProfiles(controller.signal, settings ? undefined : kstActivityWindow(Date.now(), 7), settings);
+  if (!settings) primeCatalog(controller.signal);
   render(<Dashboard signal={controller.signal} overviewOnly={!settings} />, mount);
 }
 
