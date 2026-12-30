@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Discovery, DiscoveryRef } from "../../../shared/search/discovery.ts";
 import type { McpResourceEnv } from "./contracts.ts";
+import { publicSkillPrefix } from "./public-catalog.ts";
 
 export function inlineRequiredEnabled(origin: string, issuer: string, configured: string | undefined, connection: string) {
   return origin === "https://dev.skillar.sh" && issuer === origin && configured === connection;
@@ -57,7 +58,7 @@ export async function inlineRequiredReply(body: Record<string, unknown>, plan: D
       required_bodies.push({ ...ref, text });
     }
   }
-  const privateRefs = required_bodies.filter(ref => ref.uri.startsWith("skill://private/"));
+  const privateRefs = required_bodies.filter(ref => !ref.uri.startsWith(publicSkillPrefix));
   const allowed = privateRefs.length === 0 || await canReleasePrivate(privateRefs).catch(() => false);
   signal.throwIfAborted();
   if (!allowed) return original;
