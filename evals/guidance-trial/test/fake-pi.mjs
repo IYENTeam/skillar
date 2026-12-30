@@ -20,7 +20,7 @@ const rpc = async (method, params) => {
 };
 await rpc("tools/list", {});
 const found = (await rpc("tools/call", { name: "search_skills", arguments: { current_task: prompt, next_action: "파일을 쓴다" } })).structuredContent;
-const guided = process.argv[process.argv.indexOf("--append-system-prompt") + 1].includes("꼭 읽고");
+const guided = process.argv[process.argv.indexOf("--append-system-prompt") + 1].includes("do the work as it says");
 const chosen = found.candidates.find(({ name }) => name === task.skill);
 let body = "";
 // With the new guidance the chosen skill is always read, without it every third task.
@@ -34,4 +34,4 @@ for (const [path, text] of Object.entries(solutions[task.id][follows ? "body" : 
   writeFileSync(path, text);
 }
 const claims = process.env.FAKE_PI_FALSE_CLAIM === task.id;
-console.log(guided ? `끝\n따른 스킬: ${claims || (follows && body) ? `${task.skill} — 양식` : "없음"}` : "끝");
+console.log(`끝\n스킬: 찾음 ${task.skill} / 씀 ${claims || body ? task.skill : "없음"} / 못 쓴 이유 없음`);

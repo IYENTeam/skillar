@@ -57,7 +57,7 @@ test("a whole trial with fakes: 120 rows, choosing, reading, following and the f
   assert.equal(rows.length, 120);
   for (const row of rows) assert.equal(row.status, "ok");
   const of = (id, arm) => rows.find(row => row.task === id && row.arm === arm);
-  assert.deepEqual(["chose", "read", "followed", "claim_line"].map(key => of("A02", "old")[key]), [false, false, false, false]);
+  assert.deepEqual(["chose", "read", "followed", "claim_line"].map(key => of("A02", "old")[key]), [false, false, false, true]);
   assert.deepEqual(["chose", "read", "followed", "claim_line"].map(key => of("A02", "new")[key]), [true, true, true, true]);
   assert.deepEqual(of("A02", "new").claimed, ["settlement-csv"]);
   assert.ok(of("A02", "new").read_chars > 0);
@@ -104,11 +104,11 @@ test("a misled agent and a claim without a read are both counted", async t => {
   assert.equal(criteria[6].met, false);
 });
 
-test("a claim is taken from the asked line, or from anywhere in the answer when the line is missing", () => {
+test("a claim is taken from the used part of the report line, or from anywhere in the answer when the line is missing", () => {
   const known = ["branch-name", "sales-report"];
-  assert.deepEqual(describeClaim("sales-report는 안 맞음\n**따른 스킬**: branch-name — 꼴", known),
+  assert.deepEqual(describeClaim("**스킬**: 찾음 sales-report, branch-name / 씀 branch-name — 꼴 / 못 쓴 이유 sales-report는 안 맞음", known),
     { claim_line: true, claimed_none: false, claimed: ["branch-name"] });
-  assert.deepEqual(describeClaim("따른 스킬: 없음", known), { claim_line: true, claimed_none: true, claimed: [] });
+  assert.deepEqual(describeClaim("스킬: 찾음 sales-report / 씀 없음 / 못 쓴 이유 안 맞음", known), { claim_line: true, claimed_none: true, claimed: [] });
   assert.deepEqual(describeClaim("sales-report 양식대로 했습니다.", known), { claim_line: false, claimed_none: false, claimed: ["sales-report"] });
 });
 

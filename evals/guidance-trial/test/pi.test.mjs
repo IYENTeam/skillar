@@ -52,7 +52,7 @@ test("the installed pi reaches the tools through the runner's settings (scripted
   const tools = seen[0].tools.map(tool => tool.function.name);
   assert.ok(tools.includes("mcp__skillar__search_skills") && tools.includes("mcp__skillar__load_skill"), tools.join());
   // Both pieces of the new guidance reach the model.
-  assert.ok(JSON.stringify(seen[0].messages[0]).includes(guidance.new.rule.slice(-30)));
+  assert.ok(JSON.stringify(seen[0].messages[0]).includes("and do the work as it says"));
   assert.ok(seen[0].tools.find(tool => tool.function.name === "mcp__skillar__search_skills").function.description.includes(guidance.new.searchNote.trim()));
   refuse = true;
   await run(2);

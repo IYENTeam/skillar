@@ -3,15 +3,25 @@
  * rule: the text a lane starts with (given to pi as appended system prompt).
  * searchNote: added to the description of search_skills on the trial connection, by the relay.
  */
+// old.rule is what a pi lane is given today, word for word: `skillLines` in changeroa/iyen
+// harness/skills/dori-mode/scripts/src/launch-footer.ts at commit 369f70f.
+const report = used => `- Your done report must carry this line: "스킬: 찾음 <names or 없음> / 씀 <${used}> / 못 쓴 이유 <reason or 없음>".`;
 export const guidance = {
   old: {
-    rule: "새로운 종류의 일이면 시작하기 전에 `search_skills`로 찾고, 맞는 것이 있으면 본문까지 읽어요.",
+    rule: [
+      "- Before your first file change or work command, search for team skills with the skillar MCP server's search_skills " +
+        "(send current_task and next_action) and read the SKILL.md of every skill that applies. If Skillar cannot be reached, keep working without it.",
+      report("names or 없음"),
+    ].join("\n"),
     searchNote: "",
   },
   new: {
-    rule: "새로운 종류의 일이면 시작하기 전에 `search_skills`로 찾아요. 스킬이 여러 개 올 수 있어요. " +
-      "제목과 설명을 보고 맞는 것을 고르고, 고른 스킬은 본문을 꼭 읽고 거기 적힌 대로 일해요. " +
-      "끝나면 답의 마지막 줄에 `따른 스킬: <스킬 이름> — <따른 것>`을 적고, 맞는 것이 없으면 `따른 스킬: 없음`이라고 적어요.",
+    rule: [
+      "- Before your first file change or work command, search for team skills with the skillar MCP server's search_skills " +
+        "(send current_task and next_action). Several skills may be returned: choose the ones that fit by name and description. " +
+        "You must read the SKILL.md of each skill you choose and do the work as it says. If Skillar cannot be reached, keep working without it.",
+      report("each name — what you followed from it, or 없음 when none fits"),
+    ].join("\n"),
     searchNote: " Several skills may be returned. Choose by name and description, always read the chosen SKILL.md " +
       "and do the work as it says. When you finish, say which skill you followed and what you took from it, or that none fits.",
   },

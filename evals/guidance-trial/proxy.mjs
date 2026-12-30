@@ -128,11 +128,11 @@ export function describeCalls(calls, target, writtenAt) {
   };
 }
 
-/** The skills the agent's final answer says it followed. */
+/** The skills the agent's done report says it used: the "씀" part of its "스킬:" line, in both arms. */
 export function describeClaim(answer, known) {
-  const lines = [...answer.matchAll(/^[\s>*_-]*따른 스킬[*_]*\s*[:：](.*)$/gm)].map(match => match[1]);
+  const parts = [...answer.matchAll(/^.*스킬[*_`]*\s*[:：].*?씀([^\n]*?)(?:\/\s*[*_`]*못 쓴 이유|$)/gm)].map(match => match[1]);
   // Without the asked line, any skill named in the answer counts, so that a claim in prose is not missed.
-  const where = lines.length ? lines.join("\n") : answer;
+  const where = parts.length ? parts.join("\n") : answer;
   const claimed = known.filter(name => where.includes(name));
-  return { claim_line: lines.length > 0, claimed_none: lines.some(line => /^[\s`*_]*없음/.test(line)), claimed };
+  return { claim_line: parts.length > 0, claimed_none: parts.some(part => /^[\s:：`*_<]*없음/.test(part)), claimed };
 }
