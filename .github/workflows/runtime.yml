@@ -52,7 +52,6 @@ jobs:
         working-directory: clients/cloudflare-agents
 
   unit:
-    needs: quick
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -87,7 +86,6 @@ jobs:
         working-directory: local
 
   integration:
-    needs: unit
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -128,7 +126,7 @@ jobs:
           jq -er '.[0] | select(.success == true) | .results[].name' "$work/ledger.json" > "$work/applied.txt"
           printf '%s\n' migrations/*.sql | cut -d/ -f2 > "$work/required.txt"
           diff -u "$work/required.txt" "$work/applied.txt"
-      - run: npm run ci
+      - run: npm run ci:prepare && npm run typecheck && npm run ci:dry-run
         working-directory: worker
         env:
           WRANGLER_SEND_METRICS: "false"
@@ -174,8 +172,32 @@ jobs:
       - run: bun run build && bun bench/search.mjs --check
         working-directory: local
 
+  # The Worker tests are the longest part of CI, so they run apart, split by file.
+  worker-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
+          cache-dependency-path: |
+            worker/package-lock.json
+            site/package-lock.json
+          shared: "true"
+      - run: npm run ci:prepare && npm test
+        working-directory: worker
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/3
+          WRANGLER_SEND_METRICS: "false"
+
   sidecars:
-    needs: integration
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:

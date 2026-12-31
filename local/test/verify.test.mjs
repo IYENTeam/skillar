@@ -51,7 +51,7 @@ test("shared verifier preserves a process-start error and stops immediately", ()
   assert.equal(calls, 1);
 });
 
-test("runtime workflow gates integration behind read-only quick and unit checks", () => {
+test("runtime workflow runs its read-only jobs side by side", () => {
   const workflow = parse(readFileSync(new URL("../../.github/workflows/runtime.yml", import.meta.url), "utf8"));
   assert.deepEqual(workflow.on.push.branches, ["main", "dev", "feat/dev-tools-mvp"]);
   for (const trigger of [workflow.on.push, workflow.on.pull_request]) {
@@ -60,9 +60,9 @@ test("runtime workflow gates integration behind read-only quick and unit checks"
   }
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.equal(workflow.jobs.quick.needs, undefined);
-  assert.equal(workflow.jobs.unit.needs, "quick");
-  assert.equal(workflow.jobs.integration.needs, "unit");
-  assert.equal(workflow.jobs.sidecars.needs, "integration");
+  for (const name of ["unit", "integration", "worker-test", "sidecars"]) assert.equal(workflow.jobs[name].needs, undefined);
+  assert.deepEqual(workflow.jobs["worker-test"].strategy.matrix.shard, [1, 2, 3]);
+  assert.equal(workflow.jobs["worker-test"].steps.at(-1).env.TEST_SHARD, "${{ matrix.shard }}/3");
   assert.ok(workflow.jobs.quick.steps.some(step => step.run === "bun scripts/check-env-parity.mjs"));
   assert.ok(workflow.jobs.integration.steps.some(step => step.run?.includes("--env dev --dry-run")));
   for (const job of Object.values(workflow.jobs)) {
@@ -76,5 +76,8 @@ test("runtime workflow gates integration behind read-only quick and unit checks"
 test("desktop validation runs in its own workflow limited to desktop-relevant paths", () => {
   const workflow = parse(readFileSync(new URL("../../.github/workflows/desktop.yml", import.meta.url), "utf8"));
   for (const trigger of [workflow.on.push, workflow.on.pull_request]) assert.ok(trigger.paths.includes("desktop/**"));
-  assert.equal(workflow.jobs.desktop["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}");
+  for (const name of ["desktop", "bundle"]) {
+    assert.equal(workflow.jobs[name]["runs-on"], "${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}");
+    assert.equal(workflow.jobs[name].needs, undefined);
+  }
 });

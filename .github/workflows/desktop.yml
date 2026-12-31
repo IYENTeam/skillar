@@ -2,7 +2,7 @@ name: Desktop
 
 # macOS desktop validation. Split out of runtime.yml so the expensive macOS
 # runner only spins up when the desktop app or its bundled sidecar inputs
-# (local/, shared/, scripts/) change.
+# (local/, shared/, scripts/, the setup action, the site lockfile) change.
 on:
   push:
     branches: [main, dev, feat/dev-tools-mvp]
@@ -12,6 +12,19 @@ on:
       - 'shared/**'
       - 'scripts/**'
       - '.github/workflows/desktop.yml'
+      - '.github/actions/**'
+      # The theme build runs the astryx CLI installed by these.
+      - 'site/package.json'
+      - 'site/bun.lock'
+      # Documents that no build or test reads.
+      - '!desktop/README.md'
+      - '!local/README.md'
+      - '!local/bench/*.md'
+      - '!local/docs/**/*.md'
+      - '!local/src/skills/README.md'
+      - '!local/dashboard/**/*.md'
+      - '!shared/**/README.md'
+      - '!scripts/**/*.md'
   pull_request:
     paths:
       - 'desktop/**'
@@ -19,6 +32,19 @@ on:
       - 'shared/**'
       - 'scripts/**'
       - '.github/workflows/desktop.yml'
+      - '.github/actions/**'
+      # The theme build runs the astryx CLI installed by these.
+      - 'site/package.json'
+      - 'site/bun.lock'
+      # Documents that no build or test reads.
+      - '!desktop/README.md'
+      - '!local/README.md'
+      - '!local/bench/*.md'
+      - '!local/docs/**/*.md'
+      - '!local/src/skills/README.md'
+      - '!local/dashboard/**/*.md'
+      - '!shared/**/README.md'
+      - '!scripts/**/*.md'
 
 permissions:
   contents: read
@@ -42,6 +68,23 @@ jobs:
         working-directory: desktop
       - run: cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
         working-directory: desktop/src-tauri
+
+  # The release build takes as long as the checks above, so it runs beside them.
+  bundle:
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 30
+    env:
+      SIDECAR_TARGET: ${{ github.event_name == 'pull_request' && 'darwin-x64' || 'darwin-arm64' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          shared: "true"
+          theme: "true"
+      - run: bun run build && bun run build:sidecars "$SIDECAR_TARGET"
+        working-directory: local
+      - run: bun install --frozen-lockfile && bun run build:web && bun run build:sidecar "$SIDECAR_TARGET"
+        working-directory: desktop
       - run: bunx tauri build --bundles app,dmg
         working-directory: desktop
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
