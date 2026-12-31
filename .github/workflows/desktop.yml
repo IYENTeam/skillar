@@ -2,7 +2,7 @@ name: Desktop
 
 # macOS desktop validation. Split out of runtime.yml so the expensive macOS
 # runner only spins up when the desktop app or its bundled sidecar inputs
-# (local/, shared/, scripts/) change.
+# (local/, shared/, scripts/, the setup action, the site lockfile) change.
 on:
   push:
     branches: [main, dev, feat/dev-tools-mvp]
@@ -12,11 +12,16 @@ on:
       - 'shared/**'
       - 'scripts/**'
       - '.github/workflows/desktop.yml'
+      - '.github/actions/**'
+      # The theme build runs the astryx CLI installed by these.
+      - 'site/package.json'
+      - 'site/bun.lock'
       # Documents that no build or test reads.
       - '!desktop/README.md'
       - '!local/README.md'
       - '!local/bench/*.md'
       - '!local/docs/**/*.md'
+      - '!local/src/skills/README.md'
       - '!local/dashboard/**/*.md'
       - '!shared/**/README.md'
       - '!scripts/**/*.md'
@@ -27,11 +32,16 @@ on:
       - 'shared/**'
       - 'scripts/**'
       - '.github/workflows/desktop.yml'
+      - '.github/actions/**'
+      # The theme build runs the astryx CLI installed by these.
+      - 'site/package.json'
+      - 'site/bun.lock'
       # Documents that no build or test reads.
       - '!desktop/README.md'
       - '!local/README.md'
       - '!local/bench/*.md'
       - '!local/docs/**/*.md'
+      - '!local/src/skills/README.md'
       - '!local/dashboard/**/*.md'
       - '!shared/**/README.md'
       - '!scripts/**/*.md'
