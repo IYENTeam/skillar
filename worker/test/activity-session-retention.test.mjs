@@ -188,3 +188,33 @@ fixtureActions.sweepContent=env=>sweepSourceContent(env);` }), now = Date.now();
     assert.deepEqual([report.requests.load.total, report.skills.map(name).sort()], [2, ["a", "b"]]);
   });
 }
+
+test("a source stays unfilled and says so while a kept original cannot be read", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};` }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
+  // 이전 버전에서 올라온 출처처럼 다시 채워야 하는 상태로 둔다.
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
+  await f.db.prepare("DELETE FROM skill_read_events").run();
+  const kept = await f.db.prepare("SELECT object_key FROM content_uploads WHERE source_domain=? AND revision>0")
+    .bind(begin.sourceDomain).all();
+  for (const { object_key } of kept.results) await f.bucket.delete(object_key);
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual((await f.db.prepare("SELECT completed_at FROM skill_read_sources").all()).results, [{ completed_at: null }]);
+  assert.equal((await read(f, "/v1/activity/sessions", begin)).skillsPending, true);
+  assert.equal((await read(f, "/v1/activity/skills/reads", begin, { skillId: "11111111-1111-4111-8111-111111111111" })).skillsPending, true);
+  assert.equal((await read(f, "/v1/activity/skill-usage", begin)).skillsPending, true);
+});
+
+test("a connection with no earlier originals starts filled and shows no notice", { timeout: 60000 }, async t => {
+  const f = await fixture(t), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  // 스냅샷 없이 바로 수집하는 새 연결의 모양.
+  await f.db.prepare("DELETE FROM migration_pages").run();
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
+  const list = await read(f, "/v1/activity/sessions", begin);
+  assert.equal(list.skillsPending, undefined);
+  assert.deepEqual(list.sessions[0].skills.map(s => s.reads), [1]);
+});

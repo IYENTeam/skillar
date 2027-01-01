@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 새 읽기 색인(skill_read_events)을 보존 원본에서 채운다. 예약 실행이 조금씩 나눠 하고, 원본을 모두 읽은 출처만
-// 완료로 표시한다. 만료·삭제된 원본은 어차피 세지 않으므로 건너뛴다. 그 밖의 읽기 실패는 미완료로 남긴다.
+// 완료로 표시한다. 만료된 원본은 어차피 세지 않으므로 건너뛴다. 보존 기간 안의 원본이 없거나 그 밖의 읽기 실패는 미완료로 남긴다.
 import { z } from "zod";
 import { migrationPageSchema } from "../../../shared/activity-sync.ts";
 import { ContentStorageError } from "./content-keys.ts";
@@ -67,7 +67,7 @@ async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>,
       }
       statements = skillReadIndexStatements(env.ACTIVITY, stream, rows);
     } catch (error) {
-      if (!(error instanceof ContentStorageError && (error.code === "content_missing" || error.code === "content_expired"))) {
+      if (!(error instanceof ContentStorageError && error.code === "content_expired")) {
         throw error;
       }
     }

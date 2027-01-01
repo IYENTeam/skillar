@@ -262,7 +262,7 @@ const sessionIndexEventSchema = z.looseObject({
  *  리비전이 더 높을 때만 갱신하므로 재전송·재생에 멱등이다. commitId=null은 백필(커밋 없음). */
 export function sessionIndexStatements(
   db: D1Database,
-  stream: StreamIdentity & { readonly commitId: string | null },
+  stream: StreamIdentity & { readonly commitId: string | null; readonly batchId: string },
   rows: readonly ContentRow[],
   replay: "historical" | "retained" = "retained",
 ): D1PreparedStatement[] {
@@ -296,8 +296,13 @@ export function sessionIndexStatements(
     }
   }
   const statements: D1PreparedStatement[] = [
-    db.prepare(`INSERT OR IGNORE INTO skill_read_sources (account_id,generation,device_id,source_domain)
-      SELECT ?,?,?,? WHERE ${guard}`).bind(...identity, ...guardArgs),
+    // 이 원본이 처음인 출처는 다시 채울 과거가 없으므로 완료로 시작한다. 이미 있는 행은 그대로 둔다.
+    db.prepare(`INSERT OR IGNORE INTO skill_read_sources (account_id,generation,device_id,source_domain,completed_at)
+      SELECT ?1,?2,?3,?4,CASE WHEN EXISTS (SELECT 1 FROM ingest_receipts
+          WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4 AND batch_id<>?5)
+        OR EXISTS (SELECT 1 FROM migration_pages
+          WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4) THEN NULL ELSE ?6 END
+      WHERE ${guard}`).bind(...identity, stream.batchId, Date.now(), ...guardArgs),
     ...skillReadIndexStatements(db, stream, rows, { sql: guard, args: guardArgs }),
   ];
   for (const [key, item] of sessions) {
@@ -526,10 +531,11 @@ export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}
 export const historyMarker = (identity: readonly (string | number)[]) =>
   `skill-usage-history:${identity.slice(1).join(":")}`;
 
-/** 보존 원본을 다 읽어 새 색인을 채운 출처인지. */
-export async function skillReadIndexReady(db: D1Database, identity: readonly (string | number)[]): Promise<boolean> {
-  return (await db.prepare(`SELECT 1 AS x FROM skill_read_sources WHERE account_id=? AND generation=?
-    AND device_id=? AND source_domain=? AND completed_at IS NOT NULL`).bind(...identity).first()) !== null;
+/** ready: 보존 원본을 다 읽어 새 색인을 채운 출처. pending: 채우기를 기다리거나 실패해 스킬 수가 다를 수 있는 출처. */
+export async function skillReadIndexState(db: D1Database, identity: readonly (string | number)[]) {
+  const row = await db.prepare(`SELECT completed_at FROM skill_read_sources WHERE account_id=? AND generation=?
+    AND device_id=? AND source_domain=?`).bind(...identity).first<{ completed_at: number | null }>();
+  return { ready: row !== null && row.completed_at !== null, pending: row !== null && row.completed_at === null };
 }
 
 export const skillUsageReadSchema = reportScopeSchema.extend({
@@ -551,7 +557,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const startDay = skillUsageWindowStart(Date.now(), request.days);
   const expiredAfter = await expiredRevision(env, principal, request);
-  const indexed = await skillReadIndexReady(env.ACTIVITY, identity);
+  const { ready: indexed, pending } = await skillReadIndexState(env.ACTIVITY, identity);
   let rows = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
     `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent,
       SUM(reads) AS reads, SUM(exposures) AS exposures
@@ -577,7 +583,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
     }
     rows = [...merged.values()].filter(row => row.reads > 0 || row.exposures > 0);
   }
-  const notice = indexed || expiredAfter === 0 ? {} : { skillsPending: true as const };
+  const notice = pending ? { skillsPending: true as const } : {};
   // An empty baseline or a fully counted historical snapshot cannot hide unprojected history.
   // Require an incremental receipt for every content manifest before trusting its totals.
   const coverage = await env.ACTIVITY.prepare(`

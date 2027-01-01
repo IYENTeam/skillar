@@ -2,7 +2,7 @@
 // 읽는 열은 승인된 평문(event_facts.session_id/kind/timestamp_ms)뿐이다. 본문·검색어는 복호화하지 않는다.
 // 세션 지표는 event_facts와 삭제 색인의 범위 읽기를 사용하며,
 // 응답의 rowsRead는 D1 meta.rows_read의 합이다(없으면 null — 값을 지어내지 않는다).
-import { skillReadIndexReady } from "./skill-usage.ts";
+import { skillReadIndexState } from "./skill-usage.ts";
 import { z } from "zod";
 import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
@@ -62,7 +62,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
   await authorize(env, principal, request);
   const after = request.cursor;
   const expired = await expiredRevision(env, principal, request);
-  const ready = await skillReadIndexReady(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]);
+  const { ready, pending } = await skillReadIndexState(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]);
   const filter = { ...request, skillIndexed: ready };
   const result = await env.ACTIVITY.prepare(sessionListSql(filter, after !== undefined, expired)).bind(
     ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter,
@@ -103,7 +103,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
       { lastEventMs: last.lastEventMs, sessionId: last.sessionId } : null,
     rowsRead: sumRows([rowsRead(result.meta), ...chipReads]),
     ...(expired > 0 ? { expired: true as const } : {}),
-    ...(expired === 0 || ready || page.length === 0 ? {} : { skillsPending: true as const }),
+    ...(pending ? { skillsPending: true as const } : {}),
   };
 }
 
@@ -133,7 +133,7 @@ export async function readSessionCount(env: ContentEnv, principal: IngestPrincip
   await authorize(env, principal, request);
   const expired = await expiredRevision(env, principal, request);
   const filter = { ...request, skillIndexed: request.skillId !== undefined &&
-    await skillReadIndexReady(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]) };
+    (await skillReadIndexState(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain])).ready };
   const result = await env.ACTIVITY.prepare(sessionCountSql(filter, expired)).bind(
     ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter, [], expired)).all();
   const total = z.array(z.object({ total: z.number().int() })).parse(result.results)[0]?.total ?? 0;
@@ -230,7 +230,7 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
       AND ((skill_id>=? AND skill_id<?) OR (skill_id>=? AND skill_id<?))`;
   const bind = [...identity, ranges[0]![0], ranges[0]![1], ranges[1]![0], ranges[1]![1]];
   const expired = await expiredRevision(env, principal, request);
-  const indexed = await skillReadIndexReady(env.ACTIVITY, identity);
+  const { ready: indexed, pending } = await skillReadIndexState(env.ACTIVITY, identity);
   // 새 색인은 같은 열 모양으로 바꿔 읽는다.
   const kept = `(SELECT account_id,generation,device_id,source_domain,session_id,skill_id,digest,
     first_read_ms, reads FROM skill_read_rollup WHERE bucket>${Math.trunc(expired)})`;
@@ -253,7 +253,7 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
       firstReadMs: z.number().int(), lastFirstReadMs: z.number().int(),
     })).parse(byDigest.results).map(row => ({ ...row, digest: row.digest === "" ? null : row.digest })),
     totalSessions: z.array(z.object({ total: z.number().int() })).parse(total.results)[0]?.total ?? 0,
-    ...(expired === 0 || indexed ? {} : { skillsPending: true as const }),
+    ...(pending ? { skillsPending: true as const } : {}),
     rowsRead: sumRows([rowsRead(byDigest.meta), rowsRead(total.meta)]),
   };
 }
