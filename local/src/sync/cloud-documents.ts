@@ -6,7 +6,7 @@ import type { CloudBlobs } from "./cloud-blobs.js";
 import {
   ActivityContractError, MAX_CONTENT_BYTES, MAX_CONTENT_CHUNK_BYTES,
   contentDocumentSchema, parseContentChunkUpload, transformContentRows,
-  MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS, MAX_SNAPSHOT_PARTS,
+  MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS, MAX_SNAPSHOT_PARTS, MAX_SNAPSHOT_CHUNKS,
 } from "./cloud-wire.js";
 import type { Consent, ContentChunkUpload, ContentRow, UploadScope } from "./cloud-wire.js";
 import { shape } from "./restore-rows.js";
@@ -97,19 +97,22 @@ export function snapshotDocuments(rows: readonly ContentRow[], pageRows = 100) {
 /** Split rows into snapshots the server accepts. The same rows always split the same way. */
 export function snapshotParts(rows: readonly ContentRow[], partRows = MAX_SNAPSHOT_ROWS): ContentRow[][] {
   const parts: ContentRow[][] = [];
-  let part: ContentRow[] = [], pages = 0, bytes = 0;
+  let part: ContentRow[] = [], pages = 0, bytes = 0, chunks = 0;
   for (const page of snapshotDocuments(rows, Math.min(100, partRows))) {
     const size = Buffer.byteLength(JSON.stringify(page));
     if (size > MAX_CONTENT_BYTES) throw new CloudSyncError("snapshot_pressure");
+    // The server also limits the chunks of one snapshot, and a page may take more than one.
+    const pageChunks = Math.ceil(size / MAX_CONTENT_CHUNK_BYTES);
     if (part.length > 0 && (pages === MAX_SNAPSHOT_PAGES || part.length + page.rows.length > partRows ||
-        bytes + size > MAX_CONTENT_BYTES)) {
+        bytes + size > MAX_CONTENT_BYTES || chunks + pageChunks > MAX_SNAPSHOT_CHUNKS)) {
       parts.push(part);
       part = [];
-      pages = bytes = 0;
+      pages = bytes = chunks = 0;
     }
     part.push(...page.rows);
     pages++;
     bytes += size;
+    chunks += pageChunks;
   }
   parts.push(part);
   if (parts.length > MAX_SNAPSHOT_PARTS) throw new CloudSyncError("snapshot_pressure");

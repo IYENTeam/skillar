@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
+import { copyFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,6 +9,7 @@ import express from "express";
 import { distImport, makeTempDir, removeDir } from "./_helpers.mjs";
 import { contentKinds, openDb } from "./helpers/sync.mjs";
 import { fixture as remoteFixture } from "../../worker/test/helpers/activity-migrations.mjs";
+import { fixture as reportFixture, query, runtime } from "../../worker/test/helpers/activity-reports.mjs";
 import { activityRequest } from "../../site/lib/activity-routes.ts";
 import { signCookie, SESSION_COOKIE } from "../../site/lib/auth.ts";
 
@@ -25,7 +27,7 @@ const day = 86_400;
 const accountMigrations = ["0006_mcp_connections", "0009_device_pending_codes",
   "0010_device_pending_attempts", "0011_device_pending_requested_device"];
 
-async function fixture(t, daysDead) {
+async function fixture(t, daysDead, options = {}) {
   const dir = makeTempDir();
   t.after(() => removeDir(dir));
   // The server workers run on the real clock, so the story starts in the past and ends now.
@@ -33,7 +35,7 @@ async function fixture(t, daysDead) {
   t.mock.method(Date, "now", () => clock);
   const advance = seconds => { clock += seconds * 1000; };
   const now = () => Math.floor(clock / 1000);
-  const remote = await remoteFixture(t);
+  const remote = await (options.remote?.(t) ?? remoteFixture(t));
   for (const name of accountMigrations) {
     const sql = await readFile(new URL(`../../site/migrations/${name}.sql`, import.meta.url), "utf8");
     for (const statement of sql.replace(/^\s*--.*$/gm, "").split(";")) {
@@ -46,8 +48,12 @@ async function fixture(t, daysDead) {
     GOOGLE_CLIENT_ID: "fixture", GOOGLE_CLIENT_SECRET: "fixture",
     SESSION_KEY: "fixture-session-key-at-least-32-characters", PUBLIC_ORIGIN: origin,
     ACCOUNTS: remote.accounts, ACTIVITY_ENABLED: "true", ACTIVITY_INGEST_ENABLED: "true",
-    ACTIVITY_SERVICE: { fetch: async request => remote.api(new URL(request.url).pathname, await request.json(),
-      { ...JSON.parse(request.headers.get("x-skillar-principal")) }) },
+    ACTIVITY_SERVICE: { fetch: async request => {
+      const reply = await remote.api(new URL(request.url).pathname, await request.json(),
+        { ...JSON.parse(request.headers.get("x-skillar-principal")) });
+      // The report fixture answers with an already read body.
+      return typeof reply.json === "function" ? reply : Response.json(reply.body, { status: reply.status });
+    } },
   };
   const browser = async (path, body) => {
     const cookie = `${SESSION_COOKIE}=${await signCookie({ sub: "account-a", sid }, "session", env, now())}`;
@@ -59,6 +65,7 @@ async function fixture(t, daysDead) {
   const fetcher = (url, init) => offline && /chunks|batches/.test(new URL(url).pathname)
     ? Promise.reject(new TypeError("offline")) : activityRequest(new Request(url, init), env);
   const source = join(dir, "activity.sqlite");
+  if (options.copyOf !== undefined) copyWithoutCloudState(options.copyOf, source);
   const db = openDb(source);
   t.after(() => db.close());
   const store = createStore(db);
@@ -100,7 +107,7 @@ async function fixture(t, daysDead) {
   /** How many times the server holds each recorded event. */
   const uploaded = async () => (await remote.rows(
     `SELECT facts_json FROM event_facts ORDER BY timestamp_ms`)).length;
-  return { browser, fetcher, dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId, setOffline: value => { offline = value; } };
+  return { remote, browser, fetcher, dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId, setOffline: value => { offline = value; } };
 }
 
 for (const daysDead of [2, 45]) {
@@ -423,4 +430,78 @@ test("an install already upgraded is told records may be missing until a backfil
   const filled = await f.sync({ backfill: true });
   assert.equal(filled.upgradeGap, undefined);
   assert.equal(cloudNotice(f.dir), null);
+});
+
+/** The copy is uploaded as a new device, so what it knows about the real server is dropped. */
+function copyWithoutCloudState(from, to) {
+  copyFileSync(from, to);
+  const db = openDb(to);
+  db.exec("DELETE FROM meta WHERE key LIKE 'cloud.%'; DELETE FROM sync_outbox; DELETE FROM direct_activity");
+  db.close();
+}
+
+// IYEN-442: 배포 전에 실제 크기의 DB 복사본으로 확인한다. 서버는 이 프로세스 안에서만 돌고, 출력은 수뿐이다.
+// SKILLAR_COPY_DB=/path/to/copy.db bun test --isolate ./test/sync-cloud-reconnect-server.test.mjs -t "copy of a real database"
+const copyOf = process.env.SKILLAR_COPY_DB;
+test("a copy of a real database backfills and its report and lists read it", { skip: !copyOf, timeout: 3_600_000 }, async t => {
+  const suffix = `
+import { projectPendingHistoricalOverviews } from "./src/activity/historical-overview.ts";
+import { projectPendingHistoricalSkillUsage } from "./src/activity/historical-skill-usage.ts";
+fixtureActions.project=async env=>{const on={...env,ACTIVITY_INGEST_ENABLED:"true"};
+  for(let i=0;i<50;i++){await projectPendingHistoricalOverviews(on);await projectPendingHistoricalSkillUsage(on);}return {};};`;
+  const f = await fixture(t, -30, { copyOf, remote: context => reportFixture(context, { suffix }) });
+  const local = openDb(f.source);
+  const count = table => local.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  const expected = { sessions: count("sessions"), events: count("events") };
+  local.close();
+  await f.consent(1);
+  await f.sync();
+  const grantedAtMs = Date.now();
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(2, { grantedAtMs, backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: grantedAtMs } } });
+  let progress;
+  for (let round = 0; round < 5_000; round++) {
+    progress = await f.sync({ backfill: true });
+    if (!["queued", "sending"].includes(progress.phase)) break;
+  }
+  const runs = (await f.rows(`SELECT state,begin_json FROM migration_runs
+    WHERE json_extract(begin_json,'$.purpose')='backfill'`)).map(run => ({ state: run.state, ...JSON.parse(run.begin_json) }));
+  const total = key => runs.reduce((sum, run) => sum + run.counts[key], 0);
+  console.log({ local: expected, phase: progress.phase, code: progress.code, parts: runs.length,
+    pages: runs.reduce((sum, run) => sum + run.pageCount, 0), sent: { sessions: total("sessions"), events: total("events") } });
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(progress.code === "backfill_too_large", false);
+  assert.ok(runs.length > 0 && runs.every(run => run.state === "complete"));
+
+  const begin = runs.find(run => (run.part?.index ?? 0) === 0);
+  delete begin.state;
+  const who = { kind: "device", accountId: "account-a", deviceId: f.deviceId, generation: begin.generation,
+    shardId: "activity-00", scopes: ["activity:ingest", "activity:read"], issuer: origin, sessionId: null };
+  await f.remote.send("project", {}, who);
+  const scope = { deviceId: begin.deviceId, sourceDomain: begin.sourceDomain, generation: begin.generation,
+    consentVersion: begin.consentVersion, projectId: begin.projectId, rootId: begin.rootId, range: begin.range,
+    backfill: begin.backfill };
+  // The local server can drop an idle connection during a long step; a read is asked once more.
+  const read = (path, input) => f.remote.api(path, input, who).catch(() => f.remote.api(path, input, who));
+  const list = await read("/v1/activity/sessions", { ...scope, limit: 50, searchWithoutRead: false });
+  const usage = await read("/v1/activity/skill-usage", scope);
+  const facts = async table => (await f.rows(`SELECT COUNT(*) AS n FROM ${table}`))[0].n;
+  console.log({ listStatus: list.status, listed: list.body.sessions?.length, usageStatus: usage.status,
+    usageRows: usage.body.rows?.length, usageCoverage: usage.body.coverage, skillReads: await facts("session_skill_reads_backfill"),
+    serverSessions: await facts("session_facts"), serverEvents: await facts("event_facts") });
+  // A report needs the runtime context the daemon sends.
+  await runtime({ api: (path, input) => f.remote.api(path,
+    { ...input, range: { fromMs: grantedAtMs, toMs: 8_640_000_000_000_000 } }, who) }, begin, {});
+  for (const kind of ["stats", "sessions"]) {
+    const request = query(begin, { kind });
+    const finished = f.remote.finished(request.requestId, 900_000);
+    const accepted = await f.remote.api("/v1/activity/query", request, who);
+    assert.equal(accepted.status, 202, accepted.body.error);
+    const done = await finished;
+    const status = await read("/v1/activity/reports/status", { deviceId: begin.deviceId,
+      sourceDomain: begin.sourceDomain, generation: begin.generation, jobId: request.requestId });
+    console.log({ report: kind, state: done.state, error: status.body.error });
+    assert.equal(done.state, "complete");
+  }
 });
