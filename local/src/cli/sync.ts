@@ -63,8 +63,7 @@ export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): P
         connected: connection !== null,
         deviceId: connection?.deviceId ?? null,
         commandsEnabled: sourceCommandsEnabled(home),
-        ...(connection === null ? {} : { expiresAt: connection.expiresAt, renewalFailure: renewalFailure(home) }),
-        notice: cloudNotice(home),
+        ...(connection === null ? {} : { expiresAt: connection.expiresAt, renewalFailure: renewalFailure(home), notice: cloudNotice(home) }),
         progress,
       });
       return 0;
