@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { distImport, makeTempDir, removeDir } from "./_helpers.mjs";
+import { contentKinds, openDb } from "./helpers/sync.mjs";
+import { fixture as remoteFixture } from "../../worker/test/helpers/activity-migrations.mjs";
+import { activityRequest } from "../../site/lib/activity-routes.ts";
+import { signCookie, SESSION_COOKIE } from "../../site/lib/auth.ts";
+
+const { connectCloud, readConnection } = await distImport("sync/cloud-connection.js");
+const { connectCloudDeviceFlow } = await distImport("sync/cloud-pending.js");
+const { runCloudStep } = await distImport("sync/cloud.js");
+const { prepareCloudSnapshot } = await distImport("sync/cloud-prepare.js");
+const { createStore } = await distImport("store/index.js");
+
+const origin = "https://skillar.sh";
+const day = 86_400;
+// The remaining account migrations the fixture does not apply; these have no triggers.
+const accountMigrations = ["0006_mcp_connections", "0009_device_pending_codes",
+  "0010_device_pending_attempts", "0011_device_pending_requested_device"];
+
+async function fixture(t, daysDead) {
+  const dir = makeTempDir();
+  t.after(() => removeDir(dir));
+  // The server workers run on the real clock, so the story starts in the past and ends now.
+  let clock = Date.now() - (30 + daysDead) * day * 1000;
+  t.mock.method(Date, "now", () => clock);
+  const advance = seconds => { clock += seconds * 1000; };
+  const now = () => Math.floor(clock / 1000);
+  const remote = await remoteFixture(t);
+  for (const name of accountMigrations) {
+    const sql = await readFile(new URL(`../../site/migrations/${name}.sql`, import.meta.url), "utf8");
+    for (const statement of sql.replace(/^\s*--.*$/gm, "").split(";")) {
+      if (statement.trim()) await remote.accounts.prepare(statement).run();
+    }
+  }
+  const sid = "s".repeat(43);
+  await remote.accounts.prepare("INSERT INTO sessions VALUES (?,'account-a',?)").bind(sid, now() + 365 * day).run();
+  const env = {
+    GOOGLE_CLIENT_ID: "fixture", GOOGLE_CLIENT_SECRET: "fixture",
+    SESSION_KEY: "fixture-session-key-at-least-32-characters", PUBLIC_ORIGIN: origin,
+    ACCOUNTS: remote.accounts, ACTIVITY_ENABLED: "true", ACTIVITY_INGEST_ENABLED: "true",
+    ACTIVITY_SERVICE: { fetch: async request => remote.api(new URL(request.url).pathname, await request.json(),
+      { ...JSON.parse(request.headers.get("x-skillar-principal")) }) },
+  };
+  const browser = async (path, body) => {
+    const cookie = `${SESSION_COOKIE}=${await signCookie({ sub: "account-a", sid }, "session", env, now())}`;
+    return activityRequest(new Request(`${origin}${path}`, {
+      method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify(body),
+    }), env);
+  };
+  const fetcher = (url, init) => activityRequest(new Request(url, init), env);
+  const source = join(dir, "activity.sqlite");
+  const db = openDb(source);
+  t.after(() => db.close());
+  const store = createStore(db);
+  const grant = await (await browser("/api/devices/grants", { scopes: ["activity:read", "activity:ingest"] })).json();
+  await connectCloud(dir, { origin, grant: grant.grant }, fetcher);
+  const deviceId = readConnection(dir).deviceId;
+  const consent = async (version, extra = {}) => {
+    const response = await browser(`/api/devices/${deviceId}/consent`, { baseVersion: version - 1, consent: {
+      mode: "managed-content", version, grantedAtMs: 0, serverProcessingAcknowledged: true,
+      scope: { deviceId, projectIds: [`device:${deviceId}`], rootIds: [] }, contentKinds, ...extra,
+    } });
+    assert.equal(response.status, 200, await response.clone().text());
+  };
+  const record = id => {
+    const sessionId = store.upsertSession({ runtime: "codex", runtimeSessionId: id }, Date.now());
+    store.append({ id: `event-${id}`, ts: Date.now(), kind: "search", source: "mcp", ref: { runtime: "codex" }, data: {} },
+      { sessionId, method: "runtime_id" }, store.directActivityGrant());
+  };
+  const sync = async (options = {}) => {
+    let progress;
+    for (let step = 0; step < 20; step++) {
+      progress = await runCloudStep(dir, source, { fetcher, resume: true, ...options });
+      if (progress.phase !== "queued") return progress;
+      advance(1);
+    }
+    return progress;
+  };
+  const reconnect = async () => {
+    let code;
+    await connectCloudDeviceFlow(dir, {
+      origin, fetcher, open: false,
+      io: { err() {}, out: text => { code ??= /연결 코드: (\S+)/.exec(text)?.[1]; } },
+      wait: async () => {
+        assert.equal((await browser("/api/devices/pending/approve", { code })).status, 200);
+        advance(6);
+      },
+    });
+  };
+  /** How many times the server holds each recorded event. */
+  const uploaded = async () => (await remote.rows(
+    `SELECT facts_json FROM event_facts ORDER BY timestamp_ms`)).length;
+  return { dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId };
+}
+
+for (const daysDead of [2, 45]) {
+  test(`every record made while the login was dead for ${daysDead} days reaches the server once`, { timeout: 60_000 }, async t => {
+    const f = await fixture(t, daysDead);
+    await f.consent(1);
+    assert.equal((await f.sync()).phase, "caught-up");
+    f.record("before");
+    assert.equal((await f.sync()).phase, "caught-up");
+    assert.equal(await f.uploaded(), 1);
+    f.advance(30 * day + 60);
+    for (const id of ["a", "b", "c"]) { f.record(id); f.advance(daysDead * day / 4); }
+    assert.equal((await f.sync()).phase, "auth-required");
+    await f.reconnect();
+    assert.equal((await f.sync()).phase, "caught-up");
+    assert.equal(await f.uploaded(), 4);
+    await f.sync();
+    assert.equal(await f.uploaded(), 4);
+  });
+}
+
+test("a consent changed while the login was dead leaves nothing behind unnoticed", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 10);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.advance(30 * day + 60);
+  f.record("under-first-grant");
+  f.advance(day);
+  await f.consent(2);
+  f.advance(day);
+  f.record("under-second-grant");
+  f.advance(day);
+  await f.reconnect();
+  const progress = await f.sync();
+  // "before" and the record made under the second grant are on the server; the one in
+  // between is outside that grant, so the status says so.
+  assert.equal(await f.uploaded(), 2);
+  assert.equal(progress.heldBack.count, 1);
+  // The action it asks for: prepare a snapshot and grant that past range.
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(3, { backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: Date.now() } } });
+  const filled = await f.sync({ backfill: true });
+  assert.equal(filled.phase, "caught-up");
+  assert.equal(filled.heldBack, undefined);
+  // A backfill arrives as one completed snapshot holding all three records.
+  const [run] = await f.rows("SELECT state,begin_json FROM migration_runs WHERE json_extract(begin_json,'$.purpose')='backfill'");
+  assert.equal(run.state, "complete");
+  assert.equal(JSON.parse(run.begin_json).counts.events, 3);
+});

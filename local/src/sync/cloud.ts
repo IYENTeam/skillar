@@ -8,7 +8,7 @@ import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
-import { bindSource } from "./cloud-prepare.js";
+import { bindSource, heldBack, heldBackSchema } from "./cloud-prepare.js";
 import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
@@ -26,6 +26,7 @@ export const cloudProgressSchema = z.strictObject({
   attempts: z.number().int().nonnegative().default(0),
   retryAtMs: z.number().int().optional(), code: z.string().optional(),
   liveTurns: z.number().int().nonnegative().default(0),
+  heldBack: heldBackSchema.optional(),
 });
 export type CloudProgress = z.infer<typeof cloudProgressSchema>;
 
@@ -115,11 +116,20 @@ export async function runCloudStep(
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
     const consent = self.consent;
+    const before = openDb(sourcePath);
+    let uploaded: ReturnType<CloudBlobs["cursor"]>;
+    try {
+      const domain = journalHead(before).sourceDomain;
+      uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
+        ?? liveStream(connection.instanceId, domain));
+    } finally {
+      before.close();
+    }
     bindSource(sourcePath, connection, consent.version, {
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
         consent.countingKinds ?? [],
       fromMs: consent.grantedAtMs,
-    });
+    }, uploaded === null ? undefined : { fromMs: consent.grantedAtMs, uploadedThrough: uploaded.ack_cut });
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
@@ -183,6 +193,12 @@ export async function runCloudStep(
       const historical = self.consent.backfill;
       const backfillDone = historical !== undefined &&
         blobs.backfillAcked(head.sourceDomain, historical.snapshotId);
+      let held = heldBack(source);
+      if (held !== null && backfillDone && historical.range.fromMs <= held.fromMs &&
+          historical.range.toMs > held.toMs) {
+        source.prepare("DELETE FROM meta WHERE key='cloud.heldBack'").run();
+        held = null;
+      }
       if (cursor === null && migration === null) {
         await stageBaseline(home, source, blobs, connection, self.consent, "initial");
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
@@ -198,7 +214,9 @@ export async function runCloudStep(
         batch = blobs.pending(streamId);
       }
       batch = migrationTurn ? migration : batch ?? migration;
+      const notice = held === null ? {} : { heldBack: held };
       if (batch === null) return save("caught-up", {
+        ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,
         ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
@@ -225,6 +243,7 @@ export async function runCloudStep(
         blobs.prune();
       }
       return save("queued", {
+        ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: blobs.cursor(streamId)?.ack_cut ?? 0,
         excluded: (same?.excluded ?? 0) + (result.accepted ? result.excluded : 0),
         liveTurns: result.kind === "cdc" ? (same?.liveTurns ?? 0) + 1 : 0,

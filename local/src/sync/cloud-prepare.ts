@@ -26,8 +26,52 @@ export function preparedPath(home: string, snapshotId: string): string {
   return join(cloudHome(home), "prepared", `${z.string().uuid().parse(snapshotId)}.sqlite`);
 }
 
+export const heldBackSchema = z.strictObject({
+  count: z.number().int().positive(), fromMs: z.number(), toMs: z.number(),
+});
+export type HeldBack = z.infer<typeof heldBackSchema>;
+/** Records the current consent does not cover and that never reached the server. */
+export function heldBack(db: Database | ReturnType<typeof openDb>): HeldBack | null {
+  const row = db.prepare<{ value: string }, []>("SELECT value FROM meta WHERE key='cloud.heldBack'").get();
+  return row === null || row === undefined ? null : heldBackSchema.parse(JSON.parse(row.value));
+}
+
+/**
+ * The daemon keeps tagging records with the previous grant until it learns of a new
+ * one. Records made since the new grant belong to it; earlier ones are counted so
+ * the user is told. Returns the new boundary cut.
+ */
+function carryUnsent(
+  db: ReturnType<typeof openDb>, instanceId: string, grantKey: string,
+  carry: { fromMs: number; uploadedThrough: number },
+): number | null {
+  const rows = db.prepare<{ seq: number; ts: number }, [string, string, number]>(`
+    SELECT d.journal_seq AS seq, json_extract(j.row_json,'$.ts') AS ts
+    FROM direct_activity d JOIN sync_journal j ON j.seq=d.journal_seq
+    WHERE d.grant_key LIKE ? AND d.grant_key<>? AND d.journal_seq>? ORDER BY d.journal_seq`)
+    .all(`cloud.consent:${instanceId}:%`, grantKey, carry.uploadedThrough);
+  const move = db.prepare("UPDATE direct_activity SET grant_key=? WHERE journal_seq=?");
+  let first: number | null = null;
+  let held = heldBack(db);
+  for (const row of rows) {
+    if (row.ts >= carry.fromMs) {
+      move.run(grantKey, row.seq);
+      first ??= row.seq;
+    } else {
+      move.run(`held:${grantKey}`, row.seq);
+      held = { count: (held?.count ?? 0) + 1,
+        fromMs: Math.min(held?.fromMs ?? row.ts, row.ts), toMs: Math.max(held?.toMs ?? row.ts, row.ts) };
+    }
+  }
+  if (held !== null) {
+    db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.heldBack',?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify(held));
+  }
+  return first === null ? null : first - 1;
+}
+
 /** A new device binding forks future recording, not the original row vectors. */
-export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }): void {
+export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }, carry?: { fromMs: number; uploadedThrough: number }): void {
   const db = openDb(path);
   try {
     const readMarker = (key: string): unknown =>
@@ -65,10 +109,12 @@ export function bindSource(path: string, connection: CloudConnection, consentVer
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(deviceKey);
       if (needsBoundary) {
         // Record the committed boundary while holding the source write lock.
+        const carried = carry === undefined ? null :
+          carryUnsent(db, connection.instanceId, boundaryKey, carry);
         db.prepare(`INSERT OR IGNORE INTO meta(key,value) SELECT ?, json_object(
-          'sourceDomain', source_domain, 'cut', COALESCE((SELECT MAX(seq) FROM sync_journal),0),
+          'sourceDomain', source_domain, 'cut', COALESCE(?, (SELECT MAX(seq) FROM sync_journal),0),
           'counting', json(?))
-          FROM sync_identity`).run(boundaryKey, JSON.stringify(counting ?? null));
+          FROM sync_identity`).run(boundaryKey, carried, JSON.stringify(counting ?? null));
       }
       if (grantKey !== undefined) {
         db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.directGrant',?)
