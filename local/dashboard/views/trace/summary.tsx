@@ -24,9 +24,11 @@ export function summaryFacts(steps: readonly TraceStep[]) {
   return { reads, readDigests, modelCount: models.length, costCount: costs.length, cost: costs.reduce((sum, cost) => sum + cost, 0), unmeasuredSearches };
 }
 
-export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, backHref, partial }: {
+export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, runtimeName, backHref, partial }: {
   readonly sessionId: string; readonly steps: TraceStep[]; readonly row?: SessionListRow;
-  readonly peek: boolean; readonly embedded: boolean; readonly mark?: ReactNode; readonly backHref: string; readonly partial: boolean;
+  readonly peek: boolean; readonly embedded: boolean; readonly mark?: ReactNode;
+  /** The hosted list's name for the runtime, so both say the same. */
+  readonly runtimeName?: string; readonly backHref: string; readonly partial: boolean;
 }) {
   const label = useSkillLabel();
   // Without the session's own row the first kept event is not its start.
@@ -37,7 +39,7 @@ export function SessionSummary({ sessionId, steps, row, peek, embedded, mark, ba
   // icon-swap: 시작=clock, 읽은 스킬=book-open+숫자(0이면 생략). 시각은 텍스트가 남으므로
   // 아이콘은 장식(aria-hidden), 읽은 스킬은 dt를 숨기고 dd에 이름/툴팁을 단다(inbox85).
   const line = [
-    { id: "runtime", label: "실행 환경", hidden: true, value: <span className="pe-pill">{row ? RUNTIME_LABEL[row.runtime] : "미측정"}</span> },
+    { id: "runtime", label: "실행 환경", hidden: true, value: <span className="pe-pill">{runtimeName ?? (row ? RUNTIME_LABEL[row.runtime] : "미측정")}</span> },
     { id: "started", label: "시작", hidden: true, value: bounds.startedAt === undefined ? "미측정" : <><Icon name="clock" size={16} /><time dateTime={new Date(bounds.startedAt).toISOString()}>{date.format(bounds.startedAt)}</time></> },
     ...(facts.reads.length > 0 ? [{ id: "reads", label: "읽은 스킬", hidden: true, labelled: `읽은 스킬 ${facts.reads.length}개`,
       value: <><Icon name="book-open" size={16} />{facts.reads.length}</> }] : []),

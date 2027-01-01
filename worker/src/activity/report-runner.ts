@@ -2,6 +2,7 @@ import { ANALYSIS_VERSION, reportReferenceSchema } from "../../../shared/activit
 import type { ReportRequest } from "../../../shared/activity-query.ts";
 import { AnalysisReportError } from "../../../shared/activity-reports.ts";
 import { contentDigest } from "./content-db.ts";
+import { withEventSessions } from "./report-event-sessions.ts";
 import { executeReport } from "./report-execute.ts";
 import { keptInput } from "./report-kept.ts";
 import { readReportRequest } from "./report-objects.ts";
@@ -79,7 +80,7 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
       const own = requests.get(claim);
       if (own === undefined) throw new ReportError("report_integrity");
       await keep(open, true);
-      const input = keptInput(own, snapshot.rows(own.query), snapshot.expiredThroughMs, runtime);
+      const input = keptInput(own, withEventSessions(own.query, snapshot.rows(own.query)), snapshot.expiredThroughMs, runtime);
       const job = await boundReportExpiry(env, principal, claim, Math.min(snapshot.expiresAt, runtimeExpiry));
       const payload = executeReport(own, input.rows, runtime.context, job.created_at);
       const document = {
