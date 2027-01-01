@@ -16,7 +16,7 @@ import {
   CHANGED_BUCKET_IDS, CHANGED_BUCKET_LABEL, changedBucket, knownCount, READ_STATE_IDS, READ_STATE_LABEL, readStateOf,
 } from "./activity-filters-core.ts";
 import type { SkillActivity } from "./activity-filters-core.ts";
-import { absenceUnknown, EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "./activity-filters.ts";
+import { absenceUnknown, EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, SKILLS_PENDING_NOTICE } from "./activity-filters.ts";
 import type { LibraryActivity } from "./activity-filters.ts";
 
 export type LibraryProps = {
@@ -233,6 +233,8 @@ export function LibraryPanel(props: LibraryProps) {
     h("div", { hidden: searching },
       (activity?.kind === "ready" || activity?.kind === "unavailable") && activity.omitted === true &&
         h("p", { className: "k-note library-notice", role: "status" }, OMITTED_NOTICE),
+      (activity?.kind === "ready" || activity?.kind === "unavailable") && activity.skillsPending === true &&
+        h("p", { className: "k-note library-notice", role: "status" }, SKILLS_PENDING_NOTICE),
       status === "loading" && skills.length === 0 && h(StateBox, { busy: true }, "스킬 불러오는 중…"),
       status === "loading" && skills.length > 0 && h("p", { className: "k-note library-notice", role: "status" }, "스킬 불러오는 중…"),
       status === "failed" && h(StateBox, { action: retry }, message),

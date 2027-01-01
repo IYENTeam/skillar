@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { consentSchema } from "../../../shared/activity-consent.ts";
 import type { ContentEnv } from "./content-env.ts";
+import { expiredRevision } from "./session-retention.ts";
 import { ContentStorageError } from "./content-keys.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -245,6 +246,9 @@ export async function sweepSourceContent(
             env.ACTIVITY.prepare(`DELETE FROM session_skill_reads
               WHERE account_id=?1 AND generation=?2 AND device_id=?3
                 AND source_domain=?4 AND ${active}`).bind(...identityArgs(row).slice(0, 4)),
+            env.ACTIVITY.prepare(`DELETE FROM skill_read_events
+              WHERE account_id=?1 AND generation=?2 AND device_id=?3
+                AND source_domain=?4 AND ${active}`).bind(...identityArgs(row).slice(0, 4)),
             env.ACTIVITY.prepare(`DELETE FROM session_index_batches
               WHERE account_id=?1 AND generation=?2 AND device_id=?3
                 AND source_domain=?4 AND ${active}`).bind(...identityArgs(row).slice(0, 4)),
@@ -286,5 +290,26 @@ export async function sweepSourceContent(
         .bind(...scope, Date.parse(`${cutoff}T00:00:00+09:00`)),
     ]);
   }
+  // 새 읽기 색인은 이벤트 시각이 아니라 원본 업로드의 만료를 따른다. 읽을 때 이미 빼는 행만 지운다.
+  for (const scope of touchedScopes.values()) await retireSkillReadEvents(env, scope);
   return { scanned: rows.length, deleted };
+}
+
+async function retireSkillReadEvents(env: ContentEnv, identity: readonly [string, number, string, string]): Promise<void> {
+  const [accountId, generation, deviceId, sourceDomain] = identity;
+  const projects = z.array(z.object({ projectId: z.string(), rootId: z.string().nullable() })).parse(
+    (await env.ACTIVITY.prepare(`SELECT DISTINCT json_extract(begin_json,'$.projectId') AS projectId,
+        json_extract(begin_json,'$.rootId') AS rootId FROM migration_runs
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'`)
+      .bind(...identity).all()).results);
+  // 스냅샷이 여러 프로젝트에 있으면 모두에서 만료인 범위만 지운다.
+  let through = Infinity;
+  for (const project of projects.length === 0 ? [{ projectId: "", rootId: null }] : projects) {
+    through = Math.min(through, await expiredRevision(env, { accountId } as IngestPrincipal,
+      { generation, deviceId, sourceDomain, ...project } as Parameters<typeof expiredRevision>[2]));
+  }
+  if (through <= 0) return;
+  await env.ACTIVITY.prepare(`DELETE FROM skill_read_events
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND bucket<=?`)
+    .bind(...identity, through).run();
 }

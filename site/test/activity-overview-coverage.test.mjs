@@ -338,8 +338,8 @@ test("an open overview turns from pending to excluded to a confirmed zero as the
   assert.doesNotMatch(container.textContent, /집계 중|불러오지 못했습니다/);
 });
 
-for (const omitted of [false, true]) {
-  test(`popular skills without rows ${omitted ? "do not claim there were no reads" : "say there were no reads"} (omitted=${omitted})`, async t => {
+for (const [omitted, skillsPending] of [[false, false], [true, false], [false, true], [true, true]]) {
+  test(`popular skills without rows ${omitted ? "do not claim there were no reads" : "say there were no reads"} (omitted=${omitted}, skillsPending=${skillsPending})`, async t => {
     const deviceId = "device-a", sourceDomain = "source-a";
     globalThis.__t10Cloud = () => ({
       overview: async () => ({ sessions: 1, searches: 0, reads: 0, searchWithoutRead: 0, trend: [] }),
@@ -358,7 +358,7 @@ for (const omitted of [false, true]) {
       });
       if (path === "/api/dashboard/activity-counts") return Response.json({ searches: 0, reads: 0, omitted: false,
         hasCoverage: true, incompleteDays: [], sessions: [], moreSessions: false });
-      if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "expired", omitted, rows: [] });
+      if (path === "/api/dashboard/skill-usage") return Response.json({ schemaVersion: 1, coverage: "expired", omitted, ...(skillsPending ? { skillsPending } : {}), rows: [] });
       if (path === "/api/skills") return Response.json({ revision: 1, skills: [] });
       return new Response(null, { status: 404 });
     });
@@ -370,6 +370,7 @@ for (const omitted of [false, true]) {
     assert.equal(text.includes("선택 기간에 확인할 수 있는 기록이 없습니다."), omitted);
     assert.equal(text.includes("선택 기간에 스킬 읽기 기록이 없습니다."), !omitted);
     assert.equal(text.includes("확인할 수 없는 기록은 집계에서 빠져 있습니다."), omitted);
+    assert.equal(text.includes("스킬 기록을 다시 정리하는 중"), skillsPending);
   });
 }
 

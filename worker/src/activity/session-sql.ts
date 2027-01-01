@@ -1,5 +1,5 @@
 // AGPL-3.0-only. 세션 읽기 API의 SQL 빌더(의존성 없음: 테스트가 노드에서 직접 불러 EXPLAIN을 확인한다).
-export type SessionFilter = { activityWindow?: { fromMs: number; toMs: number }; activeFromMs?: number; activeToMs?: number; runtimes?: string[]; searchWithoutRead?: boolean; skillId?: string };
+export type SessionFilter = { skillIndexed?: boolean; activityWindow?: { fromMs: number; toMs: number }; activeFromMs?: number; activeToMs?: number; runtimes?: string[]; searchWithoutRead?: boolean; skillId?: string };
 const WHERE_SCOPE = "account_id=? AND generation=? AND device_id=? AND source_domain=?";
 const FULL_SESSION_TOMBSTONE = "partial_count=0 AND deleted=1 AND full_event_id IS NOT NULL AND timestamp_ms IS NOT NULL";
 /** 보존 기간이 지난 기록(revision이 after 이하)을 뺀 session_activity. 뺄 것이 없으면(after=0) 요약 표를 그대로 읽는다.
@@ -43,8 +43,9 @@ export function filterSql(f: SessionFilter, after = 0) {
       AND r.generation=session_activity.generation AND r.device_id=session_activity.device_id
       AND r.source_domain=session_activity.source_domain AND r.session_id=session_activity.session_id
       AND ((r.skill_id>=? AND r.skill_id<?) OR (r.skill_id>=? AND r.skill_id<?)))`;
-    clauses.push(`(${reads("session_skill_reads")} OR ${reads("session_skill_reads_backfill")})`);
-    for (let i = 0; i < 2; i++) {
+    clauses.push(f.skillIndexed === true ? reads(`(SELECT * FROM skill_read_rollup WHERE bucket>${Math.trunc(after)})`) :
+      `(${reads("session_skill_reads")} OR ${reads("session_skill_reads_backfill")})`);
+    for (let i = 0; i < (f.skillIndexed === true ? 1 : 2); i++) {
       args.push(`skill://private/${f.skillId}/`, `skill://private/${f.skillId}0`, `skillar://private/${f.skillId}/`, `skillar://private/${f.skillId}0`);
     }
   }
@@ -146,6 +147,11 @@ export const eventsSql = (withCursor: boolean, after = 0) =>
  *  칩 질의는 스코프 4개 + 세션 id N개이므로 표마다 따로, N≤CHIP_ID_CHUNK씩 나눠 보낸다. */
 export const D1_MAX_BOUND_PARAMETERS = 100;
 export const CHIP_ID_CHUNK = 90;
+/** 새 색인의 칩. 바인딩은 chipsSql과 같다. */
+export const indexedChipsSql = (count: number, after: number) =>
+  `SELECT session_id AS sessionId, skill_id AS skillId, digest, MIN(first_read_ms) AS firstReadMs, SUM(reads) AS reads
+   FROM skill_read_rollup WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?${after > 0 ? ` AND bucket>${Math.trunc(after)}` : ""}
+     AND session_id IN (${Array.from({ length: count }, () => "?").join(",")}) GROUP BY session_id, skill_id, digest`;
 export const chipTables = ["session_skill_reads", "session_skill_reads_backfill"] as const;
 /** 목록 한 쪽의 스킬 칩(한 표, 세션 id ≤CHIP_ID_CHUNK). 수집 표와 백필 표는 호출 쪽에서 합친다
  *  (일별 집계 readSkillUsage와 같은 UNION ALL 의미: 두 표는 영수증으로 서로 다른 배치만 센다).

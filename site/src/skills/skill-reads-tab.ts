@@ -1,7 +1,7 @@
 import {createElement as h} from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import type { PrivateSkillDetail } from "../../../shared/dist/private-skills.js";
-import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, useLibraryActivity } from "./activity-filters.ts";
+import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE, SKILLS_PENDING_NOTICE, useLibraryActivity } from "./activity-filters.ts";
 import { knownCount } from "./activity-filters-core.ts";
 import { agentOf } from "../agents.ts";
 import { AgentTile } from "../kit/agent-tile.ts";
@@ -57,6 +57,9 @@ export function SkillReadsTab({ detail, signal, onUnauthorized, active, days, on
           big("읽은 에이전트", agents.length === 0 ? count(0) : agents.length)),
       activity.kind !== "loading" && activity.omitted === true && h("p", { className: "k-note", role: "status" },
         OMITTED_NOTICE),
+      (activity.kind !== "loading" && activity.skillsPending === true ||
+        digestReads.state.kind === "ready" && digestReads.state.data.skillsPending) &&
+        h("p", { className: "k-note", role: "status" }, SKILLS_PENDING_NOTICE),
       activity.kind === "unavailable" && h("p", { className: "k-note", role: "status" },
         activity.reason === "empty" ? incomplete ? EXPIRED_EMPTY_NOTICE : "수집된 기록이 아직 없습니다." :
           activity.reason === "pending" ? "스킬 읽기 집계 준비 중입니다." : "스킬 읽기 집계를 조회할 수 없습니다.")),

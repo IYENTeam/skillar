@@ -276,3 +276,19 @@ test("the version table names each version by its order and marks only the curre
   byTag(rows[1], "button")[0].click();
   assert.deepEqual(opened, [older]);
 });
+
+test("the skill screen says when the skill records are still being rebuilt", async t => {
+  const pending = "스킬 기록을 다시 정리하는 중이라";
+  const fromUsage = await tab(t, [{ usage: { ...usage("current", 5), skillsPending: true }, first: none }]);
+  assert.ok(fromUsage.text.includes(pending));
+  const fromFirstReads = await tab(t, [{ usage: usage("current", 5), first: { ...none, skillsPending: true } }]);
+  assert.ok(fromFirstReads.text.includes(pending));
+  const done = await tab(t, [{ usage: usage("current", 5), first: none }]);
+  assert.ok(!done.text.includes(pending));
+});
+
+test("the skill list reports pending skill records from any source", async t => {
+  serve(t, [{ usage: usage("current", 5) }, { usage: { ...usage("current", 1), skillsPending: true } }]);
+  const activity = await readLibraryActivity([profile(0), profile(1)], [skill], new AbortController().signal);
+  assert.equal(activity.skillsPending, true);
+});

@@ -2,11 +2,12 @@
 // 읽는 열은 승인된 평문(event_facts.session_id/kind/timestamp_ms)뿐이다. 본문·검색어는 복호화하지 않는다.
 // 세션 지표는 event_facts와 삭제 색인의 범위 읽기를 사용하며,
 // 응답의 rowsRead는 D1 meta.rows_read의 합이다(없으면 null — 값을 지어내지 않는다).
+import { skillReadIndexState } from "./skill-usage.ts";
 import { z } from "zod";
 import { dashboardActivityWindowSchema, dashboardOverviewResultSchema } from "../../../shared/activity-dashboard.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
 import { reportScopeSchema } from "../../../shared/activity-query.ts";
-import { CHIP_ID_CHUNK, chipTables, chipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "./session-sql.ts";
+import { CHIP_ID_CHUNK, chipTables, chipsSql, indexedChipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "./session-sql.ts";
 import { historicalOverviewRevisionSql, pendingHistoricalOverviewSql } from "./historical-overview.ts";
 import { activeFence } from "./content-db.ts";
 import { expiredRevision } from "./session-retention.ts";
@@ -61,8 +62,10 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
   await authorize(env, principal, request);
   const after = request.cursor;
   const expired = await expiredRevision(env, principal, request);
-  const result = await env.ACTIVITY.prepare(sessionListSql(request, after !== undefined, expired)).bind(
-    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request,
+  const { ready, pending } = await skillReadIndexState(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]);
+  const filter = { ...request, skillIndexed: ready };
+  const result = await env.ACTIVITY.prepare(sessionListSql(filter, after !== undefined, expired)).bind(
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter,
       after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId], expired), request.limit + 1).all();
   const rows = z.array(listRow).parse(result.results);
   const page = rows.slice(0, request.limit);
@@ -71,10 +74,10 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
   const chipReads: (number | null)[] = [];
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const pageIds = page.filter(row => row.events > 0).map(row => row.sessionId);
-  for (const table of chipTables) {
+  for (const table of filter.skillIndexed ? [null] : chipTables) {
     for (let from = 0; from < pageIds.length; from += CHIP_ID_CHUNK) {
       const ids = pageIds.slice(from, from + CHIP_ID_CHUNK);
-      const chipResult = await env.ACTIVITY.prepare(chipsSql(table, ids.length)).bind(...identity, ...ids).all();
+      const chipResult = await env.ACTIVITY.prepare(table === null ? indexedChipsSql(ids.length, expired) : chipsSql(table, ids.length)).bind(...identity, ...ids).all();
       chipReads.push(rowsRead(chipResult.meta));
       for (const chip of z.array(chipRow).parse(chipResult.results)) {
         const key = JSON.stringify([chip.sessionId, chip.skillId, chip.digest]);
@@ -100,6 +103,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
       { lastEventMs: last.lastEventMs, sessionId: last.sessionId } : null,
     rowsRead: sumRows([rowsRead(result.meta), ...chipReads]),
     ...(expired > 0 ? { expired: true as const } : {}),
+    ...(pending ? { skillsPending: true as const } : {}),
   };
 }
 
@@ -128,8 +132,10 @@ export async function readSessionCount(env: ContentEnv, principal: IngestPrincip
   const request = sessionCountSchema.parse(input);
   await authorize(env, principal, request);
   const expired = await expiredRevision(env, principal, request);
-  const result = await env.ACTIVITY.prepare(sessionCountSql(request, expired)).bind(
-    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request, [], expired)).all();
+  const filter = { ...request, skillIndexed: request.skillId !== undefined &&
+    (await skillReadIndexState(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain])).ready };
+  const result = await env.ACTIVITY.prepare(sessionCountSql(filter, expired)).bind(
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter, [], expired)).all();
   const total = z.array(z.object({ total: z.number().int() })).parse(result.results)[0]?.total ?? 0;
   return { schemaVersion: 1 as const, total, rowsRead: rowsRead(result.meta) };
 }
@@ -223,17 +229,23 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
       AND ((skill_id>=? AND skill_id<?) OR (skill_id>=? AND skill_id<?))`;
   const bind = [...identity, ranges[0]![0], ranges[0]![1], ranges[1]![0], ranges[1]![1]];
+  const expired = await expiredRevision(env, principal, request);
+  const { ready: indexed, pending } = await skillReadIndexState(env.ACTIVITY, identity);
+  // 새 색인은 같은 열 모양으로 바꿔 읽는다.
+  const kept = `(SELECT account_id,generation,device_id,source_domain,session_id,skill_id,digest,
+    first_read_ms, reads FROM skill_read_rollup WHERE bucket>${Math.trunc(expired)})`;
   const merged = `SELECT session_id, digest, MIN(first_read_ms) AS first_ms, SUM(reads) AS reads FROM (
-      ${part("session_skill_reads")} UNION ALL ${part("session_skill_reads_backfill")}
+      ${indexed ? part(kept) : `${part("session_skill_reads")} UNION ALL ${part("session_skill_reads_backfill")}`}
     ) GROUP BY session_id, digest`;
+  const args = indexed ? bind : [...bind, ...bind];
   const from = request.firstReadFromMs;
   const where = from === undefined ? "" : "WHERE first_ms>=?";
   const tail = from === undefined ? [] : [from];
   const byDigest = await env.ACTIVITY.prepare(
     `SELECT digest, COUNT(*) AS sessions, SUM(reads) AS reads, MIN(first_ms) AS firstReadMs, MAX(first_ms) AS lastFirstReadMs
-     FROM (${merged}) ${where} GROUP BY digest ORDER BY lastFirstReadMs DESC, digest`).bind(...bind, ...bind, ...tail).all();
+     FROM (${merged}) ${where} GROUP BY digest ORDER BY lastFirstReadMs DESC, digest`).bind(...args, ...tail).all();
   const total = await env.ACTIVITY.prepare(
-    `SELECT COUNT(DISTINCT session_id) AS total FROM (${merged}) ${where}`).bind(...bind, ...bind, ...tail).all();
+    `SELECT COUNT(DISTINCT session_id) AS total FROM (${merged}) ${where}`).bind(...args, ...tail).all();
   return {
     schemaVersion: 1 as const,
     rows: z.array(z.object({
@@ -241,6 +253,7 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
       firstReadMs: z.number().int(), lastFirstReadMs: z.number().int(),
     })).parse(byDigest.results).map(row => ({ ...row, digest: row.digest === "" ? null : row.digest })),
     totalSessions: z.array(z.object({ total: z.number().int() })).parse(total.results)[0]?.total ?? 0,
+    ...(pending ? { skillsPending: true as const } : {}),
     rowsRead: sumRows([rowsRead(byDigest.meta), rowsRead(total.meta)]),
   };
 }

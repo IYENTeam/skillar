@@ -22,9 +22,11 @@ async function fixture(t) {
     sourceSuffix: `
 import { projectPendingHistoricalOverviews } from "./src/activity/historical-overview.ts";
 import { projectPendingHistoricalSkillUsage } from "./src/activity/historical-skill-usage.ts";
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
 const on=env=>({...env,ACTIVITY_INGEST_ENABLED:"true"});
 fixtureActions.index=async env=>{await projectPendingHistoricalOverviews(on(env));return {};};
 fixtureActions.usage=async env=>{await projectPendingHistoricalSkillUsage(on(env));return {};};
+fixtureActions.fill=async env=>{await fillSkillReadIndex(on(env));return {};};
 `,
   });
 }
@@ -90,6 +92,12 @@ test("live reads and re-approved snapshots are not counted twice", async t => {
   const after = await usage(f, second);
   assert.equal(after.coverage, "current");
   assert.deepEqual(after.reads, { [SKILL]: 2, [SKILL2]: 2 });
+  assert.equal(after.skillsPending, true);
+  // 새 색인이 스냅샷까지 채운 뒤에도 같은 수다.
+  for (let tick = 0; tick < 3; tick++) await f.send("fill", {});
+  const filled = await usage(f, second);
+  assert.equal(filled.skillsPending, undefined);
+  assert.deepEqual(filled.reads, after.reads);
 });
 
 test("a new snapshot awaiting projection keeps the reads already counted", async t => {

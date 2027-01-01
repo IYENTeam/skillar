@@ -96,6 +96,7 @@ export const dashboardSkillUsageResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
   /** expired: 원본이 지워져 재집계할 수 없는 출처. rows는 남아 있는 집계뿐이다. */
   coverage: z.enum(["current", "pending_backfill", "expired", "empty"]),
+  skillsPending: z.literal(true).optional(),
   /** 조회 창 안의 기록이 빠졌을 수 있다: 만료된 출처(expired)이거나, 창이 보존 기간보다 길어 이미 지워진 일자가 있다(current). */
   omitted: z.boolean().optional(),
   rows: z.array(dashboardSkillUsageRowSchema).readonly(),
@@ -235,6 +236,7 @@ export const dashboardSessionListResultSchema = z.strictObject({
   rowsRead: rowsReadField,
   /** 보존 기간이 지난 기록을 빼고 센 목록이다. */
   expired: z.literal(true).optional(),
+  skillsPending: z.literal(true).optional(),
 }).readonly();
 export const dashboardSessionCountResultSchema = z.strictObject({
   schemaVersion: z.literal(1), total: z.number().int().nonnegative(), rowsRead: rowsReadField,
@@ -278,6 +280,7 @@ export const dashboardSkillReadsResultSchema = z.strictObject({
   }).readonly()).readonly(),
   /** 서로 다른 세션 수(한 세션이 여러 digest를 읽어도 한 번). digest별 sessions의 합과 다를 수 있다. */
   totalSessions: z.number().int().nonnegative(),
+  skillsPending: z.literal(true).optional(),
   rowsRead: rowsReadField,
 }).readonly();
 export const dashboardReferenceSchema = z.strictObject({
