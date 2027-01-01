@@ -44,7 +44,7 @@ export function sessionsStyles() {
 .session-table .cell-started{width:112px}.session-table .cell-runtime{width:106px}.session-table .cell-device{width:130px}
 .session-table .cell-reads{width:118px}
 .session-table .cell-search{width:220px}
-.session-table .session-table__candidates{display:inline-flex;margin-inline-start:8px;vertical-align:middle}
+.session-table .session-table__candidates{display:inline-flex;max-width:100%;margin-inline-start:8px;vertical-align:middle}
 .session-table .cell-prompt{width:auto;min-width:160px}.session-table .rowlink{display:flex;align-items:center;min-height:44px;color:var(--ink);font-size:12px;text-decoration:none;overflow:hidden}
 .session-table .rowlink>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .session-table-frame.lf-table-surface .session-table{table-layout:fixed}
@@ -58,7 +58,7 @@ export function sessionsStyles() {
 .session-table-frame.lf-table-surface .session-table td{font:var(--lf-weight-regular) var(--lf-text-xs)/var(--lf-leading-xs) var(--lf-font-sans)}
 .session-table-frame.lf-table-surface .rowlink>span{-webkit-line-clamp:1}
 .session-table-frame.lf-table-surface .session-table td{height:var(--lf-table-row-height)}
-.session-table__skills{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:4px 0}
+.session-table__skills{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:4px 0;min-width:0;max-width:100%}
 .session-table__skills .pe-pill{max-width:100%}.session-table__skills code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .session-facets-toggle{display:none}.sessions-console[data-peek=true] .sessions-body{display:block}
