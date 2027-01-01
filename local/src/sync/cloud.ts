@@ -126,15 +126,23 @@ export async function runCloudStep(
     const consent = self.consent;
     const revived = isRevived(home, connection);
     let uploaded: ReturnType<CloudBlobs["cursor"]> = null;
+    let fromPreBoundary = false;
     const before = openDb(sourcePath);
     try {
       // An install from before consent boundaries still has to say what it had sent,
       // even when its login never died.
-      if (revived || before.prepare("SELECT 1 FROM meta WHERE key LIKE 'cloud.consent:%'").get() === null) {
+      const preBoundary = before.prepare("SELECT 1 FROM meta WHERE key LIKE 'cloud.consent:%'").get() === null;
+      if (revived || preBoundary) {
         const domain = journalHead(before).sourceDomain;
         uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
           ?? liveStream(connection.instanceId, domain));
+        // A sent position with no boundary only comes from that older version. Remembered,
+        // so its queued batch is still rebuilt after a failed attempt.
+        if (preBoundary && uploaded !== null) {
+          before.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('cloud.preBoundary','1')").run();
+        }
       }
+      fromPreBoundary = before.prepare("SELECT 1 FROM meta WHERE key='cloud.preBoundary'").get() !== null;
     } finally {
       before.close();
     }
@@ -164,13 +172,13 @@ export async function runCloudStep(
       // is. Approving the dead login again is what lets it be rebuilt.
       // The same holds with a living login: the batch is only rebuilt once the server's
       // cursor shows whether it was already accepted.
-      const unbounded = pendingJob !== null && pendingJob.boundary === undefined;
+      const unbounded = (revived || fromPreBoundary) && pendingJob !== null && pendingJob.boundary === undefined;
       // Kept until that batch is gone, so a failed attempt is retried.
       if (revived && !unbounded) clearCloudJson(home, "revived.json");
       const oldLive = pendingJob !== null && (unbounded ||
         parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version);
       const oldSnapshot = staged?.kind === "migration" &&
-        (staged.boundary === undefined || staged.begin.consentVersion < self.consent.version);
+        (fromPreBoundary && staged.boundary === undefined || staged.begin.consentVersion < self.consent.version);
       if (oldLive || oldSnapshot) {
         const { head: remote, start } = await readCommittedCursor(
           blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0, unbounded);
