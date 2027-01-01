@@ -120,9 +120,10 @@ export async function publish(f, documents, options = {}) {
   const cut = options.cut ?? 1, snapshotId = options.snapshotId ?? randomUUID();
   const migration = await snapshot(f, documents, {
     ...options, cut, snapshotId, projectId: "device:device-a",
-    range: { fromMs: -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 },
+    range: { fromMs: options.backfill === null ? 1000 : -8_640_000_000_000_000, toMs: 8_640_000_000_000_000 },
   });
-  await f.consent(migration.begin, { scope: {
+  // Without the history grant the consent has no backfill at all.
+  await f.consent(migration.begin, { ...(options.backfill === null ? { backfill: undefined } : {}), scope: {
     deviceId: "device-a", projectIds: ["device:device-a"], rootIds: [],
   } });
   assert.equal((await f.send("begin", migration.begin)).status, 200);

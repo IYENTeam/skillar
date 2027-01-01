@@ -17,10 +17,11 @@ export function keptInput(
   if (query.kind === "sessions") return { rows, expired: !after(query.filter.from) };
   if (query.kind !== "trace" && query.kind !== "session-report") return { rows, expired: true };
   const session = rows.find(row => row.table === "sessions" && row.values?.id === query.sessionId);
-  if (session !== undefined) return { rows, expired: !after(session.values?.started_at) };
+  // A row made from kept events cannot tell whether earlier records of its session were lost.
+  if (session !== undefined && session.values?.event_only !== 1) return { rows, expired: !after(session.values?.started_at) };
   const events = rows.filter(row => row.table === "events" && row.values?.session_id === query.sessionId);
   if (events.length === 0) throw new ReportError("report_expired", 410);
-  if (query.kind === "trace") return { rows, expired: true };
+  if (query.kind === "trace" || session !== undefined) return { rows, expired: true };
   // Only the lost records had the session's own row. Its kept events supply the runtime and
   // the earliest kept time; everything else stays unknown.
   const first = events.reduce((a, b) => Number(b.values?.ts) < Number(a.values?.ts) ? b : a);

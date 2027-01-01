@@ -80,7 +80,9 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
       const own = requests.get(claim);
       if (own === undefined) throw new ReportError("report_integrity");
       await keep(open, true);
-      const input = keptInput(own, withEventSessions(own.query, snapshot.rows(own.query)), snapshot.expiredThroughMs, runtime);
+      const rows = snapshot.rows(own.query);
+      const input = keptInput(own, snapshot.history ? rows : withEventSessions(own.query, rows),
+        snapshot.expiredThroughMs, runtime);
       const job = await boundReportExpiry(env, principal, claim, Math.min(snapshot.expiresAt, runtimeExpiry));
       const payload = executeReport(own, input.rows, runtime.context, job.created_at);
       const document = {

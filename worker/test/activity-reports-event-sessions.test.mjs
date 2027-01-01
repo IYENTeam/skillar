@@ -9,6 +9,9 @@ const row = (table, key, values, revision = 1) => ({
   table, key: JSON.stringify([key]), revision, operation: "upsert", sourceOrder: revision, values });
 const clock = row("recording_clock", 1, { singleton: 1, domain: "original-domain", position: 0 });
 const uri = "skill://private/11111111-1111-4111-8111-111111111111/SKILL.md";
+const other = "skill://private/22222222-2222-4222-8222-222222222222/SKILL.md";
+// Without the history grant the client publishes an empty baseline; `publish` otherwise declares that grant.
+const live = f => publish(f, [document([])], { backfill: null });
 const event = (id, sessionId, ts, kind, changes = {}) => row("events", id, {
   id, ts, kind, source: "mcp", session_id: sessionId, attribution_method: "runtime_id",
   attribution_reason: null, runtime: "codex", trace_id: null, load_id: null,
@@ -31,12 +34,12 @@ const byId = rows => new Map(rows.map(item => [item.id, item]));
 
 test("a source with events only lists the sessions the session index counts", { timeout: 60000 }, async t => {
   const f = await fixture(t), now = Date.now();
-  const begin = await publish(f, [document([clock])]);
+  const begin = await live(f);
   await ingest(f, begin, [
     event("a1", "searched", now - 9 * MINUTE, "search"),
     event("b1", "read", now - 8 * MINUTE, "read_file", { runtime: "unknown" }),
     event("b2", "read", now - 7 * MINUTE, "load", { runtime: "claude-code" }),
-    event("b3", "read", now - 6 * MINUTE, "load", { runtime: "claude-code" }),
+    event("b3", "read", now - 6 * MINUTE, "load", { runtime: "claude-code", skill_uri: other }),
     event("c1", "nameless", now - 5 * MINUTE, "load", { runtime: "unknown" }),
     event("u1", "unattributed", now - 4 * MINUTE, "load"),
   ]);
@@ -50,11 +53,20 @@ test("a source with events only lists the sessions the session index counts", { 
   assert.equal(listed.get("read").startedAt, now - 8 * MINUTE);
   assert.equal("firstPrompt" in listed.get("read"), false);
 
-  let loads = 0;
+  // The skills screen counts reads and reading sessions per skill from these traces.
+  const reads = {};
   for (const id of listed.keys()) {
-    loads += (await run(f, begin, { kind: "trace", sessionId: id })).filter(step => step.kind === "load").length;
+    for (const step of await run(f, begin, { kind: "trace", sessionId: id })) {
+      if (step.kind !== "load") continue;
+      (reads[step.detail.uri] ??= []).push(id);
+    }
   }
-  assert.equal(loads, 4);
+  const counted = Object.fromEntries(Object.entries(reads).map(([skill, ids]) =>
+    [skill, { reads: ids.length, sessions: [...new Set(ids)].sort() }]));
+  assert.deepEqual(counted, {
+    [uri]: { reads: 3, sessions: ["nameless", "read", "unattributed"] },
+    [other]: { reads: 1, sessions: ["read"] },
+  });
 
   for (const [id, name] of [["searched", "codex"], ["read", "claude-code"], ["nameless", "unknown"], ["unattributed", "codex"]]) {
     const report = await run(f, begin, { kind: "session-report", sessionId: id, automated: "exclude" });
@@ -63,18 +75,69 @@ test("a source with events only lists the sessions the session index counts", { 
   assert.equal((await run(f, begin, { kind: "stats" })).automatedSessions, 0);
 });
 
-test("beside session rows, only event-only sessions are added and none twice", { timeout: 60000 }, async t => {
+for (const [source, publishSource, listedIds] of [
+  ["an event-only source", live, ["direct", "full"]],
+  // With the history grant a missing session row is not made up.
+  ["a history source", f => publish(f, [document([clock])]), ["full"]],
+]) {
+  test(`beside session rows, ${source} lists no session twice`, { timeout: 60000 }, async t => {
+    const f = await fixture(t), now = Date.now();
+    const begin = await publishSource(f);
+    await ingest(f, begin, [
+      session("full", now - 20 * MINUTE, 2),
+      event("f1", "full", now - 19 * MINUTE, "load"),
+      event("d1", "direct", now - 5 * MINUTE, "load"),
+      event("u1", "unattributed", now - 4 * MINUTE, "load"),
+      // A hook event means the session had a row of its own, which is gone.
+      event("h1", "lost", now - 3 * MINUTE, "prompt", { source: "hook", text: "typed", text_length: 5 }),
+    ]);
+    await runtime(f, { ...begin, cut: 2 }, {});
+    const listed = await run(f, begin, { kind: "sessions", filter: { automated: "include" } });
+    assert.deepEqual(listed.map(item => item.id).sort(), listedIds);
+    assert.equal(byId(listed).get("full").firstPrompt, "asked");
+  });
+}
+
+const DAY = 86_400_000;
+const age = (f, days, where, ...args) => f.db.prepare(`UPDATE content_uploads SET created_at=? WHERE ${where}`)
+  .bind(Date.now() - days * DAY, ...args).run();
+
+
+/** The first records of a session expire; one later MCP read of that session stays. */
+async function expired(t, history) {
   const f = await fixture(t), now = Date.now();
-  const begin = await publish(f, [document([clock, session("full", now - 20 * MINUTE, 1),
-    { ...event("f1", "full", now - 19 * MINUTE, "load"), revision: 1, sourceOrder: 1 }])]);
-  await ingest(f, begin, [
-    event("d1", "direct", now - 5 * MINUTE, "load"),
-    event("u1", "unattributed", now - 4 * MINUTE, "load"),
-    // A hook event means the session had a row of its own, which is gone.
-    event("h1", "lost", now - 3 * MINUTE, "prompt", { source: "hook", text: "typed", text_length: 5 }),
-  ]);
-  await runtime(f, { ...begin, cut: 2 }, {});
-  const listed = await run(f, begin, { kind: "sessions", filter: { automated: "include" } });
-  assert.deepEqual(listed.map(item => item.id).sort(), ["direct", "full"]);
-  assert.equal(byId(listed).get("full").firstPrompt, "asked");
-});
+  const prompt = { ...event("old", "s", now - 40 * DAY, "prompt", { source: "hook", text: "asked", text_length: 5 }),
+    revision: 1, sourceOrder: 1 };
+  // With the history grant they are in the baseline, without it in the first live batch.
+  const begin = history ? await publish(f, [document([clock, session("s", now - 40 * DAY, 1), prompt])]) : await live(f);
+  const first = history ? null : await ingest(f, begin, [event("early", "s", now - 40 * DAY, "search")]);
+  await ingest(f, begin, [{ ...event("kept", "s", now - DAY, "load"), ...(history ? {} : { revision: 3, sourceOrder: 3 }) }],
+    history ? {} : { from: 2, through: 3, sequence: 2 });
+  await runtime(f, { ...begin, cut: history ? 2 : 3 }, {});
+  if (history) await age(f, 31, "batch_id LIKE '%-page-%'");
+  else await age(f, 31, "batch_id=?", first.batchId);
+  const value = async selection => {
+    const request = query(begin, selection), finished = f.finished(request.requestId);
+    assert.equal((await f.api("/v1/activity/query", request)).status, 202);
+    assert.equal((await finished).state, "complete");
+    return (await result(f, request)).value;
+  };
+  return { value };
+}
+
+for (const [source, history, listedIds] of [
+  ["a history source", true, []],
+  ["an event-only source", false, ["s"]],
+]) {
+  test(`${source} that lost records stays marked as expired`, { timeout: 60000 }, async t => {
+    const { value } = await expired(t, history);
+    const report = await value({ kind: "session-report", sessionId: "s", automated: "include" });
+    assert.equal(report.coverage.expired, true);
+    const trace = await value({ kind: "trace", sessionId: "s" });
+    assert.equal(trace.coverage.expired, true);
+    assert.equal(trace.payload.length, 1);
+    const list = await value({ kind: "sessions", filter: { automated: "include" } });
+    assert.equal(list.coverage.expired, true);
+    assert.deepEqual(list.payload.map(item => item.id), listedIds);
+  });
+}
