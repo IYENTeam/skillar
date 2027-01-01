@@ -83,7 +83,7 @@ test("list/count/facet/filter-options plans use scoped indexes; keyset pages", a
     ["list facet", sessionListSql({ searchWithoutRead: true }, false), [...SCOPE, 50], /session_activity_search_no_read/],
     ["count", sessionCountSql({}), sessionListFilterArgs(SCOPE, {}), /session_activity/],
     ["count facet", sessionCountSql({ searchWithoutRead: true }), SCOPE, /session_activity_search_no_read/],
-    ["filter-options", filterOptionsSql, sessionListFilterArgs(SCOPE, {}), /session_activity/],
+    ["filter-options", filterOptionsSql(), sessionListFilterArgs(SCOPE, {}), /session_activity/],
   ];
   for (const [name, q, args, want] of cases) {
     const p = plan(q, args);

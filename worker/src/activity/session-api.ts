@@ -9,6 +9,7 @@ import { reportScopeSchema } from "../../../shared/activity-query.ts";
 import { CHIP_ID_CHUNK, chipTables, chipsSql, deletedSessionMetricsSql, eventsSql, filterOptionsSql, metricsSql, overviewSql, overviewTrendSql, sessionCountSql, sessionListFilterArgs, sessionListSql } from "./session-sql.ts";
 import { historicalOverviewRevisionSql, pendingHistoricalOverviewSql } from "./historical-overview.ts";
 import { activeFence } from "./content-db.ts";
+import { expiredRevision } from "./session-retention.ts";
 import { contentScope, requireContentReadConsent } from "./content-consent.ts";
 import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
@@ -59,9 +60,10 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
   const request = sessionListSchema.parse(input);
   await authorize(env, principal, request);
   const after = request.cursor;
-  const result = await env.ACTIVITY.prepare(sessionListSql(request, after !== undefined)).bind(
+  const expired = await expiredRevision(env, principal, request);
+  const result = await env.ACTIVITY.prepare(sessionListSql(request, after !== undefined, expired)).bind(
     ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request,
-      after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId]), request.limit + 1).all();
+      after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId], expired), request.limit + 1).all();
   const rows = z.array(listRow).parse(result.results);
   const page = rows.slice(0, request.limit);
   const last = page.at(-1);
@@ -97,6 +99,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
     nextCursor: rows.length > request.limit && last !== undefined ?
       { lastEventMs: last.lastEventMs, sessionId: last.sessionId } : null,
     rowsRead: sumRows([rowsRead(result.meta), ...chipReads]),
+    ...(expired > 0 ? { expired: true as const } : {}),
   };
 }
 
@@ -107,23 +110,26 @@ export async function readOverview(env: ContentEnv, principal: IngestPrincipal, 
   await authorize(env, principal, request);
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const { fromMs, toMs } = request.activityWindow;
+  const expired = await expiredRevision(env, principal, request);
   const [totals, trend, pending, history] = await env.ACTIVITY.batch<Record<string, unknown>>([
-    env.ACTIVITY.prepare(overviewSql).bind(...identity, fromMs, toMs, ...identity),
-    env.ACTIVITY.prepare(overviewTrendSql).bind(fromMs, ...identity, fromMs, toMs),
+    env.ACTIVITY.prepare(overviewSql(expired)).bind(...(expired > 0 ? identity : []), ...identity, fromMs, toMs, ...identity),
+    env.ACTIVITY.prepare(overviewTrendSql(expired)).bind(fromMs, ...identity, fromMs, toMs),
     env.ACTIVITY.prepare(pendingHistoricalOverviewSql).bind(...identity, request.projectId, request.rootId, toMs, fromMs),
     env.ACTIVITY.prepare(historicalOverviewRevisionSql).bind(...identity, request.projectId, request.rootId, toMs, fromMs),
   ]);
   return dashboardOverviewResultSchema.parse({ ...totals.results[0], trend: trend.results, schemaVersion: 1,
     ...(history.results[0]?.revision != null ? { historicalRevision: history.results[0].revision } : {}),
-    ...(pending.results.length > 0 ? { pendingHistoricalActivity: true } : {}) });
+    ...(pending.results.length > 0 ? { pendingHistoricalActivity: true } : {}),
+    ...(expired > 0 ? { expired: true } : {}) });
 }
 
 /** 같은 필터의 총 개수. 목록과 동일한 live/삭제 세션 집합을 센다. */
 export async function readSessionCount(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   const request = sessionCountSchema.parse(input);
   await authorize(env, principal, request);
-  const result = await env.ACTIVITY.prepare(sessionCountSql(request)).bind(
-    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request)).all();
+  const expired = await expiredRevision(env, principal, request);
+  const result = await env.ACTIVITY.prepare(sessionCountSql(request, expired)).bind(
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], request, [], expired)).all();
   const total = z.array(z.object({ total: z.number().int() })).parse(result.results)[0]?.total ?? 0;
   return { schemaVersion: 1 as const, total, rowsRead: rowsRead(result.meta) };
 }
@@ -132,8 +138,9 @@ export async function readSessionCount(env: ContentEnv, principal: IngestPrincip
 export async function readSessionFilterOptions(env: ContentEnv, principal: IngestPrincipal, input: unknown) {
   const request = reportScopeSchema.parse(input);
   await authorize(env, principal, request);
-  const result = await env.ACTIVITY.prepare(filterOptionsSql).bind(
-    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], {})).all();
+  const expired = await expiredRevision(env, principal, request);
+  const result = await env.ACTIVITY.prepare(filterOptionsSql(expired)).bind(
+    ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], {}, [], expired)).all();
   return {
     schemaVersion: 1 as const,
     runtimes: z.array(z.object({ runtime: z.string().nullable(), sessions: z.number().int() })).parse(result.results),
@@ -170,9 +177,10 @@ export async function readSessionMetrics(env: ContentEnv, principal: IngestPrinc
   await authorize(env, principal, request);
   const ids = [...new Set(request.sessionIds)];
   const args = [principal.accountId, request.generation, request.deviceId, request.sourceDomain, ...ids];
+  const expired = await expiredRevision(env, principal, request);
   const [live, deleted] = await env.ACTIVITY.batch([
-    env.ACTIVITY.prepare(metricsSql(ids.length)).bind(...args),
-    env.ACTIVITY.prepare(deletedSessionMetricsSql(ids.length)).bind(...args),
+    env.ACTIVITY.prepare(metricsSql(ids.length, expired)).bind(...args),
+    env.ACTIVITY.prepare(deletedSessionMetricsSql(ids.length, expired)).bind(...args),
   ]);
   const rows = z.array(metricRow).parse(live.results);
   const liveIds = new Set(rows.map(row => row.sessionId));
@@ -188,7 +196,8 @@ export async function readSessionEvents(env: ContentEnv, principal: IngestPrinci
   const request = sessionEventsSchema.parse(input);
   await authorize(env, principal, request);
   const after = request.cursor;
-  const result = await env.ACTIVITY.prepare(eventsSql(after !== undefined)).bind(principal.accountId, request.generation, request.deviceId, request.sourceDomain, request.sessionId,
+  const expired = await expiredRevision(env, principal, request);
+  const result = await env.ACTIVITY.prepare(eventsSql(after !== undefined, expired)).bind(principal.accountId, request.generation, request.deviceId, request.sourceDomain, request.sessionId,
     ...(after === undefined ? [] : [after.timestampMs, after.timestampMs, after.entityKey]), request.limit + 1).all();
   const rows = z.array(eventRow).parse(result.results);
   const page = rows.slice(0, request.limit);

@@ -4,6 +4,7 @@
 // 이 색인에 없으므로 열 자체를 두지 않는다(값을 지어내지 않는다). 본문은 리포트 화면 링크로만 연다.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { SESSION_EVENT_DETAILS_MAX, type SessionEventDetailsItem } from "../../../shared/activity-dashboard";
+import { retentionCopy } from "../../../shared/dist/report-retention.js";
 import { ApiError } from "../api";
 import type { EventDetailResult, SessionIndexEvents, SessionIndexList } from "../cloud";
 import { createMergedSessionIndex, type MergedCursor, type MergedRow, type SourceIndex } from "../session-index-merge";
@@ -234,6 +235,7 @@ export function HostedSessionsView({ route, navigate }: ViewProps) {
     {failed.length > 0 && <div className="hs-partial k-box k-pad" role="alert">
       <p>{`출처 ${failed.length}개(${failed.map(labelOf).join(", ")})를 불러오지 못해 빠져 있습니다. 아래 목록과 개수는 전체가 아닙니다.`}</p>
       <button type="button" className="k-ctl" onClick={() => { setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button></div>}
+    {list?.expired && <p className="k-note" role="status">{retentionCopy.partial}</p>}
     {error && <div className="k-box k-state" role="alert"><p>{error === "permission" ? "이 기록을 볼 권한이 없습니다" : "세션을 불러오지 못했습니다"}</p>
       <button type="button" className="k-ctl" onClick={() => { setError(undefined); setPages([null]); setPage(0); setReload(n => n + 1); }}>다시 시도</button></div>}
     <div className="session-results" tabIndex={-1} aria-label="세션 기록">

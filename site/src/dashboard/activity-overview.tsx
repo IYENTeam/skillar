@@ -3,6 +3,7 @@ import { dashboardPaths, dashboardSkillUsageResultSchema, type DashboardProfiles
 import { skillKey, hostedSkillLabel } from "../../../local/dashboard/state";
 import { readCatalog, takePrimedCatalog, isUnauthorized as isCatalogUnauthorized } from "../skills/api";
 import { EXPIRED_EMPTY_NOTICE, OMITTED_NOTICE } from "../skills/activity-filters";
+import { retentionCopy } from "../../../shared/dist/report-retention.js";
 import { postDashboard, isMetricsUnauthorized, VersionMetricsError } from "../skills/version-metrics";
 import { ApiError } from "../../../local/dashboard/api";
 import { createCloudApi, type CloudApi } from "../../../local/dashboard/cloud";
@@ -30,8 +31,8 @@ type TopSkill = { key: string; name: string; description: string; reads: number;
 type Catalog = ReadonlyMap<string, { name: string; description: string }>;
 const sessionKey = (session: RecentSession) => JSON.stringify([session.source, session.sessionId]);
 type SkillRanking = { kind: "ready"; rows: TopSkill[]; omitted: boolean; pending: boolean } | { kind: "unavailable" | "pending" | "failed" };
-type Result = { kind: "ready"; waiting: boolean; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
-  | { kind: "mixed"; waiting: boolean; searches: number; reads: number; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
+type Result = { kind: "ready"; waiting: boolean; totals: Totals; trend: TrendDay[]; recent: RecentSession[] | null; top: SkillRanking; names: ReadonlyMap<string, string>; expired: boolean; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number; hasHistoricalCounts: boolean }
+  | { kind: "mixed"; waiting: boolean; searches: number; reads: number; expired: boolean; omitted: boolean; hasCoverage: boolean; pending: boolean; historicalRevision: number }
   | { kind: "disconnected" | "unavailable" | "disabled" | "failed" };
 const recentLimit = 3;
 const topLimit = 3;
@@ -105,7 +106,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       const fullRows = await Promise.all(sources.map(source => source.overview(window, signal)));
       const totals = [...fullRows, ...counting.results.map(({ result }) => result)];
       return { kind: "mixed", searches: totals.reduce((sum, row) => sum + row.searches, 0),
-        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(full, fullRows, counting), omitted: counting.omitted, waiting };
+        reads: totals.reduce((sum, row) => sum + row.reads, 0), historicalRevision: Math.max(0, ...fullRows.map(row => row.historicalRevision ?? 0)), pending: fullRows.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(full, fullRows, counting), omitted: counting.omitted, waiting, expired: fullRows.some(row => row.expired === true) };
     } finally {
       for (const source of sources) source.dispose();
     }
@@ -151,7 +152,7 @@ async function readTotals(profiles: DashboardProfiles, days: number, window: Ret
       totals.searches += result.searches;
       totals.reads += result.reads;
     }
-    return { kind: "ready", totals, trend, recent, top, names, omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(full, result, counting), waiting,
+    return { kind: "ready", totals, trend, recent, top, names, expired: result.some(row => row.expired === true), omitted: counting.omitted, historicalRevision: Math.max(0, ...result.map(row => row.historicalRevision ?? 0)), pending: result.some(row => row.pendingHistoricalActivity === true), hasCoverage: covered(counting) || hasFullCoverage(full, result, counting), waiting,
       hasHistoricalCounts: counting.results.some(({ result }) => result.searches > 0 || result.reads > 0) };
   } finally {
     for (const source of sources) source.dispose();
@@ -228,6 +229,7 @@ export function ActivityOverview({ signal, onUnauthorized }: { signal: AbortSign
   const retry = () => setAttempt(value => value + 1);
   const notices = result !== undefined && current !== undefined && <>
     {(result.kind === "mixed" && result.omitted || result.kind === "ready" && (result.omitted || result.top.kind === "ready" && result.top.omitted)) && <p>{OMITTED_NOTICE}</p>}
+    {(result.kind === "mixed" || result.kind === "ready") && result.expired && <p>{retentionCopy.partial}</p>}
     {(result.kind === "mixed" || result.kind === "ready") && (result.pending
       ? <p>이전 활동을 집계하는 중이라 표시된 건수가 달라질 수 있어요.</p> : <>
         {current.historicalUpdated && <p>이전 활동 집계가 반영됐어요.</p>}
