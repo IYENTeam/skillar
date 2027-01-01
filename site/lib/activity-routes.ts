@@ -9,7 +9,7 @@ import type { ActivityEnv } from "./activity-auth.ts";
 import { connectorScopeSchema } from "./activity-auth.ts";
 import { privateSkillPagesRequest } from "./private-skills.ts";
 import {
-  exchangeDeviceGrant, issueDeviceGrant, readDevicePrincipal, revokeDevice,
+  exchangeDeviceGrant, issueDeviceGrant, readDevicePrincipal, renewDeviceToken, revokeDevice,
 } from "./device-auth.ts";
 import { currentDeviceConsent, readDeviceConsent, setDeviceConsent } from "./activity-consent.ts";
 import {
@@ -91,6 +91,10 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   if (path.startsWith("/v1/")) {
     const principal = await readDevicePrincipal(request, env);
     if (principal === null) return activityError(401, "unauthorized");
+    if (path === "/v1/devices/renew" && request.method === "POST") {
+      const renewed = await renewDeviceToken(request, env);
+      return renewed === null ? activityError(401, "unauthorized") : Response.json(renewed, { headers: noStore });
+    }
     if (path === "/v1/devices/self" && request.method === "GET") {
       return Response.json({
         accountId: principal.accountId, deviceId: principal.deviceId,

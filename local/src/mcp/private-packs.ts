@@ -17,7 +17,9 @@ export const PACK_TOOLS = [
 ];
 
 function sameConnection(home: string, before: ReturnType<typeof readConnection>) {
-  if (JSON.stringify(readConnection(home)) !== JSON.stringify(before)) throw new CloudSyncError("device_identity_mismatch");
+  // A background renewal moves only the expiry; it is still the same login.
+  const identity = (value: ReturnType<typeof readConnection>) => JSON.stringify(value && { ...value, expiresAt: 0 });
+  if (identity(readConnection(home)) !== identity(before)) throw new CloudSyncError("device_identity_mismatch");
 }
 
 export function privatePackAccess(home: string, fetcher: typeof fetch = fetch) {

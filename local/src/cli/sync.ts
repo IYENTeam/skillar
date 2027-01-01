@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { dbPath, resolveSkillarHome } from "../config.js";
-import { connectCloud, disconnectCloud, readConnection } from "../sync/cloud-connection.js";
+import { connectCloud, disconnectCloud, readConnection, renewalFailure } from "../sync/cloud-connection.js";
 import { connectCloudDeviceFlow, consentReviewNotice, markConsentNoticed } from "../sync/cloud-pending.js";
 import { prepareCloudSnapshot } from "../sync/cloud-prepare.js";
 import { rollbackCloud } from "../sync/cloud-rollback.js";
@@ -62,6 +62,8 @@ export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): P
         connected: connection !== null,
         deviceId: connection?.deviceId ?? null,
         commandsEnabled: sourceCommandsEnabled(home),
+        expiresAt: connection?.expiresAt ?? null,
+        renewalFailure: connection === null ? null : renewalFailure(home),
         progress,
       });
       return 0;

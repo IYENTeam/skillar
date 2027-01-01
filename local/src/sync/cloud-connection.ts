@@ -55,6 +55,52 @@ export function readConnection(home: string): CloudConnection | null {
   const input: unknown = JSON.parse(readFileSync(path, "utf8"));
   return connectionSchema.parse(input);
 }
+export const RENEW_BEFORE_SECONDS = 7 * 24 * 60 * 60;
+const RENEW_RETRY_MS = 10 * 60 * 1000;
+export const renewalFailureSchema = z.strictObject({
+  instanceId: z.string(), code: z.string(), failedAtMs: z.number().int(),
+});
+/** The last failed renewal of the current connection; null once one succeeds or the device reconnects. */
+export function renewalFailure(home: string): z.infer<typeof renewalFailureSchema> | null {
+  const path = join(cloudHome(home), "renewal.json");
+  if (!existsSync(path)) return null;
+  const saved = renewalFailureSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+  return saved.instanceId === readConnection(home)?.instanceId ? saved : null;
+}
+function clearCloudJson(home: string, name: string): void {
+  const path = join(cloudHome(home), name);
+  if (existsSync(path)) unlinkSync(path);
+}
+
+/**
+ * Extends the login during its last week. The server is the judge of whether it
+ * is still live: a lost answer can leave the local expiry behind the real one.
+ */
+export async function renewCloudCredential(
+  home: string, connection: CloudConnection, fetcher: typeof fetch = fetch, now = Date.now(),
+): Promise<CloudConnection> {
+  if (connection.expiresAt - Math.floor(now / 1000) > RENEW_BEFORE_SECONDS) return connection;
+  const failed = renewalFailure(home);
+  if (failed !== null && now - failed.failedAtMs < RENEW_RETRY_MS) return connection;
+  try {
+    const { expiresAt } = z.strictObject({ expiresAt: z.number().int().positive() })
+      .parse(await new CloudHttp(connection.origin, connection.token, fetcher).request("/v1/devices/renew", { body: "{}" }));
+    // A disconnect or reconnect during the request wins over this answer.
+    if (readConnection(home)?.token !== connection.token) return connection;
+    const renewed = { ...connection, expiresAt };
+    atomicCloudJson(home, "connection.json", renewed);
+    clearCloudJson(home, "renewal.json");
+    return renewed;
+  } catch (error) {
+    if (!(error instanceof CloudSyncError || error instanceof z.ZodError)) throw error;
+    atomicCloudJson(home, "renewal.json", {
+      instanceId: connection.instanceId,
+      code: error instanceof CloudSyncError ? error.code : "invalid_response", failedAtMs: now,
+    });
+    return connection;
+  }
+}
+
 export function disconnectCloud(home: string): void {
   const path = join(cloudHome(home), "connection.json");
   if (existsSync(path)) unlinkSync(path);
@@ -85,8 +131,13 @@ export async function connectCloud(
   if (input.replaceDeviceId !== undefined && credential.deviceId !== input.replaceDeviceId) {
     throw new CloudSyncError("device_identity_mismatch");
   }
+  // Reconnecting the same device keeps its instanceId: activity recorded while the
+  // login was dead is tagged with it, and a new one would leave that behind.
+  const sameDevice = existing !== null && existing.deviceId === self.deviceId &&
+    existing.accountId === self.accountId && existing.generation === self.generation &&
+    existing.origin === input.origin;
   const connection = connectionSchema.parse({
-    version: 1, instanceId: randomUUID(), origin: input.origin, accountId: self.accountId,
+    version: 1, instanceId: sameDevice ? existing.instanceId : randomUUID(), origin: input.origin, accountId: self.accountId,
     deviceId: self.deviceId, generation: self.generation,
     token: credential.token, expiresAt: credential.expiresAt, scopes: [...self.scopes],
   });
@@ -95,6 +146,9 @@ export async function connectCloud(
       kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
     });
   }
+  // A stopped state (auth-required, quarantine) belongs to the replaced login.
+  clearCloudJson(home, "status.json");
+  clearCloudJson(home, "renewal.json");
   atomicCloudJson(home, "connection.json", connection);
   // A fresh browser approval is the explicit act that (re)starts sync. A pause
   // flag left over from an earlier `sync pause`/`sync rollback`/`sync disconnect`

@@ -22,7 +22,7 @@ function fixture(t) {
   const connection = {
     version: 1, instanceId: randomUUID(), origin: "https://skillar.sh", accountId: "account-a",
     deviceId: "device-a", generation: 1, token: "T".repeat(43),
-    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400,
   };
   atomicCloudJson(home, "connection.json", connection);
   bindSource(path, connection);

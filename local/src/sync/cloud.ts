@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
-import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection } from "./cloud-connection.js";
+import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection, renewCloudCredential } from "./cloud-connection.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
@@ -84,7 +84,9 @@ export async function runCloudStep(
   home: string, sourcePath: string,
   options: { readonly backfill?: boolean; readonly resume?: boolean; readonly fetcher?: typeof fetch } = {},
 ): Promise<CloudProgress> {
-  const connection = readConnection(home);
+  const stored = readConnection(home);
+  // Renewal runs even while upload is paused or backing off: the login must outlive both.
+  const connection = stored === null ? null : await renewCloudCredential(home, stored, options.fetcher);
   const previous = cloudStatus(home);
   const same = connection !== null && previous?.instanceId === connection.instanceId ? previous : null;
   const save = (phase: CloudProgress["phase"], fields: Partial<CloudProgress> = {}) => {
