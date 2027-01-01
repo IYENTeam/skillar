@@ -92,9 +92,13 @@ export async function readMigrationRun(
   for (let offset = 0; offset < pages.length; offset += PAGE_READERS) {
     const documents = await Promise.all(pages.slice(offset, offset + PAGE_READERS).map(page =>
       verifyPage(begin, page, consent, batches.get(page.batchId) ?? [],
-        object => openChunk(env, principal, object, readKey), readOnly)));
+        async object => {
+          const value = await openChunk(env, principal, object, readKey);
+          // One page may have all 128 chunks of a snapshot, read one after another.
+          await progress?.();
+          return value;
+        }, readOnly)));
     for (const document of documents) rows.push(...document.rows);
-    await progress?.();
   }
   const after = await retained();
   if (pages.some(page => after.get(page.batchId)?.some(

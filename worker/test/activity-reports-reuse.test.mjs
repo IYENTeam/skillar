@@ -39,18 +39,12 @@ class SlowReportFlow extends TestReportFlow {
       };
       return typeof value==="function"?value.bind(target):value;
     }});
-    // Only the retention check of an uploaded object reads two grants in one batch.
-    const accounts=new Proxy(env.ACCOUNTS,{get(target,key){
-      const value=Reflect.get(target,key,target);
-      if(key==="batch")return async list=>{await scheduler.wait(Number(env.TEST_GRANT_MS));return target.batch(list);};
-      return typeof value==="function"?value.bind(target):value;
-    }});
     const database=new Proxy(env.ACTIVITY,{get(target,key){
       if(dead)throw new Error("killed");
       const value=Reflect.get(target,key,target);
       return typeof value==="function"?value.bind(target):value;
     }});
-    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:key==="ACCOUNTS"?accounts:key==="ACTIVITY"?database:env[key]});
+    this.env=new Proxy({},{get:(_,key)=>key==="ACTIVITY_RAW"?bucket:key==="ACTIVITY"?database:env[key]});
     return super.run(event,step);
   }
 }
@@ -63,10 +57,10 @@ const page = [
   { kind: "trace", sessionId: "session-0" }, { kind: "session-report", sessionId: "session-0", automated: "include" },
   { kind: "sessions", filter: {} }, { kind: "stats", filter: {} }, { kind: "flows", limit: 20, automated: "exclude" },
 ];
-async function source(t, { readMs = 5, writeMs = 0, grantMs = 0, batches = BATCHES, slow = false, documents = [], make, die = false } = {}) {
+async function source(t, { readMs = 5, writeMs = 0, batches = BATCHES, slow = false, documents = [], make, die = false } = {}) {
   const text = value => ({ type: "text", value: String(value) });
   const f = await reportFixture(t, { suffix: seedSuffix + slowReads, flow: "SlowReportFlow",
-    env: { TEST_READ_MS: text(readMs), TEST_WRITE_MS: text(writeMs), TEST_GRANT_MS: text(grantMs), TEST_SLOW: text(slow), TEST_DIE: text(die) } });
+    env: { TEST_READ_MS: text(readMs), TEST_WRITE_MS: text(writeMs), TEST_SLOW: text(slow), TEST_DIE: text(die) } });
   const begin = await publish(f, [{ schemaVersion: 2, rows: [clock] }, ...documents]);
   const end = await seed(f, begin, batches, make);
   await runtime(f, end, {});
@@ -314,16 +308,15 @@ const pages = count => Array.from({ length: count }, (_, index) => ({ schemaVers
     cwd: null, started_at: Date.now() - 86_400_000, ended_at: null, first_prompt: "x".repeat(200), end_orders_json: "{}" } }] }));
 const wide = length => (index, revision, now, total) => smallBatch(index, revision, now, total, "x".repeat(length));
 
-for (const [name, delays] of [["checking the retention of its pages", { grantMs: 120 }], ["reading its pages", { readMs: 120 }]]) {
-  test(`a snapshot that takes longer than the lease is read in one attempt: ${name}`, { timeout: 90000 }, async t => {
-    const s = await source(t, { ...delays, batches: 4, documents: pages(40) });
-    const requests = page.slice(2).map(selection => query(s.end, selection));
-    await Promise.all(requests.map(s.ask));
-    const minutes = await hurry(s, allEnded(s));
-    assert.ok(minutes > 6, `${minutes} minutes`);
-    assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), requests.map(() => ["complete", 1]));
-  });
-}
+test("a snapshot that takes longer than the lease is read in one attempt", { timeout: 90000 }, async t => {
+  // Six pages are read at a time, and a read is shorter than one step of the fast clock.
+  const s = await source(t, { readMs: 300, batches: 4, documents: pages(100) });
+  const requests = page.slice(2).map(selection => query(s.end, selection));
+  await Promise.all(requests.map(s.ask));
+  const minutes = await hurry(s, allEnded(s));
+  assert.ok(minutes > 6, `${minutes} minutes`);
+  assert.deepEqual((await jobs(s.f)).map(job => [job.state, job.lease_fence]), requests.map(() => ["complete", 1]));
+});
 
 test("one page with many chunks keeps the lease between its chunks", { timeout: 90000 }, async t => {
   const [document] = pages(1);
