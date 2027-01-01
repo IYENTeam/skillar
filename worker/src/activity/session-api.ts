@@ -63,7 +63,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
   const after = request.cursor;
   const expired = await expiredRevision(env, principal, request);
   const ready = await skillReadIndexReady(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]);
-  const filter = { ...request, skillIndexed: ready && expired > 0 };
+  const filter = { ...request, skillIndexed: ready };
   const result = await env.ACTIVITY.prepare(sessionListSql(filter, after !== undefined, expired)).bind(
     ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter,
       after === undefined ? [] : [after.lastEventMs, after.lastEventMs, after.sessionId], expired), request.limit + 1).all();
@@ -132,7 +132,7 @@ export async function readSessionCount(env: ContentEnv, principal: IngestPrincip
   const request = sessionCountSchema.parse(input);
   await authorize(env, principal, request);
   const expired = await expiredRevision(env, principal, request);
-  const filter = { ...request, skillIndexed: expired > 0 &&
+  const filter = { ...request, skillIndexed: request.skillId !== undefined &&
     await skillReadIndexReady(env.ACTIVITY, [principal.accountId, request.generation, request.deviceId, request.sourceDomain]) };
   const result = await env.ACTIVITY.prepare(sessionCountSql(filter, expired)).bind(
     ...sessionListFilterArgs([principal.accountId, request.generation, request.deviceId, request.sourceDomain], filter, [], expired)).all();
@@ -230,7 +230,7 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
       AND ((skill_id>=? AND skill_id<?) OR (skill_id>=? AND skill_id<?))`;
   const bind = [...identity, ranges[0]![0], ranges[0]![1], ranges[1]![0], ranges[1]![1]];
   const expired = await expiredRevision(env, principal, request);
-  const indexed = expired > 0 && await skillReadIndexReady(env.ACTIVITY, identity);
+  const indexed = await skillReadIndexReady(env.ACTIVITY, identity);
   // 새 색인은 이벤트마다 한 행이라 같은 열 모양으로 바꿔 읽는다.
   const kept = `(SELECT account_id,generation,device_id,source_domain,session_id,skill_id,digest,
     timestamp_ms AS first_read_ms, 1 AS reads FROM skill_read_events WHERE revision>${Math.trunc(expired)})`;
@@ -253,6 +253,7 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
       firstReadMs: z.number().int(), lastFirstReadMs: z.number().int(),
     })).parse(byDigest.results).map(row => ({ ...row, digest: row.digest === "" ? null : row.digest })),
     totalSessions: z.array(z.object({ total: z.number().int() })).parse(total.results)[0]?.total ?? 0,
+    ...(expired === 0 || indexed ? {} : { skillsPending: true as const }),
     rowsRead: sumRows([rowsRead(byDigest.meta), rowsRead(total.meta)]),
   };
 }

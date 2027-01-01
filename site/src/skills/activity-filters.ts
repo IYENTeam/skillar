@@ -21,13 +21,14 @@ import type { SkillActivity } from "./activity-filters-core.ts";
 export type ActivityUnavailableReason = "empty" | "incompatible" | "pending" | "unavailable";
 
 export const OMITTED_NOTICE = "확인할 수 없는 기록은 집계에서 빠져 있습니다.";
+export const SKILLS_PENDING_NOTICE = "스킬 기록을 다시 정리하는 중이라 스킬 수가 다른 화면과 다를 수 있습니다.";
 export const EXPIRED_EMPTY_NOTICE = "선택 기간에 확인할 수 있는 기록이 없습니다.";
 
 /** incomplete: 조회 기간의 기록이 빠졌을 수 있거나(omitted: 서버가 알렸거나 준비되지 않은 출처가 있음) 모든 출처가 만료되어, 0건을 확정할 수 없다. */
 export type LibraryActivity =
   | { readonly kind: "loading" }
-  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean; readonly incomplete?: boolean }
-  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean; readonly incomplete?: boolean };
+  | { readonly kind: "unavailable"; readonly reason: ActivityUnavailableReason; readonly omitted?: boolean; readonly incomplete?: boolean; readonly skillsPending?: boolean }
+  | { readonly kind: "ready"; readonly bySkill: ReadonlyMap<string, SkillActivity>; readonly omitted?: boolean; readonly incomplete?: boolean; readonly skillsPending?: boolean };
 
 /** 기록이 없는 스킬을 "읽힘 기록 없음"으로 단정할 수 없는 상태: 조회 전·조회 불가이거나 빠진 기록이 있을 수 있다. */
 export function absenceUnknown(activity: LibraryActivity | undefined): boolean {
@@ -56,8 +57,9 @@ export async function readLibraryActivity(
   // 만료된 출처(expired)는 남은 값을 보여 주고, 조회 창에서 빠진 기록이 있을 수 있으면 알린다.
   const omitted = unready || results.some(result => result.omitted === true);
   const incomplete = omitted || results.every(result => result.coverage === "expired");
-  if (incomplete && results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty", omitted, incomplete };
-  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds), omitted, incomplete };
+  const skillsPending = results.some(result => result.skillsPending === true);
+  if (incomplete && results.every(result => result.rows.length === 0)) return { kind: "unavailable", reason: "empty", omitted, incomplete, skillsPending };
+  return { kind: "ready", bySkill: aggregateSkillUsage(results.flatMap(result => result.rows), skillIds), omitted, incomplete, skillsPending };
 }
 
 /** 스킬 보관함 화면의 활동 필터 상태. 실패는 필터만 비활성으로 두고 목록은 그대로 둔다. */

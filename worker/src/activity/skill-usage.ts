@@ -562,8 +562,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
-  if (expiredAfter > 0 && indexed) {
-    // 만료분이 있으면 읽음 수는 남은 이벤트로 센다. 검색 노출 수는 기존 집계 그대로다.
+  if (indexed) {
+    // 채운 출처의 읽음 수는 남은 이벤트로 센다(업로드 만료 기준). 검색 노출 수는 기존 집계 그대로다.
     const kept = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
       `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent, COUNT(*) AS reads, 0 AS exposures FROM skill_read_events
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND revision>? AND timestamp_ms>=?

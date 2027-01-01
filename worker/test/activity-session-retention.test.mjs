@@ -85,6 +85,7 @@ fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST
   };
   const oldRows = (await f.db.prepare("SELECT * FROM session_skill_reads").all()).results;
   assert.equal((await chips()).pending, true);
+  assert.equal((await read(f, "/v1/activity/skills/reads", begin, { skillId: ids.old })).skillsPending, true);
   await f.db.prepare("DELETE FROM skill_read_events").run();
   assert.equal((await f.send("fill", {})).status, 200);
   assert.deepEqual(await chips(), { pending: undefined, skills: [["both", 1], ["new", 1]] });
@@ -93,4 +94,48 @@ fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST
   const usage = await read(f, "/v1/activity/skill-usage", begin);
   assert.deepEqual(usage.rows.filter(r => r.reads > 0).map(r => name(r.skillUri)).sort(), ["both", "new"]);
   assert.deepEqual((await f.db.prepare("SELECT * FROM session_skill_reads").all()).results, oldRows);
+});
+
+test("after the retention sweep the list, overview, report and skill screen still agree", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+import { sweepSourceContent } from "./src/activity/content-retention.ts";
+fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};
+fixtureActions.sweepContent=env=>sweepSourceContent(env);` }), now = Date.now(), long = now - 45 * DAY;
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  const ids = { a: "11111111-1111-4111-8111-111111111111", b: "22222222-2222-4222-8222-222222222222", gone: "33333333-3333-4333-8333-333333333333" };
+  const name = uri => Object.keys(ids).find(key => uri.includes(ids[key]));
+  const load = (id, at, which, revision) => { const made = event(id, "mixed", at, "load", revision);
+    return { ...made, values: { ...made.values, skill_uri: `skill://private/${ids[which]}/SKILL.md` } }; };
+  // The first upload is past retention. The second is new but carries an event that happened long ago.
+  await ingest(f, begin, [load("l1", now - 9000, "gone", 2), load("l2", now - 8000, "a", 2)]);
+  await f.db.prepare("UPDATE content_uploads SET created_at=1 WHERE source_domain=?").bind(begin.sourceDomain).run();
+  await ingest(f, begin, [load("l3", long, "a", 3), load("l4", now - 4000, "b", 3)], { sequence: 2, from: 2, through: 3 });
+  assert.equal((await f.send("fill", {})).status, 200);
+  const window = { activityWindow: { fromMs: now - 60 * DAY, toMs: now + DAY } };
+  const screens = async () => {
+    const list = await read(f, "/v1/activity/sessions", begin);
+    const usage = await read(f, "/v1/activity/skill-usage", begin, { days: 90 });
+    const first = {};
+    for (const [key, skillId] of Object.entries(ids)) first[key] = (await read(f, "/v1/activity/skills/reads", begin, { skillId })).totalSessions;
+    return {
+      list: [list.sessions[0].reads, list.sessions[0].skills.map(s => [name(s.skillId), s.reads]).sort()],
+      overview: (await read(f, "/v1/activity/overview", begin, window)).reads,
+      filtered: (await read(f, "/v1/activity/sessions/count", begin, { skillId: ids.a })).total,
+      usage: usage.rows.filter(r => r.reads > 0).map(r => [name(r.skillUri), r.reads]).sort(),
+      first,
+    };
+  };
+  const expected = { list: [2, [["a", 1], ["b", 1]]], overview: 2, filtered: 1, usage: [["a", 1], ["b", 1]], first: { a: 1, b: 1, gone: 0 } };
+  assert.deepEqual(await screens(), expected);
+  assert.equal((await f.send("sweepContent", {})).status, 200);
+  assert.deepEqual(await screens(), expected);
+  assert.deepEqual((await f.db.prepare("SELECT event_id FROM skill_read_events ORDER BY event_id").all()).results.map(r => r.event_id), ["l3", "l4"]);
+
+  await runtime(f, { ...begin, cut: 3 }, {});
+  const request = query(begin, { kind: "sessions", filter: {} }), finished = f.finished(request.requestId);
+  assert.equal((await f.api("/v1/activity/query", request)).status, 202);
+  assert.equal((await finished).state, "complete");
+  const [report] = (await result(f, request)).value.payload;
+  assert.deepEqual([report.requests.load.total, report.skills.map(name).sort()], [2, ["a", "b"]]);
 });

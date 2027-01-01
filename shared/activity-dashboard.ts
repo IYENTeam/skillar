@@ -280,6 +280,7 @@ export const dashboardSkillReadsResultSchema = z.strictObject({
   }).readonly()).readonly(),
   /** 서로 다른 세션 수(한 세션이 여러 digest를 읽어도 한 번). digest별 sessions의 합과 다를 수 있다. */
   totalSessions: z.number().int().nonnegative(),
+  skillsPending: z.literal(true).optional(),
   rowsRead: rowsReadField,
 }).readonly();
 export const dashboardReferenceSchema = z.strictObject({
