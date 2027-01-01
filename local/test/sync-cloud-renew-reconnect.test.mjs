@@ -139,3 +139,18 @@ test("reconnecting an expired login keeps the device and everything recorded mea
   const grant = db.prepare("SELECT value FROM meta WHERE key='cloud.directGrant'").get().value;
   assert.deepEqual(readDirectActivity(db, grant, 0, 1e9).map(row => row.values.id).sort(), ["a", "b", "c"]);
 });
+
+for (const [name, days] of [["revoked", 0], ["revoked and since expired", 31]]) {
+  test(`connect on a ${name} device says to disconnect instead of waiting for an approval`, async t => {
+    const f = await fixture(t);
+    const { deviceId } = readConnection(f.dir);
+    assert.equal((await f.browser(`/api/devices/${deviceId}/revoke`, {})).status, 200);
+    f.advance(days * day);
+    let out = "";
+    await assert.rejects(connectCloudDeviceFlow(f.dir, {
+      origin, fetcher: f.fetcher, open: false, io: { err() {}, out: text => { out += text; } },
+      wait: async () => assert.fail("it waited for an approval"),
+    }), { code: "device_revoked" });
+    assert.match(out, /skillar sync disconnect/);
+  });
+}

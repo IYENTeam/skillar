@@ -71,8 +71,9 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
       Response.json(result, { headers: noStore });
   }
   if (path === "/v1/devices/pending" && request.method === "POST") {
-    return Response.json(await createPendingCode(await readBody(request), env),
-      { status: 201, headers: noStore });
+    const issued = await createPendingCode(await readBody(request), env);
+    return issued === null ? activityError(409, "device_revoked") :
+      Response.json(issued, { status: 201, headers: noStore });
   }
   if (path === "/v1/devices/pending/poll" && request.method === "POST") {
     const outcome = await pollPendingCode(await readBody(request), env, config.PUBLIC_ORIGIN);
