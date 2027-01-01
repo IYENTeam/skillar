@@ -126,7 +126,7 @@ export async function completeMigration(env: ContentEnv, principal: IngestPrinci
       SELECT account_id,generation,device_id,source_domain FROM migration_runs
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND snapshot_id=?
         AND state='complete' AND json_extract(begin_json,'$.counts.events')>0
-      ON CONFLICT(account_id,generation,device_id,source_domain) DO UPDATE SET completed_at=NULL`).bind(...identity),
+      ON CONFLICT(account_id,generation,device_id,source_domain) DO UPDATE SET completed_at=NULL,attempts=attempts+1`).bind(...identity),
   ]));
   const result = await migrationStatusInternal(env, principal, input, true);
   if (!result.accepted) throw new MigrationError("migration_closed");

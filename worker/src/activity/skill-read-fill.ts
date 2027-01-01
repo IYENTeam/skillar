@@ -25,9 +25,11 @@ export async function fillSkillReadIndex(env: ContentEnv): Promise<void> {
     const source = sourceSchema.parse(raw);
     const identity = [source.account_id, source.generation, source.device_id, source.source_domain] as const;
     // 실패한 출처가 다른 출처를 막지 않게 시도 횟수를 먼저 올린다.
-    await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET attempts=attempts+1 WHERE ${SOURCE}`).bind(...identity).run();
+    // 이 값은 채우는 동안 과거 스냅샷이 들어왔는지 알아보는 표식이기도 하다.
+    const started = await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET attempts=attempts+1 WHERE ${SOURCE}
+      RETURNING attempts`).bind(...identity).first<number>("attempts");
     try {
-      budget -= await fillSource(env, source, budget);
+      budget -= await fillSource(env, source, budget, started);
     } catch (error) {
       console.error("skill-read fill failed", JSON.stringify({ error: error instanceof Error ? error.name : "unknown",
         code: error instanceof ContentStorageError ? error.code : undefined }));
@@ -36,7 +38,8 @@ export async function fillSkillReadIndex(env: ContentEnv): Promise<void> {
   }
 }
 
-async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>, budget: number): Promise<number> {
+async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>, budget: number,
+  started: number | null): Promise<number> {
   const identity = [source.account_id, source.generation, source.device_id, source.source_domain] as const;
   const stream = { accountId: source.account_id, generation: source.generation,
     deviceId: source.device_id, sourceDomain: source.source_domain } as unknown as StreamIdentity;
@@ -75,8 +78,8 @@ async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>,
       (account_id,generation,device_id,source_domain,unit) VALUES (?,?,?,?,?)`).bind(...identity, item.unit)]);
   }
   if (pending.length <= budget) {
-    await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET completed_at=?5 WHERE ${SOURCE}`)
-      .bind(...identity, Date.now()).run();
+    await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET completed_at=?5 WHERE ${SOURCE} AND attempts=?6`)
+      .bind(...identity, Date.now(), started).run();
   }
   return Math.max(1, Math.min(pending.length, budget));
 }

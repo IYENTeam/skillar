@@ -249,3 +249,38 @@ fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST
   assert.equal(report.requests.load.total, 1);
   assert.equal(report.skills.length, 1);
 });
+
+test("a past snapshot that completes during a fill keeps the source unfilled until it is read", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async env=>{
+  let paused=false;
+  const bucket=new Proxy(env.ACTIVITY_RAW,{get(target,key){
+    const value=Reflect.get(target,key,target);
+    if(key!=="get")return typeof value==="function"?value.bind(target):value;
+    return async(...args)=>{
+      if(!paused){paused=true;await fetch(env.TEST_REPORT_URL+"/part",{method:"POST",body:JSON.stringify({jobId:"fill"})});}
+      return target.get(...args);
+    };
+  }});
+  await fillSkillReadIndex({...env,ACTIVITY_RAW:bucket,ACTIVITY_INGEST_ENABLED:"true"});
+  return {};
+};` }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  const ids = { live: "11111111-1111-4111-8111-111111111111", past: "22222222-2222-4222-8222-222222222222" };
+  const load = (id, which, revision) => { const made = event(id, "mixed", now - 5000, "load", revision);
+    return { ...made, values: { ...made.values, skill_uri: `skill://private/${ids[which]}/SKILL.md` } }; };
+  await ingest(f, begin, [load("l1", "live", 2)]);
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
+  let past;
+  f.onPart("fill", async () => {
+    past ??= await publish(f, [{ schemaVersion: 2, rows: [load("p1", "past", 3)] }], { cut: 3, purpose: "backfill" });
+  });
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.ok(past, "the past snapshot completed during the fill");
+  assert.deepEqual((await f.db.prepare("SELECT completed_at FROM skill_read_sources").all()).results, [{ completed_at: null }]);
+  assert.equal((await read(f, "/v1/activity/skill-usage", past)).skillsPending, true);
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.equal((await read(f, "/v1/activity/skill-usage", past)).skillsPending, undefined);
+  assert.equal((await read(f, "/v1/activity/skills/reads", past, { skillId: ids.past })).totalSessions, 1);
+});
