@@ -4,7 +4,7 @@ import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
 import { atomicCloudJson, clearCloudJson, cloudHome, currentCloudDevice, isRevived, readConnection, renewCloudCredential } from "./cloud-connection.js";
-import { recordUpload, noteRevocation } from "./cloud-notice.js";
+import { lastUploadKnown, recordUpload, noteRevocation } from "./cloud-notice.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
@@ -111,8 +111,10 @@ export async function runCloudStep(
       phase: "busy", attempts: 0, excluded: 0, liveTurns: 0 };
   }
   try {
-    const self = await currentCloudDevice(connection, options.fetcher, same?.attempts ?? 0);
-    recordUpload(home, connection.deviceId, self.consent.mode === "managed-content");
+    const self = await currentCloudDevice(connection, options.fetcher, same?.attempts ?? 0,
+      !lastUploadKnown(home, connection.deviceId));
+    recordUpload(home, connection.deviceId, self.consent.mode === "managed-content",
+      self.lastUploadAtMs ?? undefined);
     if (self.consent.mode === "local-only") return save("local-only");
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");

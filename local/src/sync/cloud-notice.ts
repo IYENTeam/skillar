@@ -17,6 +17,9 @@ function readUpload(home: string, deviceId: string): z.infer<typeof uploadSchema
   const saved = uploadSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   return saved.deviceId === deviceId ? saved : null;
 }
+export function lastUploadKnown(home: string, deviceId: string): boolean {
+  return (readUpload(home, deviceId)?.lastUploadAtMs ?? null) !== null;
+}
 export function recordUpload(home: string, deviceId: string, enabled: boolean, acceptedAtMs?: number): void {
   const saved = readUpload(home, deviceId);
   if (acceptedAtMs === undefined && saved?.enabled === enabled) return;

@@ -51,6 +51,16 @@ async function batchRequest(request: Request, env: ActivityEnv): Promise<Respons
   return Response.json({ answers }, { headers: noStore });
 }
 
+/** Empty when the activity service cannot answer; the device asks again later. */
+async function lastUpload(env: ActivityEnv, principal: object & { readonly scopes: readonly string[] }) {
+  const response = await env.ACTIVITY_SERVICE?.fetch(new Request("https://activity.internal/v1/activity/last-upload", {
+    method: "POST", body: "{}", headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify({
+      ...principal, scopes: principal.scopes.filter(scope => scope === "activity:read" || scope === "activity:ingest"),
+    }) },
+  }));
+  return response?.ok ? z.strictObject({ lastUploadAtMs: z.number().int().nullable() }).parse(await response.json()) : {};
+}
+
 async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   if (env.ACTIVITY_ENABLED !== "true") {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
@@ -106,6 +116,8 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
         scopes: principal.scopes,
         ingestEnabled: env.ACTIVITY_INGEST_ENABLED === "true" && env.ACTIVITY_SERVICE !== undefined,
         ...await currentDeviceConsent(env, principal),
+        // Only for a client that asks: an earlier one rejects an unknown key.
+        ...(url.searchParams.get("lastUpload") === "1" ? await lastUpload(env, principal) : {}),
       }, { headers: noStore });
     }
     const migration = /^\/v1\/activity\/migrations\/(begin|status|page|complete|export|rollback)$/.exec(path);

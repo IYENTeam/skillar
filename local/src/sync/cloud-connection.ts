@@ -17,6 +17,7 @@ export const deviceSelfSchema = z.strictObject({
   scopes: z.array(z.enum(["activity:read", "activity:ingest", "skills:read", "skills:write"])).min(1),
   ingestEnabled: z.boolean(), version: z.number().int().nonnegative(),
   consent: consentSchema,
+  lastUploadAtMs: z.number().int().nullable().optional(),
 });
 export const connectionSchema = z.strictObject({
   version: z.literal(1), instanceId: z.string().uuid(), origin: cloudOriginSchema,
@@ -171,13 +172,13 @@ export async function connectCloud(
 }
 
 export async function currentCloudDevice(
-  connection: CloudConnection, fetcher: typeof fetch = fetch, attempt = 0,
+  connection: CloudConnection, fetcher: typeof fetch = fetch, attempt = 0, askLastUpload = false,
 ) {
   if (connection.expiresAt <= Math.floor(Date.now() / 1000)) {
     throw new CloudSyncError("credentials_expired");
   }
   const self = deviceSelfSchema.parse(await new CloudHttp(connection.origin, connection.token, fetcher, 30_000, attempt)
-    .request("/v1/devices/self"));
+    .request(askLastUpload ? "/v1/devices/self?lastUpload=1" : "/v1/devices/self"));
   if (self.deviceId !== connection.deviceId || self.accountId !== connection.accountId ||
       self.generation !== connection.generation) throw new CloudSyncError("device_identity_mismatch");
   return self;

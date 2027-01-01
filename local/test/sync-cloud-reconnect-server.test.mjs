@@ -279,3 +279,16 @@ test("an upload from before times were written down is unknown, never none", { t
   assert.equal(notice.lastUploadAtMs, null);
   assert.equal(notice.lastUploadUnknown, true);
 });
+
+test("an older install learns the last upload time from the server while its login lives", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  await writeFile(join(f.dir, "cloud", "upload.json"),
+    JSON.stringify({ deviceId: f.deviceId, enabled: true, lastUploadAtMs: null }));
+  await f.sync();
+  f.advance(30 * day + 60);
+  assert.equal(typeof cloudNotice(f.dir).lastUploadAtMs, "number");
+});

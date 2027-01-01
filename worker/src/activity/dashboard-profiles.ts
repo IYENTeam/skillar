@@ -5,7 +5,9 @@ import { consentSchema, defaultConsent } from "../../../shared/activity-consent.
 import { dashboardActivityWindowSchema, dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
 import type { DashboardProfile } from "../../../shared/activity-dashboard.ts";
 import type { ContentEnv } from "./content-env.ts";
+import { activeFence } from "./content-db.ts";
 import { ActivityLedgerError } from "./types.ts";
+import type { IngestPrincipal } from "./types.ts";
 import { hasRevokedHistoricalActivity } from "./historical-overview.ts";
 
 export const dashboardBrowserSchema = z.strictObject({
@@ -50,6 +52,15 @@ async function uploadState(env: ContentEnv, principal: BrowserPrincipal) {
     const expiresAt = expiries.get(deviceId);
     return { stopped: expiresAt !== undefined && expiresAt <= now, lastUploadAtMs: received.get(deviceId) ?? null };
   };
+}
+
+/** For the device itself, so an install that never wrote the time down can show it after its login dies. */
+export async function deviceLastUpload(env: ContentEnv, principal: IngestPrincipal) {
+  await activeFence(env.ACTIVITY, principal);
+  const row = await env.ACTIVITY.prepare(`SELECT max(created_at) AS at FROM content_uploads
+    WHERE account_id=? AND generation=? AND device_id=? AND state<>'writing' AND state<>'stored'`)
+    .bind(principal.accountId, principal.generation, principal.deviceId).first<{ at: number | null }>();
+  return { lastUploadAtMs: row?.at ?? null };
 }
 
 /** Only the private Pages binding supplies the browser principal, never request JSON. */
