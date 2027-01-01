@@ -121,6 +121,12 @@ export async function completeMigration(env: ContentEnv, principal: IngestPrinci
     env.ACTIVITY.prepare(`UPDATE migration_runs SET state='complete'
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND snapshot_id=?
         AND state='staging'`).bind(...identity),
+    // 새로 들어온 과거 기록은 새 읽기 색인이 다시 채울 때까지 쓰지 않는다.
+    env.ACTIVITY.prepare(`INSERT INTO skill_read_sources (account_id,generation,device_id,source_domain)
+      SELECT account_id,generation,device_id,source_domain FROM migration_runs
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND snapshot_id=?
+        AND state='complete' AND json_extract(begin_json,'$.counts.events')>0
+      ON CONFLICT(account_id,generation,device_id,source_domain) DO UPDATE SET completed_at=NULL`).bind(...identity),
   ]));
   const result = await migrationStatusInternal(env, principal, input, true);
   if (!result.accepted) throw new MigrationError("migration_closed");
