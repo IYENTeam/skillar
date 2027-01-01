@@ -292,3 +292,32 @@ test("an older install learns the last upload time from the server while its log
   f.advance(30 * day + 60);
   assert.equal(typeof cloudNotice(f.dir).lastUploadAtMs, "number");
 });
+
+test("a backfill too large for one snapshot keeps newer records going and the notice up", { timeout: 300_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.advance(30 * day + 60);
+  f.record("held");
+  for (let i = 0; i < 5_100; i++) f.record(`other-${i}`, "hook");
+  f.advance(60);
+  const grantedAtMs = Date.now();
+  await f.consent(2, { grantedAtMs });
+  await f.reconnect();
+  assert.equal((await f.sync()).heldBack.count > 0, true);
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(3, { grantedAtMs, backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: grantedAtMs } } });
+  const first = await f.sync({ backfill: true });
+  assert.equal(first.phase, "caught-up");
+  assert.equal(first.code, "backfill_too_large");
+  const uploaded = await f.uploaded();
+  f.advance(1);
+  f.record("new");
+  const after = await f.sync();
+  assert.equal(after.phase, "caught-up");
+  assert.equal(await f.uploaded(), uploaded + 1);
+  assert.equal(cloudNotice(f.dir).kind, "held-back");
+});

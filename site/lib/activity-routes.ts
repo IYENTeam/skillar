@@ -110,14 +110,16 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
       return renewed === null ? activityError(401, "unauthorized") : Response.json(renewed, { headers: noStore });
     }
     if (path === "/v1/devices/self" && request.method === "GET") {
+      const consent = await currentDeviceConsent(env, principal);
       return Response.json({
         accountId: principal.accountId, deviceId: principal.deviceId,
         generation: principal.generation, shardId: principal.shardId,
         scopes: principal.scopes,
         ingestEnabled: env.ACTIVITY_INGEST_ENABLED === "true" && env.ACTIVITY_SERVICE !== undefined,
-        ...await currentDeviceConsent(env, principal),
-        // Only for a client that asks: an earlier one rejects an unknown key.
-        ...(url.searchParams.get("lastUpload") === "1" ? await lastUpload(env, principal) : {}),
+        ...consent,
+        // Only for a client that asks (an earlier one rejects an unknown key), and only while uploads are on.
+        ...(url.searchParams.get("lastUpload") === "1" && consent.consent.mode === "managed-content"
+          ? await lastUpload(env, principal) : {}),
       }, { headers: noStore });
     }
     const migration = /^\/v1\/activity\/migrations\/(begin|status|page|complete|export|rollback)$/.exec(path);

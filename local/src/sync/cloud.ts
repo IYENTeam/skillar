@@ -14,7 +14,7 @@ import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } 
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
-import { ActivityContractError, authorizeUpload, parseContentBatch, contentKinds } from "./cloud-wire.js";
+import { ActivityContractError, authorizeUpload, parseContentBatch, contentKinds, MigrationContractError } from "./cloud-wire.js";
 import type { CloudConnection } from "./cloud-connection.js";
 import type { Consent, UploadScope } from "./cloud-wire.js";
 
@@ -207,6 +207,10 @@ export async function runCloudStep(
       const backfillDone = historical !== undefined &&
         blobs.backfillAcked(head.sourceDomain, historical.snapshotId);
       let held = heldBack(source);
+      // A backfill that cannot fit one snapshot must not stop newer records or hide what is missing.
+      const tooLargeRow = source.prepare<{ value: string }, []>(
+        "SELECT value FROM meta WHERE key='cloud.backfillTooLarge'").get();
+      let tooLarge = historical !== undefined && tooLargeRow?.value === historical.snapshotId;
       if (held !== null && backfillDone && historical.range.fromMs <= held.fromMs &&
           historical.range.toMs > held.toMs) {
         source.prepare("DELETE FROM meta WHERE key='cloud.heldBack'").run();
@@ -215,9 +219,17 @@ export async function runCloudStep(
       if (cursor === null && migration === null) {
         await stageBaseline(home, source, blobs, connection, self.consent, "initial");
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
-      } else if (cursor !== null && migration === null && !backfillDone &&
+      } else if (cursor !== null && migration === null && !backfillDone && !tooLarge &&
           (options.backfill || historical !== undefined)) {
-        await stageBaseline(home, source, blobs, connection, self.consent, "backfill");
+        try {
+          await stageBaseline(home, source, blobs, connection, self.consent, "backfill");
+        } catch (error) {
+          if (historical === undefined || !(error instanceof CloudSyncError || error instanceof MigrationContractError) ||
+              !["snapshot_pressure", "snapshot_limit"].includes(error.code)) throw error;
+          source.prepare(`INSERT INTO meta(key,value) VALUES('cloud.backfillTooLarge',?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(historical.snapshotId);
+          tooLarge = true;
+        }
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
       }
       let batch = blobs.pending(streamId);
@@ -231,7 +243,8 @@ export async function runCloudStep(
       if (batch === null) return save("caught-up", {
         ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,
-        ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
+        ...(tooLarge ? { code: "backfill_too_large" } :
+          liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
       if (isPaused(home)) return save("paused");
       const job = requireJob(batch.payload);
