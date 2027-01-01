@@ -21,7 +21,7 @@ const managed = {
 const connection = instanceId => ({
   version: 1, instanceId, origin: "https://skillar.sh", accountId: "account-a",
   deviceId: DEVICE, generation: 1, token: "T".repeat(43),
-  expiresAt: Math.floor(Date.now() / 1000) + 3600, scopes: ["activity:read", "activity:ingest"],
+  expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400, scopes: ["activity:read", "activity:ingest"],
 });
 
 test("re-approval with a new instance resumes the existing epoch and drops the stale staged baseline", async t => {

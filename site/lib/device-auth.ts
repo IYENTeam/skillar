@@ -6,6 +6,7 @@ import {
 } from "./activity-auth.ts";
 import type { ActivityEnv, BrowserPrincipal, ConnectorScope, DevicePrincipal } from "./activity-auth.ts";
 
+const DEVICE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const deviceScopes = z.array(connectorScopeSchema).min(1).max(4).readonly();
 const credentialSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const exchangeRowSchema = devicePrincipalSchema.unwrap().pick({ deviceId: true }).extend({
@@ -67,7 +68,7 @@ export async function exchangeDeviceGrant(
   const tokenHash = await pkceChallenge(token);
   const grantHash = await pkceChallenge(grant);
   const now = Math.floor(Date.now() / 1000);
-  const expiresAt = now + 30 * 24 * 60 * 60;
+  const expiresAt = now + DEVICE_TOKEN_TTL_SECONDS;
   const results = await env.ACCOUNTS.batch([
     env.ACCOUNTS.prepare(`INSERT INTO api_tokens
       (token_hash,account_id,device_id,scopes_json,issuer,audience,auth_generation,expires_at)
@@ -133,6 +134,25 @@ export async function readDevicePrincipal(
       .bind(touchedAt, identity.accountId, identity.deviceId, touchedAt - 600).run();
   }
   return devicePrincipalSchema.parse({ ...identity, kind: "device", sessionId: null, scopes: allowed.data });
+}
+
+/**
+ * Pushes a still-live device token's expiry out another 30 days. The token value
+ * stays the same, so a lost response is repaired by simply asking again.
+ */
+export async function renewDeviceToken(request: Request, env: ActivityEnv): Promise<{ expiresAt: number } | null> {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (token === undefined) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAt = now + DEVICE_TOKEN_TTL_SECONDS;
+  // Expiry and revocation are rechecked inside the write, so neither can be undone by a race.
+  const result = await env.ACCOUNTS.prepare(`UPDATE api_tokens SET expires_at=?
+    WHERE token_hash=? AND expires_at>? AND revoked_at IS NULL
+    AND EXISTS (SELECT 1 FROM devices d JOIN accounts a ON a.account_id=d.account_id
+      WHERE d.account_id=api_tokens.account_id AND d.device_id=api_tokens.device_id
+      AND d.revoked_at IS NULL AND a.state='active' AND a.auth_generation=api_tokens.auth_generation)`)
+    .bind(expiresAt, await pkceChallenge(token), now).run();
+  return result.meta.changes === 1 ? { expiresAt } : null;
 }
 
 export async function revokeDevice(

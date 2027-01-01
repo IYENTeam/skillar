@@ -6,7 +6,7 @@ import { z } from "zod";
 import { CloudSyncError } from "./cloud-blobs.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import {
-  atomicCloudJson, cloudHome, connectCloud, readConnection,
+  atomicCloudJson, cloudHome, connectCloud, currentCloudDevice, readConnection,
 } from "./cloud-connection.js";
 import type { CloudConnection } from "./cloud-connection.js";
 
@@ -133,6 +133,18 @@ export function consentReviewNotice(home: string, connection: CloudConnection): 
   return `${connection.origin}/connections/`;
 }
 
+/** Expired by our own clock, or refused by the server. An unreachable server proves nothing. */
+async function loginIsDead(connection: CloudConnection, fetcher: typeof fetch | undefined): Promise<boolean> {
+  try {
+    await currentCloudDevice(connection, fetcher);
+    return false;
+  } catch (error) {
+    if (error instanceof CloudRequestError) return error.state === "auth-required";
+    if (error instanceof CloudSyncError) return error.code === "credentials_expired";
+    throw error;
+  }
+}
+
 export type ConnectIo = { out(text: string): void; err(text: string): void;
   /** Present only on an interactive terminal; absence means non-interactive (never prompt). */
   ask?(question: string): Promise<string> };
@@ -166,23 +178,38 @@ export async function connectCloudDeviceFlow(
     readonly wait?: (ms: number) => Promise<void>;
   },
 ): Promise<Omit<CloudConnection, "token">> {
-  if (options.upgradeDeviceId === undefined && readConnection(home) !== null) {
-    throw new CloudSyncError("already_connected");
+  let upgradeDeviceId = options.upgradeDeviceId, scopes = options.scopes;
+  const existing = readConnection(home);
+  if (upgradeDeviceId === undefined && existing !== null) {
+    // A dead login is reconnected onto the same device; a working one is left alone.
+    if (existing.origin !== options.origin || !await loginIsDead(existing, options.fetcher)) {
+      throw new CloudSyncError("already_connected");
+    }
+    upgradeDeviceId = existing.deviceId;
+    scopes ??= existing.scopes;
+    options.io?.out("이 기기의 로그인이 끊겨 있어요. 같은 기기로 다시 연결합니다.\n");
   }
   const io = options.io;
   // Upgrades keep the existing consent untouched, so the question and the
   // pre-check only apply to a fresh connect.
-  const offersUpload = options.upgradeDeviceId === undefined;
+  const offersUpload = upgradeDeviceId === undefined;
   let uploadIntent = options.uploadIntent === true && offersUpload;
   if (options.uploadIntent === undefined && offersUpload && io?.ask !== undefined) {
     const answer = (await io.ask(UPLOAD_QUESTION)).trim().toLowerCase();
     uploadIntent = answer === "y" || answer === "yes";
   }
-  const issue = await createPendingConnect(options.origin, {
-    deviceLabel: options.deviceLabel ?? defaultDeviceLabel(),
-    scopes: options.scopes ?? PENDING_CONNECT_SCOPES,
-    ...(options.upgradeDeviceId === undefined ? {} : { deviceId: options.upgradeDeviceId }),
-  }, options.fetcher);
+  let issue: PendingConnectIssue;
+  try {
+    issue = await createPendingConnect(options.origin, {
+      deviceLabel: options.deviceLabel ?? defaultDeviceLabel(),
+      scopes: scopes ?? PENDING_CONNECT_SCOPES,
+      ...(upgradeDeviceId === undefined ? {} : { deviceId: upgradeDeviceId }),
+    }, options.fetcher);
+  } catch (error) {
+    if (!(error instanceof CloudRequestError && error.code === "device_revoked")) throw error;
+    options.io?.out("웹에서 해제한 기기예요. `skillar sync disconnect`를 실행한 뒤 `skillar sync connect`로 새로 연결해 주세요.\n");
+    throw new CloudSyncError("device_revoked");
+  }
   const url = pendingApproveUrl(options.origin, issue.userCode, uploadIntent);
   io?.out(`연결 코드: ${issue.userCode}\n`);
   io?.out(`브라우저에서 ${Math.max(1, Math.floor(issue.expiresIn / 60))}분 안에 승인하세요: ${url}\n`);
@@ -199,7 +226,7 @@ export async function connectCloudDeviceFlow(
   });
   const connected = await connectCloud(home, {
     origin: options.origin, grant: issued.grant,
-    ...(options.upgradeDeviceId === undefined ? {} : { replaceDeviceId: options.upgradeDeviceId }),
+    ...(upgradeDeviceId === undefined ? {} : { replaceDeviceId: upgradeDeviceId }),
   }, options.fetcher);
   markConsentNoticed(home, connected.deviceId);
   return connected;

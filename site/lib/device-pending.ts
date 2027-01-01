@@ -82,8 +82,13 @@ export type PendingIssue = {
   readonly expiresIn: number; readonly pollInterval: number;
 };
 
-export async function createPendingCode(input: unknown, env: ActivityEnv): Promise<PendingIssue> {
+/** Null for a revoked device: no approval could ever bring it back. */
+export async function createPendingCode(input: unknown, env: ActivityEnv): Promise<PendingIssue | null> {
   const request = createSchema.parse(input);
+  if (request.deviceId !== undefined && await env.ACCOUNTS.prepare(
+    "SELECT 1 FROM devices WHERE device_id=? AND revoked_at IS NOT NULL").bind(request.deviceId).first() !== null) {
+    return null;
+  }
   const code = userCode();
   const pollToken = randomToken();
   const now = Math.floor(Date.now() / 1000);
