@@ -316,3 +316,59 @@ fixtureActions.fill=async(env,_principal,input)=>{
   // 배치 25개와 스냅샷 페이지 1개를 모두 읽었다.
   assert.deepEqual(await state(), [26, true]);
 });
+
+const FILL = `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};`;
+const unfill = async f => {
+  await f.db.prepare("DELETE FROM skill_read_units").run();
+  await f.db.prepare("DELETE FROM skill_read_events").run();
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
+};
+const progress = async f => ({
+  units: (await f.db.prepare("SELECT unit FROM skill_read_units ORDER BY unit").all()).results
+    .map(r => r.unit.replace(/^(failed:)?(batch|snapshot):.*/, "$1$2")),
+  completed: (await f.db.prepare("SELECT completed_at FROM skill_read_sources").first()).completed_at !== null,
+});
+
+test("a purged past snapshot page is left out like any expired original and does not stop the fill", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: FILL }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [event("p1", "past", now - 5000, "load", 1)] }]);
+  await ingest(f, begin, [event("l1", "mixed", now - 4000, "load", 2)]);
+  await unfill(f);
+  await f.db.prepare(`UPDATE content_uploads SET state='purged'
+    WHERE batch_id IN (SELECT batch_id FROM migration_pages)`).run();
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual(await progress(f), { units: ["batch", "snapshot"], completed: true });
+});
+
+test("an unreadable unit is marked, the rest is filled, and the source completes only after it can be read", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: FILL }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
+  const first = await f.db.prepare("SELECT object_key FROM content_uploads WHERE revision=2").first();
+  await ingest(f, begin, [event("l2", "other", now - 4000, "load", 3)], { sequence: 2, from: 2, through: 3 });
+  await unfill(f);
+  const saved = await (await f.bucket.get(first.object_key)).arrayBuffer();
+  const object = await f.bucket.head(first.object_key);
+  await f.bucket.delete(first.object_key);
+  for (let tick = 0; tick < 2; tick++) {
+    assert.equal((await f.send("fill", {})).status, 200);
+    assert.deepEqual(await progress(f), { units: ["batch", "snapshot", "failed:batch"].sort(), completed: false });
+    assert.equal((await read(f, "/v1/activity/skill-usage", begin)).skillsPending, true);
+  }
+  await f.bucket.put(first.object_key, saved, { customMetadata: object.customMetadata, httpMetadata: object.httpMetadata });
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual(await progress(f), { units: ["batch", "batch", "snapshot"], completed: true });
+  assert.equal((await read(f, "/v1/activity/skill-usage", begin)).skillsPending, undefined);
+});
+
+test("a revoked device fills its batches, leaves the snapshot page marked and stays unfilled", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: FILL }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
+  await unfill(f);
+  await f.accounts.prepare("UPDATE devices SET revoked_at=1").run();
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual(await progress(f), { units: ["batch", "failed:snapshot"], completed: false });
+});
