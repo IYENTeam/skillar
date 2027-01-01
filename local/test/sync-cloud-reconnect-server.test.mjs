@@ -301,7 +301,10 @@ test("a backfill too large for one snapshot keeps newer records going and the no
   await f.sync();
   f.advance(30 * day + 60);
   f.record("held");
-  for (let i = 0; i < 5_100; i++) f.record(`other-${i}`, "hook");
+  // One value larger than a whole snapshot cannot be split.
+  const huge = openDb(f.source);
+  huge.prepare("UPDATE sessions SET first_prompt=? WHERE rowid=1").run("x".repeat(17 * 1024 * 1024));
+  huge.close();
   f.advance(60);
   const grantedAtMs = Date.now();
   await f.consent(2, { grantedAtMs });
@@ -345,4 +348,79 @@ test("upgrading a live install from before direct recording leaves no silent gap
     range: { fromMs: 0, toMs: Date.now() } } });
   const filled = await f.sync({ backfill: true });
   assert.equal(filled.heldBack, undefined);
+});
+
+test("a backfill larger than one snapshot goes out in parts and shows in the dashboard list", { timeout: 120_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.advance(30 * day + 60);
+  f.record("a");
+  for (const id of ["b", "c"]) f.record(id, "hook");
+  f.advance(60);
+  const grantedAtMs = Date.now();
+  await f.consent(2, { grantedAtMs });
+  await f.reconnect();
+  assert.equal((await f.sync()).heldBack.count, 1);
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(3, { grantedAtMs, backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: grantedAtMs } } });
+  let progress = await f.sync({ backfill: true, partRows: 3 });
+  for (let round = 0; round < 10 && (progress.phase !== "caught-up" || progress.heldBack !== undefined); round++) {
+    progress = await f.sync({ partRows: 3 });
+  }
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(progress.heldBack, undefined);
+  const runs = await f.rows(`SELECT state,begin_json FROM migration_runs WHERE json_extract(begin_json,'$.purpose')='backfill'`);
+  const parts = runs.map(run => JSON.parse(run.begin_json).part);
+  assert.ok(parts.length > 1, `${parts.length}`);
+  assert.deepEqual(parts.map(part => part.index).sort((a, b) => a - b), [...parts.keys()]);
+  assert.ok(runs.every(run => run.state === "complete"));
+  const events = runs.reduce((sum, run) => sum + JSON.parse(run.begin_json).counts.events, 0);
+  assert.equal(events, 4);
+});
+
+test("a queued batch from before direct recording does not stop a living login", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 0);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.setOffline(true);
+  f.record("queued");
+  assert.equal((await f.sync()).phase, "retry");
+  f.setOffline(false);
+  forgetLikeAnOldInstall(f);
+  f.advance(3_600);
+  f.record("after");
+  const progress = await f.sync();
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(await f.uploaded(), 3);
+});
+
+test("an install already upgraded is told records may be missing until a backfill covers them", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 0);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  // What the released upgrade left: a boundary past records it never marked, and nothing else.
+  f.record("skipped");
+  const db = openDb(f.source);
+  db.exec(`DELETE FROM direct_activity; DELETE FROM meta WHERE key='cloud.upgradeGap';
+    UPDATE meta SET value=json_set(value,'$.cut',(SELECT MAX(seq) FROM sync_journal)) WHERE key LIKE 'cloud.consent:%'`);
+  db.close();
+  f.advance(60);
+  const progress = await f.sync();
+  assert.equal(progress.upgradeGap, true);
+  assert.equal(cloudNotice(f.dir).kind, "held-back");
+  assert.equal(cloudNotice(f.dir).count, null);
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(2, { backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: Date.now() } } });
+  const filled = await f.sync({ backfill: true });
+  assert.equal(filled.upgradeGap, undefined);
+  assert.equal(cloudNotice(f.dir), null);
 });

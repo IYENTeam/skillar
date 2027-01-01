@@ -50,6 +50,7 @@ export async function noteRevocation(home: string, connection: CloudConnection, 
 const statusSchema = z.object({
   instanceId: z.string(), phase: z.string(),
   heldBack: z.object({ count: z.number() }).optional(),
+  upgradeGap: z.boolean().optional(),
 });
 
 /** An install from before upload.json existed: has its spool ever had a batch accepted? */
@@ -83,7 +84,7 @@ export function cloudNotice(home: string, now = Date.now()): CloudNotice | null 
       lastUploadUnknown: (saved?.lastUploadAtMs ?? null) === null && spoolHasAcknowledged(home),
     };
   }
-  if (status?.heldBack === undefined) return null;
+  if (status === null || status.heldBack === undefined && status.upgradeGap !== true) return null;
   const url = new URL("/dashboard/?view=settings#dashboard-management", connection.origin);
-  return { kind: "held-back", count: status.heldBack.count, url: url.href };
+  return { kind: "held-back", count: status.upgradeGap === true ? null : status.heldBack!.count, url: url.href };
 }

@@ -14,6 +14,7 @@ import { deviceGrants, sourceBatchExpiry } from "./content-retention.ts";
 import { READERS, readBatches } from "./report-batches.ts";
 import type { BatchSegment } from "./report-batches.ts";
 import { factSets } from "./report-facts.ts";
+import { groupComplete, snapshotMembers } from "./snapshot-group.ts";
 
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 /** Longer than one processing step: a record this close to expiry would take the finished report with it. */
@@ -63,8 +64,8 @@ export async function loadFactRows(
   env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, queries: readonly ActivityQuery[],
   revision: SourceRevision, asOf: number, budget: CallBudget, progress: () => Promise<void>,
 ) {
-  const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' AND cut<=?
+  const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs r
+    WHERE ${groupComplete("r")} AND account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete' AND cut<=?
       AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?
     ORDER BY cut DESC,json_extract(begin_json,'$.counts.recording_clock') DESC,snapshot_id LIMIT 1`)
     .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
@@ -73,9 +74,9 @@ export async function loadFactRows(
   const begin = migrationBeginSchema.parse(JSON.parse(z.object({ begin_json: z.string() }).parse(raw).begin_json));
   const reference = {
     deviceId: request.deviceId, sourceDomain: request.sourceDomain, generation: request.generation,
-    snapshotId: begin.snapshotId,
   };
   const identity = [principal.accountId, principal.generation, principal.deviceId, request.sourceDomain];
+  const members = await snapshotMembers(env.ACTIVITY, identity, begin);
   const horizon = asOf + READ_WINDOW_MS;
   let expiresAt = MAX_TIME;
   const anchor = await env.ACTIVITY.prepare(`SELECT COALESCE(max(sequence),0) AS sequence FROM ingest_receipts
@@ -189,42 +190,50 @@ export async function loadFactRows(
   }
 
   async function snapshotRows(): Promise<{ readonly rows: ContentRow[]; readonly expiredThroughMs: number | null }> {
-    const status = await exportMigration(env, principal, reference);
-    if (!status.accepted || status.migration.snapshotHash !== begin.snapshotHash) throw new ReportError("source_gap");
     let earliest = MAX_TIME, uploadedAt = MIN_TIME, expired = false;
-    for (let page = 0; page < begin.pageCount; page++) {
-      const declared = status.stagedPages[page];
-      if (declared === undefined) throw new ReportError("source_gap");
-      const expires = await inputBatchExpiry(env, principal, request.sourceDomain,
-        declared.batchId, begin.consentVersion, Object.values(declared.counts).some(count => count > 0));
-      const upload = uploadSchema.parse(await env.ACTIVITY.prepare(`SELECT max(created_at) AS uploaded_at,
-          COALESCE(max(state IN ('purging','purged')),0) AS purged FROM content_uploads
-        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND batch_id=?`)
-        .bind(...identity, declared.batchId).first());
-      expired ||= upload.purged === 1 || expires <= horizon;
-      uploadedAt = Math.max(uploadedAt, upload.uploaded_at ?? asOf);
-      earliest = Math.min(earliest, expires);
-      await progress();
+    for (const member of members) {
+      const status = await exportMigration(env, principal, { ...reference, snapshotId: member.snapshotId });
+      if (!status.accepted || status.migration.snapshotHash !== member.snapshotHash) throw new ReportError("source_gap");
+      for (let page = 0; page < member.pageCount; page++) {
+        const declared = status.stagedPages[page];
+        if (declared === undefined) throw new ReportError("source_gap");
+        const expires = await inputBatchExpiry(env, principal, request.sourceDomain,
+          declared.batchId, member.consentVersion, Object.values(declared.counts).some(count => count > 0));
+        const upload = uploadSchema.parse(await env.ACTIVITY.prepare(`SELECT max(created_at) AS uploaded_at,
+            COALESCE(max(state IN ('purging','purged')),0) AS purged FROM content_uploads
+          WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND batch_id=?`)
+          .bind(...identity, declared.batchId).first());
+        expired ||= upload.purged === 1 || expires <= horizon;
+        uploadedAt = Math.max(uploadedAt, upload.uploaded_at ?? asOf);
+        earliest = Math.min(earliest, expires);
+        await progress();
+      }
     }
     if (expired) {
       // A live-only baseline holds no rows, so its expiry loses nothing.
-      return { rows: [], expiredThroughMs: contentTables.some(table => (begin.counts[table] ?? 0) > 0) ? uploadedAt : null };
+      const held = members.some(member => contentTables.some(table => (member.counts[table] ?? 0) > 0));
+      return { rows: [], expiredThroughMs: held ? uploadedAt : null };
     }
-    spend(begin.pageCount * SNAPSHOT_PAGE_CALLS);
-    const rows: ContentRow[] = [];
-    for (let page = 0; page < begin.pageCount; page++) {
-      const exported = await exportMigration(env, principal, { ...reference, page }, progress);
-      if (exported.document === null || exported.migration.snapshotHash !== begin.snapshotHash) {
-        throw new ReportError("source_gap");
+    spend(members.reduce((sum, member) => sum + member.pageCount, 0) * SNAPSHOT_PAGE_CALLS);
+    const all: ContentRow[] = [];
+    for (const member of members) {
+      const rows: ContentRow[] = [];
+      for (let page = 0; page < member.pageCount; page++) {
+        const exported = await exportMigration(env, principal,
+          { ...reference, snapshotId: member.snapshotId, page }, progress);
+        if (exported.document === null || exported.migration.snapshotHash !== member.snapshotHash) {
+          throw new ReportError("source_gap");
+        }
+        rows.push(...exported.document.rows);
       }
-      rows.push(...exported.document.rows);
-    }
-    const summary = await summarizeSnapshot(rows);
-    if (summary.snapshotHash !== begin.snapshotHash ||
-        contentTables.some(table => summary.counts[table] !== begin.counts[table])) {
-      throw new ReportError("report_integrity");
+      const summary = await summarizeSnapshot(rows);
+      if (summary.snapshotHash !== member.snapshotHash ||
+          contentTables.some(table => summary.counts[table] !== member.counts[table])) {
+        throw new ReportError("report_integrity");
+      }
+      for (const row of rows) all.push(row);
     }
     expiresAt = Math.min(expiresAt, earliest);
-    return { rows, expiredThroughMs: null };
+    return { rows: all, expiredThroughMs: null };
   }
 }

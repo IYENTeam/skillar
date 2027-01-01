@@ -46,6 +46,7 @@ export async function stageMigrationJob(
     };
     readonly consent: Consent; readonly scope: UploadScope; readonly boundary: Boundary;
     readonly rows: readonly ContentRow[]; readonly excluded: number;
+    readonly part?: { readonly index: number; readonly count: number };
   },
 ) {
   const reference = input.reference;
@@ -57,6 +58,7 @@ export async function stageMigrationJob(
     range: { fromMs: input.scope.fromMs, toMs: input.scope.toMs },
     backfill: input.scope.backfill, pageCount: documents.length,
     counts: summary.counts, snapshotHash: summary.snapshotHash,
+    ...(input.part === undefined ? {} : { part: input.part }),
   });
   const pages: z.infer<typeof migrationJobSchema>["pages"] = [];
   for (const [index, document] of documents.entries()) {

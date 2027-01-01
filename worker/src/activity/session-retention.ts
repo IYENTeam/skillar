@@ -8,6 +8,7 @@ import { deviceGrants } from "./content-retention.ts";
 import type { ContentEnv } from "./content-env.ts";
 import { READ_WINDOW_MS } from "./report-source.ts";
 import type { IngestPrincipal } from "./types.ts";
+import { groupComplete, snapshotMembers } from "./snapshot-group.ts";
 
 const consentVersions = z.array(z.object({ version: z.number().int() }));
 
@@ -32,8 +33,8 @@ export async function expiredRevision(
   const cutoffs = JSON.stringify(uploadedBy);
   const expired = (consentVersion: string) => `HAVING MAX(u.state IN ('purging','purged'))=1
     OR MIN(u.created_at)<=(SELECT value FROM json_each(?) WHERE key=CAST(${consentVersion} AS TEXT))`;
-  const snapshot = await env.ACTIVITY.prepare(`SELECT snapshot_id,begin_json FROM migration_runs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
+  const snapshot = await env.ACTIVITY.prepare(`SELECT snapshot_id,begin_json FROM migration_runs r
+    WHERE ${groupComplete("r")} AND account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
       AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?
     ORDER BY cut DESC,json_extract(begin_json,'$.counts.recording_clock') DESC,snapshot_id LIMIT 1`)
     .bind(...identity, scope.projectId, scope.rootId).first<{ snapshot_id: string; begin_json: string }>();
@@ -48,11 +49,16 @@ export async function expiredRevision(
     GROUP BY r.sequence ${expired("json_extract(r.metadata_json,'$.consentVersion')")}
     ORDER BY r.sequence DESC LIMIT 1`).bind(...identity, anchor, cutoffs).first<{ through: number }>();
   if (batch !== null) return batch.through;
-  if (begin === null || !contentTables.some(table => (begin.counts[table] ?? 0) > 0)) return 0;
-  const page = await env.ACTIVITY.prepare(`SELECT 1 AS x FROM migration_pages p
-    JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
-    WHERE p.account_id=? AND p.generation=? AND p.device_id=? AND p.source_domain=? AND p.snapshot_id=?
-    GROUP BY p.page_index ${expired("?")} LIMIT 1`)
-    .bind(...identity, snapshot!.snapshot_id, cutoffs, begin.consentVersion).first();
-  return page === null ? 0 : begin.cut;
+  if (begin === null) return 0;
+  const members = await snapshotMembers(env.ACTIVITY, identity, begin);
+  if (!members.some(member => contentTables.some(table => (member.counts[table] ?? 0) > 0))) return 0;
+  for (const member of members) {
+    const page = await env.ACTIVITY.prepare(`SELECT 1 AS x FROM migration_pages p
+      JOIN content_uploads u USING (account_id,generation,device_id,source_domain,batch_id)
+      WHERE p.account_id=? AND p.generation=? AND p.device_id=? AND p.source_domain=? AND p.snapshot_id=?
+      GROUP BY p.page_index ${expired("?")} LIMIT 1`)
+      .bind(...identity, member.snapshotId, cutoffs, member.consentVersion).first();
+    if (page !== null) return begin.cut;
+  }
+  return 0;
 }

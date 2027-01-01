@@ -6,7 +6,7 @@ import type { CloudBlobs } from "./cloud-blobs.js";
 import {
   ActivityContractError, MAX_CONTENT_BYTES, MAX_CONTENT_CHUNK_BYTES,
   contentDocumentSchema, parseContentChunkUpload, transformContentRows,
-  MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS,
+  MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS, MAX_SNAPSHOT_PARTS,
 } from "./cloud-wire.js";
 import type { Consent, ContentChunkUpload, ContentRow, UploadScope } from "./cloud-wire.js";
 import { shape } from "./restore-rows.js";
@@ -23,6 +23,8 @@ export const sha256 = (bytes: Uint8Array | string) => createHash("sha256").updat
 export function snapshotRecords(db: Db, cut: number): Mutation[] {
   const records: Mutation[] = [];
   let total = 0;
+  // The whole backfill may need several snapshots; this bounds what is held at once.
+  const maxRows = MAX_SNAPSHOT_ROWS * MAX_SNAPSHOT_PARTS, maxBytes = MAX_CONTENT_BYTES * MAX_SNAPSHOT_PARTS;
   for (const table of targetTables) {
     const { columns, keys } = shape(db, table);
     const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -40,7 +42,7 @@ export function snapshotRecords(db: Db, cut: number): Mutation[] {
         operation: "upsert", sourceOrder: raw["cloud_source_order"], values,
       });
       total += Buffer.byteLength(JSON.stringify(record));
-      if (total > MAX_CONTENT_BYTES || records.length >= MAX_SNAPSHOT_ROWS) {
+      if (total > maxBytes || records.length >= maxRows) {
         throw new CloudSyncError("snapshot_pressure");
       }
       records.push(record);
@@ -73,13 +75,13 @@ export async function coveredRows(
   return { rows, excluded };
 }
 
-export function snapshotDocuments(rows: readonly ContentRow[]) {
+export function snapshotDocuments(rows: readonly ContentRow[], pageRows = 100) {
   const pages: { schemaVersion: 2; rows: ContentRow[] }[] = [];
   let current: ContentRow[] = [];
   for (const row of rows) {
     const next = [...current, row];
     if (current.length > 0 &&
-        (next.length > 100 || Buffer.byteLength(JSON.stringify({ schemaVersion: 2, rows: next })) > 256 * 1024)) {
+        (next.length > pageRows || Buffer.byteLength(JSON.stringify({ schemaVersion: 2, rows: next })) > 256 * 1024)) {
       pages.push({ schemaVersion: 2, rows: current });
       current = [];
     }
@@ -89,8 +91,29 @@ export function snapshotDocuments(rows: readonly ContentRow[]) {
     }
   }
   if (current.length > 0 || pages.length === 0) pages.push({ schemaVersion: 2, rows: current });
-  if (pages.length > MAX_SNAPSHOT_PAGES) throw new CloudSyncError("snapshot_pressure");
   return pages;
+}
+
+/** Split rows into snapshots the server accepts. The same rows always split the same way. */
+export function snapshotParts(rows: readonly ContentRow[], partRows = MAX_SNAPSHOT_ROWS): ContentRow[][] {
+  const parts: ContentRow[][] = [];
+  let part: ContentRow[] = [], pages = 0, bytes = 0;
+  for (const page of snapshotDocuments(rows, Math.min(100, partRows))) {
+    const size = Buffer.byteLength(JSON.stringify(page));
+    if (size > MAX_CONTENT_BYTES) throw new CloudSyncError("snapshot_pressure");
+    if (part.length > 0 && (pages === MAX_SNAPSHOT_PAGES || part.length + page.rows.length > partRows ||
+        bytes + size > MAX_CONTENT_BYTES)) {
+      parts.push(part);
+      part = [];
+      pages = bytes = 0;
+    }
+    part.push(...page.rows);
+    pages++;
+    bytes += size;
+  }
+  parts.push(part);
+  if (parts.length > MAX_SNAPSHOT_PARTS) throw new CloudSyncError("snapshot_pressure");
+  return parts;
 }
 
 /** Store exact HTTP request bytes, after consent transformation and before manifest commit. */

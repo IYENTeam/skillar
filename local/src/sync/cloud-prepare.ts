@@ -101,6 +101,45 @@ function holdBack(db: ReturnType<typeof openDb>, times: readonly number[]): void
     ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify(held));
 }
 
+const gapSchema = z.strictObject({ fromMs: z.number(), toMs: z.number() }).nullable();
+export type UpgradeGap = z.infer<typeof gapSchema>;
+
+/**
+ * An install that already moved to direct recording kept no trace of how far the older
+ * version had uploaded, so records from before that move may be missing and cannot be
+ * counted. Looked up once, before this version writes its first boundary.
+ */
+export function upgradeGap(path: string, grantedAtMs: number): UpgradeGap {
+  const db = openDb(path);
+  try {
+    const saved = db.prepare<{ value: string }, []>("SELECT value FROM meta WHERE key='cloud.upgradeGap'").get();
+    if (saved !== null && saved !== undefined) return gapSchema.parse(JSON.parse(saved.value));
+    const first = db.prepare<{ cut: number; fromMs: number | null }, []>(`
+      SELECT json_extract(value,'$.cut') AS cut, json_extract(value,'$.counting.fromMs') AS fromMs
+      FROM meta WHERE key LIKE 'cloud.consent:%' ORDER BY cut LIMIT 1`).get();
+    let gap: UpgradeGap = null;
+    if (first !== null && first !== undefined) {
+      const found = db.prepare<{ fromMs: number | null; toMs: number | null }, [number, number]>(`
+        SELECT min(e.ts) AS fromMs, max(e.ts) AS toMs
+        FROM (SELECT entity_key FROM sync_journal WHERE table_name='events' AND operation='upsert'
+          GROUP BY entity_key HAVING min(seq)<=?) first
+        JOIN events e ON e.id=json_extract(first.entity_key,'$[0]')
+        WHERE e.ts>=? AND NOT EXISTS (SELECT 1 FROM direct_activity d WHERE d.event_id=e.id)`)
+        .get(first.cut, first.fromMs ?? grantedAtMs);
+      if (found?.fromMs != null && found.toMs != null) gap = { fromMs: found.fromMs, toMs: found.toMs };
+    }
+    saveUpgradeGap(db, gap);
+    return gap;
+  } finally {
+    db.close();
+  }
+}
+
+export function saveUpgradeGap(db: ReturnType<typeof openDb>, gap: UpgradeGap): void {
+  db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.upgradeGap',?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify(gap));
+}
+
 /** A new device binding forks future recording, not the original row vectors. */
 export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }, carry?: { fromMs: number; uploadedThrough: number; everything: boolean }): void {
   const db = openDb(path);

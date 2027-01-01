@@ -29,7 +29,8 @@ export function UploadBanner() {
   if (notice === null) return null;
   if (notice.kind === "held-back") return <div className="upload-banner" role="status">
     <div><strong>자동으로 올라가지 않은 기록이 있어요</strong>
-      <p>동의가 바뀌기 전이나 이전 버전에서 쌓인 기록 {notice.count}건은 올라가지 않았어요.</p>
+      <p>{notice.count === null ? "이전 버전에서 쌓인 기록 일부가 올라가지 않았을 수 있어요. 건수는 셀 수 없어요."
+        : `동의가 바뀌기 전이나 이전 버전에서 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`}</p>
       <p>올리려면 <code>skillar sync prepare</code>를 실행하고, 웹에서 과거 스냅샷을 포함해 동의를 저장한 뒤 <code>skillar sync backfill</code>을 실행하세요.</p></div>
     <a href={notice.url} target="_blank" rel="noreferrer">동의 확인하기</a>
   </div>;

@@ -22,6 +22,7 @@ export {
   migrationBeginSchema, migrationPageSchema, migrationReferenceSchema,
   migrationStatusSchema, summarizeSnapshot, snapshotPageDocumentSchema, MigrationContractError,
   MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_PAGE_BYTES,
+  MAX_SNAPSHOT_PARTS, snapshotPartId,
 } from "../../../shared/dist/activity-sync.js";
 export type {
   MigrationBegin, MigrationPage, MigrationStatus, SnapshotCounts,

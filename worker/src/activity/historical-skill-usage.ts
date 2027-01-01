@@ -15,6 +15,7 @@ import {
   historyMarker, kstDay, pageReadable, replayGuard, skillUsageAgent, skillUsageDeltas, snapshotCovers, uncountedPage,
   USE_CHUNK,
 } from "./skill-usage.ts";
+import { groupComplete } from "./snapshot-group.ts";
 import type { ContentEnv } from "./content-env.ts";
 import type { IngestPrincipal } from "./types.ts";
 
@@ -73,8 +74,8 @@ async function projectSource(env: ContentEnv, source: z.infer<typeof sourceSchem
     `SELECT r.snapshot_id,r.cut,r.begin_json,p.page_json,${pageReadable("p")} AS readable FROM migration_runs r
       JOIN migration_pages p USING (account_id,generation,device_id,source_domain,snapshot_id)
       WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
-        AND r.state='complete' AND json_type(r.begin_json,'$.backfill')='object'
-        AND json_extract(r.begin_json,'$.counts.events')>0
+        AND r.state='complete' AND ${groupComplete("r")} AND json_type(r.begin_json,'$.backfill')='object'
+        AND (json_extract(r.begin_json,'$.counts.events')>0 OR json_type(r.begin_json,'$.part')='object')
       ORDER BY r.cut,r.change_seq,p.page_index`).bind(...identity).all()).results);
   // 뒤 스냅샷의 같은 행이 앞의 것을 대신한다.
   const events = new Map<string, ContentRow>();

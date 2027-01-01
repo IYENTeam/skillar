@@ -8,6 +8,7 @@
 // 범위의 재전송(다른 batch_id)은 적용된 영수증 범위 검사로, 백필 커버 범위(snapshot_cut 이하)
 // 재도착은 표식 검사로 건너뛴다. 재기준선·백필은 증분 가산 없이 출처 집계를 현재 데이터로
 // 재계산해 교체한다. 툼스톤(개별 삭제)은 거친 행 감산이 불가해 출처 범위 집계를 회수한다.
+import { groupComplete, snapshotMembers } from "./snapshot-group.ts";
 import { z } from "zod";
 import { consentSchema } from "../../../shared/activity-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
@@ -515,7 +516,7 @@ export const pageReadable = (p: string) => `NOT EXISTS (SELECT 1 FROM json_each(
 
 /** 이벤트가 있는 과거 스냅샷 페이지 가운데 일별 집계에 아직 반영되지 않은 것. 페이지 영수증은
  *  skill_usage_batches에 페이지 배치 ID로 남긴다. 관리용 백필이 이미 대신한 cut은 뺀다. */
-export const uncountedPage = (r: string, p: string) => `${r}.state='complete'
+export const uncountedPage = (r: string, p: string) => `${r}.state='complete' AND ${groupComplete(r)}
   AND json_type(${r}.begin_json,'$.backfill')='object' AND json_extract(${r}.begin_json,'$.counts.events')>0
   AND NOT EXISTS (SELECT 1 FROM skill_usage_batches h
     WHERE h.account_id=${p}.account_id AND h.batch_id=${p}.batch_id)
@@ -524,7 +525,7 @@ export const uncountedPage = (r: string, p: string) => `${r}.state='complete'
           (${r}.account_id,${r}.generation,${r}.device_id,${r}.source_domain) AND bf.snapshot_cut>=${r}.cut)`;
 
 /** 과거 스냅샷 r이 이 revision·시각의 이벤트를 담았는지. */
-export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}.state='complete'
+export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}.state='complete' AND ${groupComplete(r)}
   AND json_type(${r}.begin_json,'$.backfill')='object' AND ${r}.cut>=${revision}
   AND ${ts}>=json_extract(${r}.begin_json,'$.range.fromMs') AND ${ts}<json_extract(${r}.begin_json,'$.range.toMs')`;
 
@@ -599,8 +600,8 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       EXISTS (SELECT 1 FROM uncounted WHERE NOT readable) AS lost,
       EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
         WHERE entity_type IN ('session','event')) AS deleted,
-      EXISTS (SELECT 1 FROM migration_runs JOIN source USING(account_id,generation,device_id,source_domain)
-        WHERE state='complete' AND (json_type(begin_json,'$.backfill')='object'
+      EXISTS (SELECT 1 FROM migration_runs r JOIN source USING(account_id,generation,device_id,source_domain)
+        WHERE state='complete' AND ${groupComplete("r")} AND (json_type(begin_json,'$.backfill')='object'
           OR purpose='initial' AND json_type(begin_json,'$.counts')='object'
             AND NOT EXISTS (SELECT 1 FROM json_each(begin_json,'$.counts') WHERE value <> 0)))
       AND (NOT EXISTS (SELECT 1 FROM entity_tombstones JOIN source USING(account_id,generation,device_id,source_domain)
@@ -701,19 +702,20 @@ async function backfillOriginalsPurged(
   db: D1Database, identity: readonly (string | number)[],
   scope: { readonly projectId: string; readonly rootId: string | null },
 ): Promise<boolean> {
-  const snapshot = await db.prepare(`SELECT snapshot_id FROM migration_runs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
+  const snapshot = await db.prepare(`SELECT begin_json FROM migration_runs r
+    WHERE ${groupComplete("r")} AND account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
       AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?
     ORDER BY cut DESC,json_extract(begin_json,'$.counts.recording_clock') DESC,snapshot_id LIMIT 1`)
-    .bind(...identity, scope.projectId, scope.rootId).first<{ snapshot_id: string }>();
+    .bind(...identity, scope.projectId, scope.rootId).first<{ begin_json: string }>();
   const where = "u.account_id=?1 AND u.generation=?2 AND u.device_id=?3 AND u.source_domain=?4";
   const purged = "u.state IN ('purging','purged')";
   const found = snapshot !== null
     ? await db.prepare(`SELECT 1 AS x FROM migration_pages p JOIN content_uploads u
         ON u.account_id=p.account_id AND u.generation=p.generation AND u.device_id=p.device_id
           AND u.source_domain=p.source_domain AND u.batch_id=p.batch_id
-        WHERE ${where} AND p.snapshot_id=?5 AND ${purged} LIMIT 1`)
-      .bind(...identity, snapshot.snapshot_id).first()
+        WHERE ${where} AND p.snapshot_id IN (SELECT value FROM json_each(?5)) AND ${purged} LIMIT 1`)
+      .bind(...identity, JSON.stringify((await snapshotMembers(db, identity,
+        migrationBeginSchema.parse(JSON.parse(snapshot.begin_json)))).map(member => member.snapshotId))).first()
     : await db.prepare(`SELECT 1 AS x FROM content_uploads u WHERE ${where} AND ${purged}
         AND NOT EXISTS (SELECT 1 FROM content_uploads u WHERE ${where} AND NOT ${purged}) LIMIT 1`)
       .bind(...identity).first();
@@ -770,8 +772,8 @@ async function runBackfillSkillUsage(
   await activeFence(env.ACTIVITY, principal);
   await requireContentConsent(env.ACCOUNTS, principal, contentScope(scope, contentKinds));
   const identity = [principal.accountId, principal.generation, scope.deviceId, scope.sourceDomain];
-  const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
+  const raw = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs r
+    WHERE ${groupComplete("r")} AND account_id=? AND generation=? AND device_id=? AND source_domain=? AND state='complete'
       AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?
     ORDER BY cut DESC,json_extract(begin_json,'$.counts.recording_clock') DESC,snapshot_id LIMIT 1`)
     .bind(...identity, scope.projectId, scope.rootId).first();
@@ -785,12 +787,14 @@ async function runBackfillSkillUsage(
       .bind(...identity).first();
     if (received === null) throw new ReportError("source_missing", 404);
   } else {
-    const reference = {
+  }
+  const members = begin === null ? [] : await snapshotMembers(env.ACTIVITY, identity, begin);
+  for (const member of members) {
+    const status = await exportMigration(env, principal, {
       deviceId: scope.deviceId, sourceDomain: scope.sourceDomain,
-      generation: scope.generation, snapshotId: begin.snapshotId,
-    };
-    const status = await exportMigration(env, principal, reference);
-    if (!status.accepted || status.migration.snapshotHash !== begin.snapshotHash) {
+      generation: scope.generation, snapshotId: member.snapshotId,
+    });
+    if (!status.accepted || status.migration.snapshotHash !== member.snapshotHash) {
       throw new ReportError("source_gap");
     }
   }
@@ -863,14 +867,17 @@ async function runBackfillSkillUsage(
     deviceId: scope.deviceId, sourceDomain: scope.sourceDomain };
   let replayed = 0;
   let remaining = 0;
-  const pageUnit = (page: number) => `snapshot:${begin?.snapshotId ?? ""}:${page}`;
+  /** Every page of every part, in order. */
+  const pages = members.flatMap(member =>
+    Array.from({ length: member.pageCount }, (_, page) => ({ member, page })));
+  const pageUnit = (index: number) => `snapshot:${pages[index]!.member.snapshotId}:${pages[index]!.page}`;
   const doneUnits = new Set(z.array(z.object({ batch_id: z.string() })).parse(
     (await env.ACTIVITY.prepare(`SELECT batch_id FROM session_index_batches
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
         AND batch_id LIKE 'snapshot:%'`).bind(...identity).all()).results).map(r => r.batch_id));
   // 다른 스냅샷의 페이지 영수증과 그 읽음 표는 이번 스냅샷으로 교체한다(같은 스냅샷이면 이어서 진행).
-  const prefix = `snapshot:${begin?.snapshotId ?? ""}:`;
-  if ([...doneUnits].some(id => !id.startsWith(prefix))) {
+  const prefixes = members.map(member => `snapshot:${member.snapshotId}:`);
+  if ([...doneUnits].some(id => !prefixes.some(prefix => id.startsWith(prefix)))) {
     progress.stage = "snapshot_reset";
     await env.ACTIVITY.batch([
       env.ACTIVITY.prepare(`DELETE FROM session_skill_reads_backfill
@@ -883,14 +890,15 @@ async function runBackfillSkillUsage(
   } else if (begin === null && doneUnits.size > 0) {
     doneUnits.clear();
   }
-  const readPage = async (page: number) => {
+  const readPage = async (index: number) => {
+    const { member, page } = pages[index]!;
     progress.stage = "snapshot_page";
-    progress.batchId = pageUnit(page);
+    progress.batchId = pageUnit(index);
     const exported = await exportMigration(env, principal, {
       deviceId: scope.deviceId, sourceDomain: scope.sourceDomain,
-      generation: scope.generation, snapshotId: begin?.snapshotId ?? "", page,
+      generation: scope.generation, snapshotId: member.snapshotId, page,
     });
-    if (exported.document === null || exported.migration.snapshotHash !== begin?.snapshotHash) {
+    if (exported.document === null || exported.migration.snapshotHash !== member.snapshotHash) {
       throw new ReportError("source_gap");
     }
     return liveRows(exported.document.rows);
@@ -898,7 +906,7 @@ async function runBackfillSkillUsage(
   const pageDeltas = new Map<number, SkillUsageDeltas>();
   const batchDeltas = new Map<string, SkillUsageDeltas>();
   const pagesNeedingDaily: number[] = [];
-  for (let page = 0; page < (begin?.pageCount ?? 0); page++) {
+  for (let page = 0; page < pages.length; page++) {
     if (doneUnits.has(pageUnit(page))) { pagesNeedingDaily.push(page); continue; }
     if (maxBatches !== undefined && replayed >= maxBatches) { remaining++; continue; }
     const rows = await readPage(page);
