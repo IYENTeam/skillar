@@ -204,6 +204,7 @@ const lastUpload = (n: Extract<UploadNotice, { kind: "stopped" }>) => n.lastUplo
 
 /** The top band of every screen while uploading needs the user. */
 async function uploadBanner(): Promise<void> {
+  if (document.querySelector(".upload-banner button:disabled")) return;
   const notice = (await skillarCli<SyncStatus>("sync-status").catch(() => undefined))?.notice;
   document.querySelector(".upload-banner")?.remove();
   if (!notice) return;
@@ -217,7 +218,7 @@ async function uploadBanner(): Promise<void> {
   const button = notice.kind === "stopped"
     ? h("button", { click: async (event: Event) => {
         (event.target as HTMLButtonElement).disabled = true;
-        await skillarCli("sync-reconnect").finally(() => { void route(); });
+        await skillarCli("sync-reconnect").finally(() => { document.querySelector(".upload-banner")?.remove(); void route(); });
       } }, "다시 연결하기")
     : null;
   view.prepend(h("div", { class: "upload-banner" }, body, ...(button ? [button] : [])));
@@ -236,6 +237,9 @@ async function route(): Promise<void> {
   await routes[name]!(new URLSearchParams(query ?? ""), paint);
   await uploadBanner();
 }
+
+// The login can die while one screen stays open.
+setInterval(() => void uploadBanner(), 5 * 60_000);
 
 function openLinks(urls: string[] | null): void {
   for (const raw of urls ?? []) {

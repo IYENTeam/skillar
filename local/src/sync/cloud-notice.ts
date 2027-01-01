@@ -2,12 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { z } from "zod";
-import { atomicCloudJson, cloudHome, readConnection } from "./cloud-connection.js";
+import { atomicCloudJson, cloudHome, readConnection, type CloudConnection } from "./cloud-connection.js";
+import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import type { CloudNotice } from "./cloud-notice-types.js";
 
 /** What this device knows about its own uploads. It survives a reconnect of the same device. */
 const uploadSchema = z.strictObject({
   deviceId: z.string(), enabled: z.boolean(), lastUploadAtMs: z.number().int().nullable(),
+  revocationCheckedAtMs: z.number().int().optional(),
 });
 function readUpload(home: string, deviceId: string): z.infer<typeof uploadSchema> | null {
   const path = join(cloudHome(home), "upload.json");
@@ -21,6 +23,25 @@ export function recordUpload(home: string, deviceId: string, enabled: boolean, a
   atomicCloudJson(home, "upload.json", {
     deviceId, enabled, lastUploadAtMs: acceptedAtMs ?? saved?.lastUploadAtMs ?? null,
   });
+}
+
+const REVOCATION_CHECK_MS = 10 * 60_000;
+
+/** A device revoked on the web is not told to reconnect: no approval could bring it back. */
+export async function noteRevocation(home: string, connection: CloudConnection, fetcher?: typeof fetch): Promise<void> {
+  const saved = readUpload(home, connection.deviceId);
+  if (!(saved?.enabled ?? spoolHasAcknowledged(home))) return;
+  if (Date.now() - (saved?.revocationCheckedAtMs ?? 0) < REVOCATION_CHECK_MS) return;
+  const next = { deviceId: connection.deviceId, enabled: true, lastUploadAtMs: saved?.lastUploadAtMs ?? null,
+    revocationCheckedAtMs: Date.now() };
+  try {
+    const answer = z.object({ revoked: z.boolean() }).parse(await new CloudHttp(connection.origin, null, fetcher)
+      .request("/v1/devices/pending/revoked", { body: JSON.stringify({ deviceId: connection.deviceId }) }));
+    atomicCloudJson(home, "upload.json", { ...next, enabled: !answer.revoked });
+  } catch (error) {
+    // Offline or an older server: ask again later; until then the notice stays.
+    if (!(error instanceof CloudRequestError)) throw error;
+  }
 }
 
 const statusSchema = z.object({
@@ -54,7 +75,9 @@ export function cloudNotice(home: string, now = Date.now()): CloudNotice | null 
     if (!(saved?.enabled ?? uploadedBefore)) return null;
     return {
       kind: "stopped", reason: expired ? "expired" : "rejected",
-      lastUploadAtMs: saved?.lastUploadAtMs ?? null, lastUploadUnknown: uploadedBefore,
+      lastUploadAtMs: saved?.lastUploadAtMs ?? null,
+      // Uploaded before this version wrote times down: unknown, never "none".
+      lastUploadUnknown: (saved?.lastUploadAtMs ?? null) === null && spoolHasAcknowledged(home),
     };
   }
   if (status?.heldBack === undefined) return null;

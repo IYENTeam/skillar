@@ -4,7 +4,7 @@ import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
 import { atomicCloudJson, clearCloudJson, cloudHome, currentCloudDevice, isRevived, readConnection, renewCloudCredential } from "./cloud-connection.js";
-import { recordUpload } from "./cloud-notice.js";
+import { recordUpload, noteRevocation } from "./cloud-notice.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
@@ -264,15 +264,18 @@ export async function runCloudStep(
       source.close();
     }
   } catch (error) {
-    if (error instanceof CloudRequestError) return save(
-      error.state === "quarantined" ? "quarantine" : error.state, {
-      code: error.code, retryAtMs: error.retryAtMs ?? undefined, attempts: (same?.attempts ?? 0) + 1,
-    });
+    if (error instanceof CloudRequestError) {
+      if (error.state === "auth-required") await noteRevocation(home, connection, options.fetcher);
+      return save(error.state === "quarantined" ? "quarantine" : error.state, {
+        code: error.code, retryAtMs: error.retryAtMs ?? undefined, attempts: (same?.attempts ?? 0) + 1,
+      });
+    }
     if (error instanceof z.ZodError) return save("quarantine", { code: contractDiagnostic(error) });
-    if (error instanceof CloudSyncError || error instanceof SyncError || error instanceof ActivityContractError) return save(
-      /consent/.test(error.code) ? "consent-required" :
-        /credentials|identity/.test(error.code) ? "auth-required" : "quarantine",
-      { code: error.code });
+    if (error instanceof CloudSyncError || error instanceof SyncError || error instanceof ActivityContractError) {
+      if (error.code === "credentials_expired") await noteRevocation(home, connection, options.fetcher);
+      return save(/consent/.test(error.code) ? "consent-required" :
+        /credentials|identity/.test(error.code) ? "auth-required" : "quarantine", { code: error.code });
+    }
     throw error;
   } finally {
     blobs.close();

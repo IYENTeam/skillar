@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import express from "express";
@@ -250,4 +250,32 @@ test("a backlog larger than one batch goes out in several when all history is gr
   await f.reconnect();
   assert.equal((await f.sync()).phase, "caught-up");
   assert.equal(await f.uploaded(), 5_101);
+});
+
+for (const when of ["while the login lives", "before it expires unnoticed"]) {
+  test(`a device revoked on the web ${when} is not told uploading stopped`, { timeout: 60_000 }, async t => {
+    const f = await fixture(t, 2);
+    await f.consent(1);
+    await f.sync();
+    f.record("before");
+    await f.sync();
+    assert.equal((await f.browser(`/api/devices/${f.deviceId}/revoke`, {})).status, 200);
+    if (when !== "while the login lives") f.advance(31 * day);
+    assert.equal((await f.sync()).phase, "auth-required");
+    assert.equal(cloudNotice(f.dir), null);
+  });
+}
+
+test("an upload from before times were written down is unknown, never none", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  await writeFile(join(f.dir, "cloud", "upload.json"),
+    JSON.stringify({ deviceId: f.deviceId, enabled: true, lastUploadAtMs: null }));
+  f.advance(30 * day + 60);
+  const notice = cloudNotice(f.dir);
+  assert.equal(notice.lastUploadAtMs, null);
+  assert.equal(notice.lastUploadUnknown, true);
 });

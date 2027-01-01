@@ -13,7 +13,7 @@ import {
 } from "./device-auth.ts";
 import { currentDeviceConsent, readDeviceConsent, setDeviceConsent } from "./activity-consent.ts";
 import {
-  approvePendingCode, createPendingCode, pollPendingCode, readPendingCode,
+  approvePendingCode, createPendingCode, pollPendingCode, readPendingCode, readRevocation,
 } from "./device-pending.ts";
 import { ActivityRequestError, readBody } from "./activity-body.ts";
 import { dashboardRequest, profilesInOneCall } from "./activity-dashboard.ts";
@@ -74,6 +74,9 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
     const issued = await createPendingCode(await readBody(request), env);
     return issued === null ? activityError(409, "device_revoked") :
       Response.json(issued, { status: 201, headers: noStore });
+  }
+  if (path === "/v1/devices/pending/revoked" && request.method === "POST") {
+    return Response.json(await readRevocation(await readBody(request), env), { headers: noStore });
   }
   if (path === "/v1/devices/pending/poll" && request.method === "POST") {
     const outcome = await pollPendingCode(await readBody(request), env, config.PUBLIC_ORIGIN);
