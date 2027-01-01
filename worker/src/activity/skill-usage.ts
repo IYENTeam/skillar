@@ -300,8 +300,9 @@ export function sessionIndexStatements(
     db.prepare(`INSERT OR IGNORE INTO skill_read_sources (account_id,generation,device_id,source_domain,completed_at)
       SELECT ?1,?2,?3,?4,CASE WHEN EXISTS (SELECT 1 FROM ingest_receipts
           WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4 AND batch_id<>?5)
-        OR EXISTS (SELECT 1 FROM migration_pages
-          WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4) THEN NULL ELSE ?6 END
+        OR EXISTS (SELECT 1 FROM migration_runs
+          WHERE account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4
+            AND json_extract(begin_json,'$.counts.events')>0) THEN NULL ELSE ?6 END
       WHERE ${guard}`).bind(...identity, stream.batchId, Date.now(), ...guardArgs),
     ...skillReadIndexStatements(db, stream, rows, { sql: guard, args: guardArgs }),
   ];

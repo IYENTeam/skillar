@@ -83,6 +83,8 @@ fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST
     const list = await read(f, "/v1/activity/sessions", begin);
     return { pending: list.skillsPending, skills: list.sessions[0].skills.map(s => [name(s.skillId), s.reads]) };
   };
+  // 이전 버전에서 올라온 출처처럼 다시 채워야 하는 상태로 둔다.
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
   const oldRows = (await f.db.prepare("SELECT * FROM session_skill_reads").all()).results;
   assert.equal((await chips()).pending, true);
   assert.equal((await read(f, "/v1/activity/skills/reads", begin, { skillId: ids.old })).skillsPending, true);
@@ -156,6 +158,7 @@ fixtureActions.sweepContent=env=>sweepSourceContent(env);` }), now = Date.now();
       return { ...made, values: { ...made.values, skill_uri: `skill://private/${ids[which]}/SKILL.md` } }; };
     await ingest(f, begin, [load("l1", lost ? now - 45 * DAY : now - 9000, "a"), load("l2", now - 8000, "b")]);
     assert.equal((await f.send("sweepContent", {})).status, 200);
+    await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
     const window = { activityWindow: { fromMs: now - 60 * DAY, toMs: now + DAY } };
     const screens = async () => {
       const list = await read(f, "/v1/activity/sessions", begin);
@@ -211,8 +214,7 @@ fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST
 test("a connection with no earlier originals starts filled and shows no notice", { timeout: 60000 }, async t => {
   const f = await fixture(t), now = Date.now();
   const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
-  // 스냅샷 없이 바로 수집하는 새 연결의 모양.
-  await f.db.prepare("DELETE FROM migration_pages").run();
+  // 이벤트가 없는 첫 스냅샷 뒤에 수집을 시작하는 새 연결.
   await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
   const list = await read(f, "/v1/activity/sessions", begin);
   assert.equal(list.skillsPending, undefined);
