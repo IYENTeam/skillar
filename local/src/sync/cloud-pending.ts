@@ -198,11 +198,18 @@ export async function connectCloudDeviceFlow(
     const answer = (await io.ask(UPLOAD_QUESTION)).trim().toLowerCase();
     uploadIntent = answer === "y" || answer === "yes";
   }
-  const issue = await createPendingConnect(options.origin, {
-    deviceLabel: options.deviceLabel ?? defaultDeviceLabel(),
-    scopes: scopes ?? PENDING_CONNECT_SCOPES,
-    ...(upgradeDeviceId === undefined ? {} : { deviceId: upgradeDeviceId }),
-  }, options.fetcher);
+  let issue: PendingConnectIssue;
+  try {
+    issue = await createPendingConnect(options.origin, {
+      deviceLabel: options.deviceLabel ?? defaultDeviceLabel(),
+      scopes: scopes ?? PENDING_CONNECT_SCOPES,
+      ...(upgradeDeviceId === undefined ? {} : { deviceId: upgradeDeviceId }),
+    }, options.fetcher);
+  } catch (error) {
+    if (!(error instanceof CloudRequestError && error.code === "device_revoked")) throw error;
+    options.io?.out("웹에서 해제한 기기예요. `skillar sync disconnect`를 실행한 뒤 `skillar sync connect`로 새로 연결해 주세요.\n");
+    throw new CloudSyncError("device_revoked");
+  }
   const url = pendingApproveUrl(options.origin, issue.userCode, uploadIntent);
   io?.out(`연결 코드: ${issue.userCode}\n`);
   io?.out(`브라우저에서 ${Math.max(1, Math.floor(issue.expiresIn / 60))}분 안에 승인하세요: ${url}\n`);
