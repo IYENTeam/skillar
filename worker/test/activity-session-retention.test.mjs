@@ -284,3 +284,35 @@ fixtureActions.fill=async env=>{
   assert.equal((await read(f, "/v1/activity/skill-usage", past)).skillsPending, undefined);
   assert.equal((await read(f, "/v1/activity/skills/reads", past, { skillId: ids.past })).totalSessions, 1);
 });
+
+test("a fill tick reads at most 20 units, and the next tick continues from what an interrupted one saved", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async(env,_principal,input)=>{
+  let reads=0;
+  const bucket=new Proxy(env.ACTIVITY_RAW,{get(target,key){
+    const value=Reflect.get(target,key,target);
+    if(key!=="get")return typeof value==="function"?value.bind(target):value;
+    return async(...args)=>{if(++reads>input.stopAfter)throw new Error("stopped");return target.get(...args);};
+  }});
+  await fillSkillReadIndex({...env,ACTIVITY_RAW:bucket,ACTIVITY_INGEST_ENABLED:"true"});
+  return {reads};
+};` }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  for (let n = 0; n < 25; n++) {
+    await ingest(f, begin, [event(`s${n}`, "mixed", now - 5000, "search", n + 2)],
+      { sequence: n + 1, from: n + 1, through: n + 2 });
+  }
+  await f.db.prepare("DELETE FROM skill_read_units").run();
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
+  const state = async () => [(await f.db.prepare("SELECT COUNT(*) AS n FROM skill_read_units").first()).n,
+    (await f.db.prepare("SELECT completed_at FROM skill_read_sources").first()).completed_at !== null];
+  const tick = async stopAfter => assert.equal((await f.send("fill", { stopAfter })).status, 200);
+  await tick(3);
+  assert.deepEqual(await state(), [3, false]);
+  await tick(100);
+  assert.deepEqual(await state(), [23, false]);
+  await tick(100);
+  // 배치 25개와 스냅샷 페이지 1개를 모두 읽었다.
+  assert.deepEqual(await state(), [26, true]);
+});

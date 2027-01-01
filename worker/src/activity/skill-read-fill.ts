@@ -10,7 +10,7 @@ import { exportMigration } from "./migrations.ts";
 import { skillReadIndexStatements } from "./skill-usage.ts";
 import type { IngestPrincipal, StreamIdentity } from "./types.ts";
 
-const UNITS_PER_TICK = 4;
+const UNITS_PER_TICK = 20;
 const sourceSchema = z.object({ account_id: z.string(), generation: z.number(), device_id: z.string(), source_domain: z.string() });
 const unitSchema = z.object({ unit: z.string(), batch_id: z.string().nullable(), snapshot_id: z.string().nullable(), page_json: z.string().nullable() });
 const SOURCE = "account_id=?1 AND generation=?2 AND device_id=?3 AND source_domain=?4";
@@ -19,9 +19,10 @@ export async function fillSkillReadIndex(env: ContentEnv): Promise<void> {
   if (env.ACTIVITY_INGEST_ENABLED !== "true") return;
   const sources = await env.ACTIVITY.prepare(`SELECT account_id,generation,device_id,source_domain
     FROM skill_read_sources WHERE completed_at IS NULL ORDER BY attempts LIMIT 4`).all();
-  let budget = UNITS_PER_TICK;
+  // 읽기에 실패한 출처에서 이미 처리한 단위도 한 회 상한에 들어가야 하므로 함께 줄인다.
+  const budget = { left: UNITS_PER_TICK };
   for (const raw of sources.results) {
-    if (budget <= 0) return;
+    if (budget.left <= 0) return;
     const source = sourceSchema.parse(raw);
     const identity = [source.account_id, source.generation, source.device_id, source.source_domain] as const;
     // 실패한 출처가 다른 출처를 막지 않게 시도 횟수를 먼저 올린다.
@@ -29,17 +30,16 @@ export async function fillSkillReadIndex(env: ContentEnv): Promise<void> {
     const started = await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET attempts=attempts+1 WHERE ${SOURCE}
       RETURNING attempts`).bind(...identity).first<number>("attempts");
     try {
-      budget -= await fillSource(env, source, budget, started);
+      await fillSource(env, source, budget, started);
     } catch (error) {
       console.error("skill-read fill failed", JSON.stringify({ error: error instanceof Error ? error.name : "unknown",
         code: error instanceof ContentStorageError ? error.code : undefined }));
-      budget--;
     }
   }
 }
 
-async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>, budget: number,
-  started: number | null): Promise<number> {
+async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>, budget: { left: number },
+  started: number | null): Promise<void> {
   const identity = [source.account_id, source.generation, source.device_id, source.source_domain] as const;
   const stream = { accountId: source.account_id, generation: source.generation,
     deviceId: source.device_id, sourceDomain: source.source_domain } as unknown as StreamIdentity;
@@ -53,8 +53,13 @@ async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>,
         FROM migration_pages p JOIN migration_runs r USING (account_id,generation,device_id,source_domain,snapshot_id)
         WHERE r.account_id=?1 AND r.generation=?2 AND r.device_id=?3 AND r.source_domain=?4 AND r.state='complete'
     ) q WHERE unit NOT IN (SELECT unit FROM skill_read_units WHERE ${SOURCE}) LIMIT ?5`)
-    .bind(...identity, budget + 1).all()).results);
-  for (const item of pending.slice(0, budget)) {
+    .bind(...identity, budget.left + 1).all()).results);
+  const now = pending.slice(0, budget.left);
+  const done = pending.length <= budget.left;
+  // 남은 단위가 없는 출처도 조회를 썼으므로 1로 센다.
+  if (now.length === 0) budget.left--;
+  for (const item of now) {
+    budget.left--;
     let statements: D1PreparedStatement[] = [];
     try {
       let rows;
@@ -77,9 +82,8 @@ async function fillSource(env: ContentEnv, source: z.infer<typeof sourceSchema>,
     await env.ACTIVITY.batch([...statements, env.ACTIVITY.prepare(`INSERT OR IGNORE INTO skill_read_units
       (account_id,generation,device_id,source_domain,unit) VALUES (?,?,?,?,?)`).bind(...identity, item.unit)]);
   }
-  if (pending.length <= budget) {
+  if (done) {
     await env.ACTIVITY.prepare(`UPDATE skill_read_sources SET completed_at=?5 WHERE ${SOURCE} AND attempts=?6`)
       .bind(...identity, Date.now(), started).run();
   }
-  return Math.max(1, Math.min(pending.length, budget));
 }
