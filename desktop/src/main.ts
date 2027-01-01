@@ -161,7 +161,10 @@ async function agents(_: URLSearchParams, paint: Paint): Promise<void> {
     h("p", { class: "note" }, "Connecting and disconnecting from the app, and other machines' agent state, are follow-ups."));
 }
 
-type SyncStatus = { connected?: boolean; deviceId?: string; progress?: { phase?: string; acknowledgedCut?: number; updatedAtMs?: number } };
+type SyncStatus = { connected?: boolean; deviceId?: string; progress?: { phase?: string; acknowledgedCut?: number; updatedAtMs?: number }; notice?: UploadNotice | null };
+type UploadNotice =
+  | { kind: "stopped"; reason: "expired" | "rejected"; lastUploadAtMs: number | null; lastUploadUnknown: boolean }
+  | { kind: "held-back"; count: number; url: string };
 type Health = { version: string; name: string };
 
 async function settings(_: URLSearchParams, paint: Paint): Promise<void> {
@@ -180,7 +183,8 @@ async function settings(_: URLSearchParams, paint: Paint): Promise<void> {
     h("dl", {}, ...row("Device", s?.connected ? h("span", { class: "mono" }, `${(s.deviceId ?? "").slice(0, 12)}…`) : "not connected"),
       ...row("Upload", s?.progress?.phase ?? "—"),
       ...row("Acknowledged", s?.progress?.acknowledgedCut !== undefined ? String(s.progress.acknowledgedCut) : "—"),
-      ...row("Updated", s?.progress?.updatedAtMs ? relativeTime(s.progress.updatedAtMs) : "—")),
+      ...row("Updated", s?.progress?.updatedAtMs ? relativeTime(s.progress.updatedAtMs) : "—"),
+      ...(s?.notice?.kind === "stopped" ? row("Last upload", lastUpload(s.notice)) : [])),
     h("p", { class: "note" }, "Retention and upload consent are managed on skillar.sh."));
   const checks = doctor.status === "fulfilled" ? daemonChecks(doctor.value) : [];
   paint("Settings", "This machine, its daemon and its cloud connection.",
@@ -194,6 +198,31 @@ const routes: Record<string, (p: URLSearchParams, paint: Paint) => Promise<void>
 
 let routeSeq = 0;
 
+const lastUpload = (n: Extract<UploadNotice, { kind: "stopped" }>) => n.lastUploadAtMs !== null
+  ? new Date(n.lastUploadAtMs).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+  : n.lastUploadUnknown ? "확인 안 됨" : "없음";
+
+/** The top band of every screen while uploading needs the user. */
+async function uploadBanner(): Promise<void> {
+  const notice = (await skillarCli<SyncStatus>("sync-status").catch(() => undefined))?.notice;
+  document.querySelector(".upload-banner")?.remove();
+  if (!notice) return;
+  const body = notice.kind === "stopped"
+    ? h("div", {}, h("strong", {}, "올리기가 멈췄어요"),
+        h("p", {}, `${notice.reason === "expired" ? "로그인이 만료됐어요." : "서버가 이 기기의 로그인을 거절했어요."} 마지막 업로드: ${lastUpload(notice)}`),
+        h("p", {}, "터미널에서는 ", h("code", {}, "skillar sync connect")))
+    : h("div", {}, h("strong", {}, "동의를 한 번 더 확인해 주세요"),
+        h("p", {}, `동의가 바뀌기 전에 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`),
+        h("p", {}, "올리려면 ", h("code", {}, "skillar sync prepare"), " 후 skillar.sh에서 과거 스냅샷을 포함해 동의를 저장하고 ", h("code", {}, "skillar sync backfill"), "을 실행하세요."));
+  const button = notice.kind === "stopped"
+    ? h("button", { click: async (event: Event) => {
+        (event.target as HTMLButtonElement).disabled = true;
+        await skillarCli("sync-reconnect").finally(() => { void route(); });
+      } }, "다시 연결하기")
+    : null;
+  view.prepend(h("div", { class: "upload-banner" }, body, ...(button ? [button] : [])));
+}
+
 async function route(): Promise<void> {
   const mine = ++routeSeq;
   const paint: Paint = (...args) => { if (mine === routeSeq) page(...args); };
@@ -205,6 +234,7 @@ async function route(): Promise<void> {
   }
   await checkHealth();
   await routes[name]!(new URLSearchParams(query ?? ""), paint);
+  await uploadBanner();
 }
 
 function openLinks(urls: string[] | null): void {

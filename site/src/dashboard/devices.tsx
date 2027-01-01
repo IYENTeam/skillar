@@ -10,6 +10,7 @@ import { describeDisconnect, DisconnectStatus, useDisconnects } from "./disconne
 import type { Disconnects } from "./disconnects";
 import { connectSteps, downloadTextFile, grantFileName, grantFileText } from "./grant";
 import { formatSeconds, shortId } from "./status";
+import { UploadStopped } from "./upload-stopped";
 import { readConsent, readDevices } from "./api";
 
 export async function loadDevices(signal: AbortSignal): Promise<readonly DeviceState[]> {
@@ -28,6 +29,7 @@ export type DeviceState = {
   readonly version: number; readonly consent: Consent;
   readonly disconnect?: DashboardDevice["disconnect"];
   readonly mcpConnectionId?: string | undefined;
+  readonly upload?: DashboardDevice["upload"];
 };
 /** The profiles answer already holds every device with its latest consent. */
 export function deviceStates(profiles: DashboardProfiles): readonly DeviceState[] {
@@ -180,11 +182,12 @@ export function DeviceCard({ device, ingestEnabled, signal, onChanged, onUnautho
   };
   const view = disconnects.view(device);
   const connected = describeDisconnect(view)?.connected ?? true;
-  const title = <h3 id={titleId}>기기 <span className="device-id">{shortId(device.deviceId)}</span></h3>;
+  const title = <h3 id={titleId}>{device.label ? `${device.label} ` : ""}기기 <span className="device-id">{shortId(device.deviceId)}</span></h3>;
   if (!connected) return <article className="device" aria-labelledby={titleId}>{title}<DisconnectStatus view={view} /></article>;
   return (
     <article className="device" aria-labelledby={titleId}>
       {title}
+      {device.upload?.stopped && <UploadStopped lastUploadAtMs={device.upload.lastUploadAtMs} />}
       <dl className="account-status device__facts">
         <div><dt>연결 시각</dt><dd>{formatSeconds(device.createdAt)}</dd></div>
         <div><dt>상태</dt><dd>활성</dd></div>

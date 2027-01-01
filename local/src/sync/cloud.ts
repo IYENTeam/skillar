@@ -4,6 +4,7 @@ import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
 import { atomicCloudJson, clearCloudJson, cloudHome, currentCloudDevice, isRevived, readConnection, renewCloudCredential } from "./cloud-connection.js";
+import { recordUpload } from "./cloud-notice.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
@@ -111,6 +112,7 @@ export async function runCloudStep(
   }
   try {
     const self = await currentCloudDevice(connection, options.fetcher, same?.attempts ?? 0);
+    recordUpload(home, connection.deviceId, self.consent.mode === "managed-content");
     if (self.consent.mode === "local-only") return save("local-only");
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
@@ -235,6 +237,7 @@ export async function runCloudStep(
       validatePending(self.consent, batch.payload);
       const result = await deliverCloudJob(blobs, http, batch);
       if (result.accepted) {
+        recordUpload(home, connection.deviceId, true, Date.now());
         if (result.kind === "migration" && job.kind === "migration" && job.begin.purpose === "initial") {
           blobs.initialize({
             streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,

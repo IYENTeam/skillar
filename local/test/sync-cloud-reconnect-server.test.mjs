@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import express from "express";
 import { distImport, makeTempDir, removeDir } from "./_helpers.mjs";
 import { contentKinds, openDb } from "./helpers/sync.mjs";
 import { fixture as remoteFixture } from "../../worker/test/helpers/activity-migrations.mjs";
@@ -12,6 +13,8 @@ const { connectCloud, readConnection } = await distImport("sync/cloud-connection
 const { connectCloudDeviceFlow } = await distImport("sync/cloud-pending.js");
 const { runCloudStep } = await distImport("sync/cloud.js");
 const { prepareCloudSnapshot } = await distImport("sync/cloud-prepare.js");
+const { cloudNotice } = await distImport("sync/cloud-notice.js");
+const { registerCloudRoutes } = await distImport("api/cloud.js");
 const { createStore } = await distImport("store/index.js");
 
 const origin = "https://skillar.sh";
@@ -93,7 +96,7 @@ async function fixture(t, daysDead) {
   /** How many times the server holds each recorded event. */
   const uploaded = async () => (await remote.rows(
     `SELECT facts_json FROM event_facts ORDER BY timestamp_ms`)).length;
-  return { dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId };
+  return { browser, fetcher, dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId };
 }
 
 for (const daysDead of [2, 45]) {
@@ -145,4 +148,45 @@ test("a consent changed while the login was dead leaves nothing behind unnoticed
   const [run] = await f.rows("SELECT state,begin_json FROM migration_runs WHERE json_extract(begin_json,'$.purpose')='backfill'");
   assert.equal(run.state, "complete");
   assert.equal(JSON.parse(run.begin_json).counts.events, 3);
+});
+
+test("the local screens are told uploading stopped, their button opens approval, and success clears it", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  const lastUploadAtMs = Date.now();
+  assert.equal(cloudNotice(f.dir), null);
+  f.advance(30 * day + 60);
+  const notice = cloudNotice(f.dir);
+  assert.equal(notice.kind, "stopped");
+  assert.equal(notice.reason, "expired");
+  assert.ok(Math.abs(notice.lastUploadAtMs - lastUploadAtMs) <= 2000);
+
+  const app = express();
+  app.use(express.json());
+  registerCloudRoutes(app, f.dir, { SKILLAR_NO_CLI: "1" }, () => {});
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const local = `http://127.0.0.1:${server.address().port}`;
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (url, init) => String(url).startsWith(origin) ? f.fetcher(url, init) : realFetch(url, init));
+  const { url } = await (await realFetch(`${local}/api/cloud/reconnect`, { method: "POST" })).json();
+  const code = new URL(url).searchParams.get("code");
+  assert.equal((await f.browser("/api/devices/pending/approve", { code })).status, 200);
+  // The daemon polls on a real five second timer.
+  while (readConnection(f.dir).expiresAt < Date.now() / 1000) { f.advance(1); await new Promise(resolve => setTimeout(resolve, 200)); }
+  f.record("after");
+  await f.sync();
+  assert.equal(cloudNotice(f.dir), null);
+  assert.equal(await f.uploaded(), 2);
+});
+
+test("a device with upload off is not told anything when its login expires", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 2);
+  await f.sync();
+  f.advance(31 * day);
+  await f.sync();
+  assert.equal(cloudNotice(f.dir), null);
 });

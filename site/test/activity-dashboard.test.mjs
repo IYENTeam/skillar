@@ -116,7 +116,7 @@ test("profile discovery uses browser authority and intersects independent ingest
     // A service from before the one-call read does not know its path.
     if (request.url.endsWith("/session-profiles")) return Response.json({ error: "unauthorized" }, { status: 401 });
     assert.equal(request.url, "https://activity.internal/v1/activity/dashboard/profiles");
-    assert.deepEqual(await request.json(), { disconnects: true });
+    assert.deepEqual(await request.json(), { disconnects: true, uploads: true });
     const principal = JSON.parse(request.headers.get("x-skillar-principal"));
     assert.equal(principal.kind, "browser");
     assert.equal(principal.sessionId, f.sid);
@@ -134,7 +134,7 @@ test("profile discovery forwards the selected historical window and preserves th
   f.env.ACTIVITY_SERVICE.fetch = async request => {
     // A service from before the one-call read does not know its path.
     if (request.url.endsWith("/session-profiles")) return Response.json({ error: "unauthorized" }, { status: 401 });
-    assert.deepEqual(await request.json(), { disconnects: true, activityWindow });
+    assert.deepEqual(await request.json(), { disconnects: true, uploads: true, activityWindow });
     return Response.json({ schemaVersion: 1, ingestEnabled: true, devices: [], profiles: [], revokedHistoricalActivity: true });
   };
   const response = await f.request("/api/dashboard/profiles?fromMs=1000&toMs=1200");
@@ -158,7 +158,7 @@ test("the one-call profiles read sends the verified session and keeps the Pages 
   assert.equal((await (await f.request(path)).json()).ingestEnabled, false);
   f.env.ACTIVITY_INGEST_ENABLED = "true";
   assert.deepEqual(await (await f.request(path)).json(), metadata);
-  assert.deepEqual(sent, [{ mcp: true }, { mcp: true, activityWindow: { fromMs: 1000, toMs: 1200 } }]);
+  assert.deepEqual(sent, [{ mcp: true, uploads: true }, { mcp: true, uploads: true, activityWindow: { fromMs: 1000, toMs: 1200 } }]);
 });
 
 test("logout during a result read discards the complete protected response", async t => {

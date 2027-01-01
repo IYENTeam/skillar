@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { registerCloudRoutes } from "./api/cloud.js";
 import { registerRoutes } from "./api/routes.js";
 import { authGate, deny, localOnly, requireJson } from "./api/security.js";
 import { createSseHub } from "./api/sse.js";
@@ -194,6 +195,7 @@ export async function startServer(config: SkillarConfig, deps: ServerDeps = {}):
     }));
 
     registerRoutes(app, { store: ownStore, catalog, ingest: ingestDeps, sse, version, log, fsHealth: () => watchdog.health() });
+    registerCloudRoutes(app, skillarHome, process.env, log);
     registerMcp(app, { catalog, search, store: ownStore, ingest: ingestDeps, token,
       ...(process.env.SKILLAR_MCP_PACK_RECOMMENDATION_PREVIEW === "1" ? { packs: privatePackAccess(skillarHome) } : {}),
     });

@@ -14,8 +14,8 @@ const sessionSchema = z.strictObject({ sub: z.string().min(1), sid: z.string().m
  */
 export async function sessionProfiles(env: ContentEnv, identity: unknown, input: unknown) {
   const session = sessionSchema.parse(identity);
-  const { activityWindow, mcp } = z.strictObject({
-    activityWindow: z.unknown().optional(), mcp: z.boolean(),
+  const { activityWindow, mcp, uploads } = z.strictObject({
+    activityWindow: z.unknown().optional(), mcp: z.boolean(), uploads: z.literal(true).optional(),
   }).parse(input);
   const account = () => env.ACCOUNTS.prepare(`SELECT a.account_id AS accountId,
     a.auth_generation AS generation, a.shard_id AS shardId FROM accounts a
@@ -29,7 +29,7 @@ export async function sessionProfiles(env: ContentEnv, identity: unknown, input:
     dashboardProfiles(env, {
       ...before, kind: "browser", sessionId: session.sid, deviceId: null,
       issuer: session.issuer, scopes: ["activity:read", "device:manage"],
-    }, { disconnects: true, ...(activityWindow === undefined ? {} : { activityWindow }) }),
+    }, { disconnects: true, ...(uploads ? { uploads } : {}), ...(activityWindow === undefined ? {} : { activityWindow }) }),
     env.ACCOUNTS.prepare(`SELECT device_id, label, last_used_at FROM devices WHERE account_id=? AND revoked_at IS NULL`)
       .bind(before.accountId).all<{ device_id: string; label: string | null; last_used_at: number | null }>(),
     mcp ? mcpDevices(env.ACCOUNTS, before.accountId) : new Map<string, string>(),

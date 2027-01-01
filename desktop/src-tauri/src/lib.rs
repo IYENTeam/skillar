@@ -64,6 +64,7 @@ fn sidecar_args(command: &str) -> Option<&'static [&'static str]> {
     match command {
         "doctor" => Some(&["doctor", "--json"]),
         "sync-status" => Some(&["sync", "status"]),
+        "sync-reconnect" => Some(&["sync", "connect"]),
         "service-install" => Some(&["service", "install"]),
         _ => None,
     }
