@@ -124,7 +124,7 @@ test("real report HTTP, D1/R2 and native Workflow preserve SQLite report payload
     }, label);
     assert.equal(response.value.generatedAt, NOW, label);
     assert.equal(response.value.sourceCapturedAt, captured.capturedAtMs, label);
-    assert.equal(response.value.analysisVersion, 2, label);
+    assert.equal(response.value.analysisVersion, 3, label);
     assert.equal(response.value.coverage.complete, true, label);
     assert.equal(response.status.stale, false, label);
     assert.equal(response.status.pending, false, label);
