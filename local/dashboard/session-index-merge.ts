@@ -13,7 +13,7 @@ type KeyCursor = NonNullable<SessionIndexList["nextCursor"]>;
 export type MergedCursor = Readonly<Record<string, KeyCursor | "done">>;
 export type MergedRow = SessionIndexList["sessions"][number] & { readonly source: string };
 export type Failure = { readonly source: string; readonly error: unknown };
-export type MergedList = { readonly sessions: MergedRow[]; readonly nextCursor: MergedCursor | null; readonly failed: Failure[]; readonly rowsRead: number | null };
+export type MergedList = { readonly sessions: MergedRow[]; readonly nextCursor: MergedCursor | null; readonly failed: Failure[]; readonly rowsRead: number | null; readonly expired: boolean };
 export type MergedCount = { readonly total: number; readonly bySource: Record<string, number>; readonly failed: Failure[]; readonly rowsRead: number | null };
 export type MergedOptions = {
   readonly runtimes: { runtime: string | null; sessions: number }[]; readonly failed: Failure[]; readonly rowsRead: number | null;
@@ -67,7 +67,8 @@ export function createMergedSessionIndex(sources: readonly SourceIndex[]) {
       }
       // 실패한 출처는 쪽 넘김을 붙잡지 않는다(다음 쪽이 영원히 비어 있게 됨). 호출자는 failed를 보고 "일부 출처 제외"로
       // 표시하고, 다시 시도하면 처음부터 읽는다.
-      return { sessions: merged, nextCursor: remaining ? next : null, failed, rowsRead: sumRows(ok.map(o => o.value.rowsRead)) };
+      return { sessions: merged, nextCursor: remaining ? next : null, failed, rowsRead: sumRows(ok.map(o => o.value.rowsRead)),
+        expired: ok.some(o => o.value.expired === true) };
     },
     async count(filter: SessionIndexFilter, signal?: AbortSignal): Promise<MergedCount> {
       const { ok, failed } = await settle(s => s.index.count(filter, signal));

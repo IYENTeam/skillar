@@ -17,7 +17,7 @@ import { factSets } from "./report-facts.ts";
 
 const MIN_TIME = -8_640_000_000_000_000, MAX_TIME = 8_640_000_000_000_000;
 /** Longer than one processing step: a record this close to expiry would take the finished report with it. */
-const READ_WINDOW_MS = 30 * 60_000;
+export const READ_WINDOW_MS = 30 * 60_000;
 /** Leaves room under the 10,000 calls one Worker invocation may make by default. A batch object takes one call. */
 export const MAX_CALLS = 9_000;
 /** Fewer objects than this are read by the run itself, which is as fast and wakes no other object. */

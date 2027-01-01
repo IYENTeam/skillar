@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fixture, ingest, publish, query, result, runtime } from "./helpers/activity-reports.mjs";
+
+const DAY = 86_400_000;
+const row = (table, key, values, revision) => ({
+  table, key: JSON.stringify([key]), revision, operation: "upsert", sourceOrder: revision, values });
+const event = (id, sessionId, ts, kind, revision) => row("events", id, {
+  id, ts, kind, source: "mcp", session_id: sessionId, attribution_method: "runtime_id",
+  attribution_reason: null, runtime: "codex", trace_id: null, load_id: null,
+  skill_uri: kind === "load" ? "skill://private/11111111-1111-4111-8111-111111111111/SKILL.md" : null,
+  text: null, text_length: null, text_digest: null,
+  data_json: kind === "search" ? JSON.stringify({ abstained: { reason: "none" } }) : "{}",
+  tool_use_id: null, turn_key: null, call_id: null, span_id: null, source_key: null,
+  recording_orders_json: "{}" }, revision);
+
+const scope = b => ({ deviceId: b.deviceId, sourceDomain: b.sourceDomain, generation: b.generation,
+  consentVersion: b.consentVersion, projectId: b.projectId, rootId: b.rootId, range: b.range, backfill: b.backfill });
+async function read(f, path, begin, extra = {}) {
+  const r = await f.api(path, { ...scope(begin), ...extra });
+  assert.equal(r.status, 200, `${path} ${JSON.stringify(r.body)}`);
+  return r.body;
+}
+
+test("the session list and overview leave out the records the report leaves out", { timeout: 60000 }, async t => {
+  const f = await fixture(t), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  const first = [event("s1", "mixed", now - 9000, "search", 2), event("l1", "mixed", now - 8000, "load", 2),
+    event("s2", "gone", now - 7000, "search", 2), event("l2", "searched", now - 6000, "load", 2)];
+  await ingest(f, begin, first);
+  const window = { activityWindow: { fromMs: now - DAY, toMs: now + DAY } };
+  const before = await read(f, "/v1/activity/sessions", begin);
+  assert.equal(before.expired, undefined);
+  assert.equal((await read(f, "/v1/activity/overview", begin, window)).expired, undefined);
+
+  const { runtimes } = await read(f, "/v1/activity/sessions/filter-options", begin);
+
+  // The first batch was uploaded long before the retention period; the second one is new.
+  await f.db.prepare("UPDATE content_uploads SET created_at=1 WHERE source_domain=? AND batch_id IN " +
+    "(SELECT batch_id FROM ingest_receipts WHERE sequence=1)").bind(begin.sourceDomain).run();
+  await ingest(f, begin, [event("s3", "mixed", now - 5000, "search", 3),
+    event("s4", "searched", now - 4000, "search", 3)], { sequence: 2, from: 2, through: 3 });
+
+  const list = await read(f, "/v1/activity/sessions", begin);
+  assert.equal(list.expired, true);
+  assert.deepEqual(list.sessions.map(s => [s.sessionId, s.searches, s.reads, s.events]),
+    [["searched", 1, 0, 1], ["mixed", 1, 0, 1]]);
+  assert.equal((await read(f, "/v1/activity/sessions/count", begin)).total, 2);
+  assert.equal((await read(f, "/v1/activity/sessions/count", begin, { searchWithoutRead: true })).total, 2);
+  assert.equal((await read(f, "/v1/activity/sessions/count", begin, window)).total, 2);
+  assert.deepEqual((await read(f, "/v1/activity/sessions", begin, { searchWithoutRead: true })).sessions.length, 2);
+  assert.deepEqual((await read(f, "/v1/activity/sessions/filter-options", begin)).runtimes, [{ runtime: runtimes[0].runtime, sessions: 2 }]);
+  const overview = await read(f, "/v1/activity/overview", begin, window);
+  assert.deepEqual([overview.sessions, overview.searches, overview.reads, overview.searchWithoutRead, overview.expired],
+    [2, 2, 0, 2, true]);
+  assert.equal((await read(f, "/v1/activity/sessions/events", begin, { sessionId: "mixed" })).events.length, 1);
+  assert.deepEqual((await read(f, "/v1/activity/sessions/metrics", begin, { sessionIds: ["gone"] })).rows, []);
+
+  // The report of the same connection counts the same records.
+  await runtime(f, { ...begin, cut: 3 }, {});
+  const request = query(begin, { kind: "sessions", filter: {} }), finished = f.finished(request.requestId);
+  assert.equal((await f.api("/v1/activity/query", request)).status, 202);
+  assert.equal((await finished).state, "complete");
+  const report = (await result(f, request)).value.payload;
+  assert.deepEqual(report.map(s => s.id).sort(), ["mixed", "searched"]);
+});

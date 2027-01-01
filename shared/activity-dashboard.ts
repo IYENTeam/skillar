@@ -139,6 +139,8 @@ export const dashboardOverviewResultSchema = z.strictObject({
   reads: z.number().int().nonnegative(), searchWithoutRead: z.number().int().nonnegative(),
   pendingHistoricalActivity: z.literal(true).optional(),
   historicalRevision: z.number().int().positive().optional(),
+  /** 보존 기간이 지난 기록을 빼고 센 값이다. */
+  expired: z.literal(true).optional(),
   trend: z.array(z.strictObject({
     day: z.number().int().min(0).max(90), searches: z.number().int().nonnegative(), reads: z.number().int().nonnegative(),
   })).max(91),
@@ -231,6 +233,8 @@ export const dashboardSessionListResultSchema = z.strictObject({
   }).readonly()).readonly(),
   nextCursor: z.strictObject({ lastEventMs: timestamp, sessionId: z.string() }).nullable(),
   rowsRead: rowsReadField,
+  /** 보존 기간이 지난 기록을 빼고 센 목록이다. */
+  expired: z.literal(true).optional(),
 }).readonly();
 export const dashboardSessionCountResultSchema = z.strictObject({
   schemaVersion: z.literal(1), total: z.number().int().nonnegative(), rowsRead: rowsReadField,
