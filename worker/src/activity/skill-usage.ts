@@ -224,6 +224,7 @@ export function skillReadIndexStatements(
 ): D1PreparedStatement[] {
   const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
   const deltas = skillUsageDeltas(rows);
+  const bucket = rows.reduce((max, row) => Math.max(max, row.revision), 0);
   const values = resolveReads(deltas).flatMap(({ use, digest, source }) => {
     let id: unknown;
     try { id = (JSON.parse(use.eventKey) as unknown[])[0]; } catch { return []; }
@@ -234,16 +235,16 @@ export function skillReadIndexStatements(
   const field = (index: number) => `json_extract(u.value,'$[${index}]')`;
   for (let offset = 0; offset < values.length; offset += USE_CHUNK) {
     statements.push(db.prepare(`INSERT INTO skill_read_events
-      (account_id,generation,device_id,source_domain,event_id,session_id,skill_id,digest,digest_source,agent,revision,timestamp_ms)
-      SELECT ?,?,?,?,${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(",")} FROM json_each(?) u WHERE ${guard.sql}
+      (account_id,generation,device_id,source_domain,event_id,session_id,skill_id,digest,digest_source,agent,revision,timestamp_ms,bucket)
+      SELECT ?,?,?,?,${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(",")},? FROM json_each(?) u WHERE ${guard.sql}
         AND NOT EXISTS (SELECT 1 FROM entity_tombstones t WHERE t.account_id=? AND t.generation=? AND t.device_id=?
           AND t.source_domain=? AND t.revision>=${field(6)}
           AND (t.entity_type='event' AND t.entity_key=${field(0)} OR t.entity_type='session' AND t.entity_key=${field(1)}))
       ON CONFLICT(account_id,generation,device_id,source_domain,event_id)
       DO UPDATE SET session_id=excluded.session_id,skill_id=excluded.skill_id,digest=excluded.digest,
-        digest_source=excluded.digest_source,agent=excluded.agent,revision=excluded.revision,timestamp_ms=excluded.timestamp_ms
+        digest_source=excluded.digest_source,agent=excluded.agent,revision=excluded.revision,timestamp_ms=excluded.timestamp_ms,bucket=excluded.bucket
       WHERE excluded.revision>skill_read_events.revision`)
-      .bind(...identity, JSON.stringify(values.slice(offset, offset + USE_CHUNK)), ...guard.args, ...identity));
+      .bind(...identity, bucket, JSON.stringify(values.slice(offset, offset + USE_CHUNK)), ...guard.args, ...identity));
   }
   return statements;
 }
@@ -565,10 +566,10 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
   if (indexed) {
     // 채운 출처의 읽음 수는 남은 이벤트로 센다(업로드 만료 기준). 검색 노출 수는 기존 집계 그대로다.
     const kept = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
-      `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent, COUNT(*) AS reads, 0 AS exposures FROM skill_read_events
-      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND revision>? AND timestamp_ms>=?
+      `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent, SUM(reads) AS reads, 0 AS exposures FROM skill_read_rollup
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND bucket>? AND day>=?
       GROUP BY skill_id, agent`)
-      .bind(...identity, expiredAfter, Date.parse(`${startDay}T00:00:00+09:00`)).all()).results);
+      .bind(...identity, expiredAfter, startDay).all()).results);
     const merged = new Map(rows.map(row => [`${row.skillUri}\n${row.agent ?? ""}`, { ...row, reads: 0 }]));
     for (const row of kept) {
       const key = `${row.skillUri}\n${row.agent ?? ""}`;

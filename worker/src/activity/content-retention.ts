@@ -310,6 +310,6 @@ async function retireSkillReadEvents(env: ContentEnv, identity: readonly [string
   }
   if (through <= 0) return;
   await env.ACTIVITY.prepare(`DELETE FROM skill_read_events
-    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND revision<=?`)
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND bucket<=?`)
     .bind(...identity, through).run();
 }

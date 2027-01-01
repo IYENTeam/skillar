@@ -231,9 +231,9 @@ export async function readSkillReads(env: ContentEnv, principal: IngestPrincipal
   const bind = [...identity, ranges[0]![0], ranges[0]![1], ranges[1]![0], ranges[1]![1]];
   const expired = await expiredRevision(env, principal, request);
   const indexed = await skillReadIndexReady(env.ACTIVITY, identity);
-  // 새 색인은 이벤트마다 한 행이라 같은 열 모양으로 바꿔 읽는다.
+  // 새 색인은 같은 열 모양으로 바꿔 읽는다.
   const kept = `(SELECT account_id,generation,device_id,source_domain,session_id,skill_id,digest,
-    timestamp_ms AS first_read_ms, 1 AS reads FROM skill_read_events WHERE revision>${Math.trunc(expired)})`;
+    first_read_ms, reads FROM skill_read_rollup WHERE bucket>${Math.trunc(expired)})`;
   const merged = `SELECT session_id, digest, MIN(first_read_ms) AS first_ms, SUM(reads) AS reads FROM (
       ${indexed ? part(kept) : `${part("session_skill_reads")} UNION ALL ${part("session_skill_reads_backfill")}`}
     ) GROUP BY session_id, digest`;

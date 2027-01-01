@@ -70,7 +70,8 @@ export async function fixture(t, { seed = true } = {}) {
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("ACTIVITY");
   // 0019 reads content_uploads, which 0002 creates.
-  const sql = (await Promise.all(["0001_activity_ledger.sql", "0002_content.sql"].map(name =>
+  const sql = (await Promise.all(["0001_activity_ledger.sql", "0002_content.sql", "0012_skill_usage.sql", "0014_session_index.sql",
+    "0015_session_index_batches.sql", "0017_activity_counts.sql", "0019_skill_read_events.sql"].map(name =>
     readFile(new URL(`../../activity-migrations/${name}`, import.meta.url), "utf8")))).join("\n");
   // D1 exec is line-oriented. Each trigger must remain one complete prepared statement.
   const statements = [];
@@ -88,11 +89,6 @@ export async function fixture(t, { seed = true } = {}) {
   }
   assert.equal(current, "", "migration must contain complete SQL statements");
   await db.batch(statements);
-  const skillUsage = (await Promise.all(["0012_skill_usage.sql", "0014_session_index.sql", "0015_session_index_batches.sql", "0017_activity_counts.sql", "0019_skill_read_events.sql"].map(name =>
-    readFile(new URL(`../../activity-migrations/${name}`, import.meta.url), "utf8")))).join("\n");
-  const skillStatements = skillUsage.replace(/^--.*$/gm, "").split(";").map(statement => statement.trim())
-    .filter(statement => statement.length > 0).map(statement => db.prepare(statement));
-  await db.batch(skillStatements);
   const rows = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
   const seedFence = (account = "account-a", generation = 1, state = "active") =>
     db.prepare("INSERT INTO tenant_fences VALUES (?,?,?)").bind(account, generation, state).run();

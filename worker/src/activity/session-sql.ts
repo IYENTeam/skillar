@@ -43,7 +43,7 @@ export function filterSql(f: SessionFilter, after = 0) {
       AND r.generation=session_activity.generation AND r.device_id=session_activity.device_id
       AND r.source_domain=session_activity.source_domain AND r.session_id=session_activity.session_id
       AND ((r.skill_id>=? AND r.skill_id<?) OR (r.skill_id>=? AND r.skill_id<?)))`;
-    clauses.push(f.skillIndexed === true ? reads(`(SELECT * FROM skill_read_events WHERE revision>${Math.trunc(after)})`) :
+    clauses.push(f.skillIndexed === true ? reads(`(SELECT * FROM skill_read_rollup WHERE bucket>${Math.trunc(after)})`) :
       `(${reads("session_skill_reads")} OR ${reads("session_skill_reads_backfill")})`);
     for (let i = 0; i < (f.skillIndexed === true ? 1 : 2); i++) {
       args.push(`skill://private/${f.skillId}/`, `skill://private/${f.skillId}0`, `skillar://private/${f.skillId}/`, `skillar://private/${f.skillId}0`);
@@ -149,8 +149,8 @@ export const D1_MAX_BOUND_PARAMETERS = 100;
 export const CHIP_ID_CHUNK = 90;
 /** 새 색인의 칩. 바인딩은 chipsSql과 같다. */
 export const indexedChipsSql = (count: number, after: number) =>
-  `SELECT session_id AS sessionId, skill_id AS skillId, digest, MIN(timestamp_ms) AS firstReadMs, COUNT(*) AS reads
-   FROM skill_read_events WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?${newer(after)}
+  `SELECT session_id AS sessionId, skill_id AS skillId, digest, MIN(first_read_ms) AS firstReadMs, SUM(reads) AS reads
+   FROM skill_read_rollup WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?${after > 0 ? ` AND bucket>${Math.trunc(after)}` : ""}
      AND session_id IN (${Array.from({ length: count }, () => "?").join(",")}) GROUP BY session_id, skill_id, digest`;
 export const chipTables = ["session_skill_reads", "session_skill_reads_backfill"] as const;
 /** 목록 한 쪽의 스킬 칩(한 표, 세션 id ≤CHIP_ID_CHUNK). 수집 표와 백필 표는 호출 쪽에서 합친다

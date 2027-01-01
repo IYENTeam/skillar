@@ -131,6 +131,7 @@ fixtureActions.sweepContent=env=>sweepSourceContent(env);` }), now = Date.now(),
   assert.equal((await f.send("sweepContent", {})).status, 200);
   assert.deepEqual(await screens(), expected);
   assert.deepEqual((await f.db.prepare("SELECT event_id FROM skill_read_events ORDER BY event_id").all()).results.map(r => r.event_id), ["l3", "l4"]);
+  assert.deepEqual((await f.db.prepare("SELECT SUM(reads) AS reads, MIN(bucket) AS bucket FROM skill_read_rollup").all()).results, [{ reads: 2, bucket: 3 }]);
 
   await runtime(f, { ...begin, cut: 3 }, {});
   const request = query(begin, { kind: "sessions", filter: {} }), finished = f.finished(request.requestId);
