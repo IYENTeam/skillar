@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { Database } from "bun:sqlite";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -53,7 +55,9 @@ async function fixture(t, daysDead) {
       method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify(body),
     }), env);
   };
-  const fetcher = (url, init) => activityRequest(new Request(url, init), env);
+  let offline = false;
+  const fetcher = (url, init) => offline && /chunks|batches/.test(new URL(url).pathname)
+    ? Promise.reject(new TypeError("offline")) : activityRequest(new Request(url, init), env);
   const source = join(dir, "activity.sqlite");
   const db = openDb(source);
   t.after(() => db.close());
@@ -68,9 +72,9 @@ async function fixture(t, daysDead) {
     } });
     assert.equal(response.status, 200, await response.clone().text());
   };
-  const record = id => {
+  const record = (id, from = "mcp") => {
     const sessionId = store.upsertSession({ runtime: "codex", runtimeSessionId: id }, Date.now());
-    store.append({ id: `event-${id}`, ts: Date.now(), kind: "search", source: "mcp", ref: { runtime: "codex" }, data: {} },
+    store.append({ id: `event-${id}`, ts: Date.now(), kind: "search", source: from, ref: { runtime: "codex" }, data: {} },
       { sessionId, method: "runtime_id" }, store.directActivityGrant());
   };
   const sync = async (options = {}) => {
@@ -96,7 +100,7 @@ async function fixture(t, daysDead) {
   /** How many times the server holds each recorded event. */
   const uploaded = async () => (await remote.rows(
     `SELECT facts_json FROM event_facts ORDER BY timestamp_ms`)).length;
-  return { browser, fetcher, dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId };
+  return { browser, fetcher, dir, source, advance, consent, record, sync, reconnect, uploaded, rows: remote.rows, deviceId, setOffline: value => { offline = value; } };
 }
 
 for (const daysDead of [2, 45]) {
@@ -189,4 +193,61 @@ test("a device with upload off is not told anything when its login expires", { t
   f.advance(31 * day);
   await f.sync();
   assert.equal(cloudNotice(f.dir), null);
+});
+
+/** What 0.4.0 leaves behind: no direct marks, no consent boundaries, and jobs without one. */
+function forgetLikeAnOldInstall(f) {
+  const db = openDb(f.source);
+  db.exec("DELETE FROM direct_activity; DELETE FROM meta WHERE key='cloud.directGrant' OR key LIKE 'cloud.consent:%'");
+  db.close();
+  const spool = new Database(join(f.dir, "cloud", "spool.sqlite"));
+  for (const { name } of spool.query("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='sync_outbox'").all()) {
+    spool.exec(`DROP TRIGGER "${name}"`);
+  }
+  for (const row of spool.query("SELECT stream_id, sequence, payload FROM sync_outbox").all()) {
+    const { boundary, ...job } = JSON.parse(row.payload);
+    const payload = JSON.stringify(job);
+    spool.query("UPDATE sync_outbox SET payload=?, payload_hash=?, payload_bytes=? WHERE stream_id=? AND sequence=?")
+      .run(payload, createHash("sha256").update(payload).digest("hex"), Buffer.byteLength(payload), row.stream_id, row.sequence);
+  }
+  spool.close();
+}
+
+test("an install from before direct recording uploads what it had queued and what it recorded while dead", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 5);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.setOffline(true);
+  f.record("queued");
+  assert.equal((await f.sync()).phase, "retry");
+  f.setOffline(false);
+  f.advance(30 * day + 60);
+  f.record("dead");
+  f.record("not-a-direct-call", "hook");
+  forgetLikeAnOldInstall(f);
+  await f.reconnect();
+  const progress = await f.sync();
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(await f.uploaded(), 3);
+  // What today's rule would not have sent is not dropped silently.
+  assert.equal(progress.heldBack.count, 1);
+});
+
+test("a backlog larger than one batch goes out in several when all history is granted", { timeout: 300_000 }, async t => {
+  const f = await fixture(t, 5);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(2, { backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: 8_640_000_000_000_000 } } });
+  await f.sync({ backfill: true });
+  f.advance(30 * day + 60);
+  for (let i = 0; i < 5_100; i++) f.record(`dead-${i}`);
+  await f.reconnect();
+  assert.equal((await f.sync()).phase, "caught-up");
+  assert.equal(await f.uploaded(), 5_101);
 });

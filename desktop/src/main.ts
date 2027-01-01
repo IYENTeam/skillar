@@ -211,8 +211,8 @@ async function uploadBanner(): Promise<void> {
     ? h("div", {}, h("strong", {}, "올리기가 멈췄어요"),
         h("p", {}, `${notice.reason === "expired" ? "로그인이 만료됐어요." : "서버가 이 기기의 로그인을 거절했어요."} 마지막 업로드: ${lastUpload(notice)}`),
         h("p", {}, "터미널에서는 ", h("code", {}, "skillar sync connect")))
-    : h("div", {}, h("strong", {}, "동의를 한 번 더 확인해 주세요"),
-        h("p", {}, `동의가 바뀌기 전에 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`),
+    : h("div", {}, h("strong", {}, "자동으로 올라가지 않은 기록이 있어요"),
+        h("p", {}, `동의가 바뀌기 전이나 이전 버전에서 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`),
         h("p", {}, "올리려면 ", h("code", {}, "skillar sync prepare"), " 후 skillar.sh에서 과거 스냅샷을 포함해 동의를 저장하고 ", h("code", {}, "skillar sync backfill"), "을 실행하세요."));
   const button = notice.kind === "stopped"
     ? h("button", { click: async (event: Event) => {

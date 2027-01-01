@@ -52,26 +52,57 @@ function carryUnsent(
     .all(`cloud.consent:${instanceId}:%`, grantKey, carry.uploadedThrough);
   const move = db.prepare("UPDATE direct_activity SET grant_key=? WHERE journal_seq=?");
   let first: number | null = null;
-  let held = heldBack(db);
+  const missed: number[] = [];
   for (const row of rows) {
     if (row.ts >= carry.fromMs) {
       move.run(grantKey, row.seq);
       first ??= row.seq;
     } else {
       move.run(`held:${grantKey}`, row.seq);
-      held = { count: (held?.count ?? 0) + 1,
-        fromMs: Math.min(held?.fromMs ?? row.ts, row.ts), toMs: Math.max(held?.toMs ?? row.ts, row.ts) };
+      missed.push(row.ts);
     }
   }
-  if (held !== null) {
-    db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.heldBack',?)
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify(held));
-  }
+  holdBack(db, missed);
   return first === null ? null : first - 1;
 }
 
+/**
+ * An install from before direct recording (0.4.0) marked nothing, so what it had not
+ * uploaded when its login died is picked here by the rule that marks records today.
+ * Other records are counted so the user is told. Returns the new boundary cut.
+ */
+function carryUnmarked(
+  db: ReturnType<typeof openDb>, grantKey: string, carry: { fromMs: number; uploadedThrough: number },
+): number {
+  const rows = db.prepare<{ seq: number; id: string; ts: number; direct: number }, [number]>(`
+    SELECT first.seq AS seq, e.id AS id, e.ts AS ts,
+      (e.source='mcp' AND e.kind IN ('search','load','read_file')) AS direct
+    FROM (SELECT entity_key, min(seq) AS seq FROM sync_journal
+      WHERE table_name='events' AND operation='upsert' GROUP BY entity_key HAVING min(seq)>?) first
+    JOIN events e ON e.id=json_extract(first.entity_key,'$[0]') ORDER BY first.seq`).all(carry.uploadedThrough);
+  const mark = db.prepare("INSERT OR IGNORE INTO direct_activity(event_id,journal_seq,grant_key) VALUES(?,?,?)");
+  const missed: number[] = [];
+  for (const row of rows) {
+    if (row.direct === 1 && row.ts >= carry.fromMs) mark.run(row.id, row.seq, grantKey);
+    else missed.push(row.ts);
+  }
+  holdBack(db, missed);
+  return carry.uploadedThrough;
+}
+
+function holdBack(db: ReturnType<typeof openDb>, times: readonly number[]): void {
+  if (times.length === 0) return;
+  let held = heldBack(db);
+  for (const ts of times) {
+    held = { count: (held?.count ?? 0) + 1,
+      fromMs: Math.min(held?.fromMs ?? ts, ts), toMs: Math.max(held?.toMs ?? ts, ts) };
+  }
+  db.prepare(`INSERT INTO meta(key,value) VALUES('cloud.heldBack',?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify(held));
+}
+
 /** A new device binding forks future recording, not the original row vectors. */
-export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }, carry?: { fromMs: number; uploadedThrough: number }): void {
+export function bindSource(path: string, connection: CloudConnection, consentVersion?: number, counting?: { kinds: NonNullable<Extract<Consent, { mode: "managed-content" }>["countingKinds"]>; fromMs: number }, carry?: { fromMs: number; uploadedThrough: number; everything: boolean }): void {
   const db = openDb(path);
   try {
     const readMarker = (key: string): unknown =>
@@ -109,8 +140,11 @@ export function bindSource(path: string, connection: CloudConnection, consentVer
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(deviceKey);
       if (needsBoundary) {
         // Record the committed boundary while holding the source write lock.
-        const carried = carry === undefined ? null :
-          carryUnsent(db, connection.instanceId, boundaryKey, carry);
+        // Only an install from before consent boundaries has none at all.
+        const unmarked = db.prepare("SELECT 1 FROM meta WHERE key LIKE 'cloud.consent:%'").get() === null;
+        const carried = carry === undefined ? null : !unmarked ?
+          carryUnsent(db, connection.instanceId, boundaryKey, carry) :
+          carry.everything ? null : carryUnmarked(db, boundaryKey, carry);
         db.prepare(`INSERT OR IGNORE INTO meta(key,value) SELECT ?, json_object(
           'sourceDomain', source_domain, 'cut', COALESCE(?, (SELECT MAX(seq) FROM sync_journal),0),
           'counting', json(?))

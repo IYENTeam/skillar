@@ -59,9 +59,9 @@ function validatePending(consent: Consent, payload: string): void {
 
 async function readCommittedCursor(
   blobs: CloudBlobs, http: CloudHttp, connection: CloudConnection, sourceDomain: string,
-  consent: Consent, sequence: number,
+  consent: Consent, sequence: number, unbounded = false,
 ) {
-  if (consent.mode !== "managed-content" || consent.backfill !== undefined) {
+  if (consent.mode !== "managed-content" || (consent.backfill !== undefined && !unbounded)) {
     throw new CloudSyncError("consent_pending_boundary_unverified");
   }
   const scope = cloudScope(connection, consent, false);
@@ -134,8 +134,8 @@ export async function runCloudStep(
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
         consent.countingKinds ?? [],
       fromMs: consent.grantedAtMs,
-    }, uploaded === null ? undefined : { fromMs: consent.grantedAtMs, uploadedThrough: uploaded.ack_cut });
-    if (revived) clearCloudJson(home, "revived.json");
+    }, uploaded === null ? undefined : { fromMs: consent.grantedAtMs, uploadedThrough: uploaded.ack_cut,
+      everything: liveSelection(consent) === "full-history" });
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
@@ -151,12 +151,17 @@ export async function runCloudStep(
       const pendingJob = pending === null ? null : requireJob(pending.payload);
       if (pendingJob !== null && pendingJob.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
       const staged = migration === null ? null : requireJob(migration.payload);
-      const oldLive = pendingJob !== null &&
-        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version;
+      // A batch staged by an install from before consent boundaries can never be resent as
+      // is. Approving the dead login again is what lets it be rebuilt.
+      const unbounded = revived && pendingJob !== null && pendingJob.boundary === undefined;
+      // Kept until that batch is gone, so a failed attempt is retried.
+      if (revived && !unbounded) clearCloudJson(home, "revived.json");
+      const oldLive = pendingJob !== null && (unbounded ||
+        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version);
       const oldSnapshot = staged?.kind === "migration" && staged.begin.consentVersion < self.consent.version;
       if (oldLive || oldSnapshot) {
         const { head: remote, start } = await readCommittedCursor(
-          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0);
+          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0, unbounded);
         if (cursor === null) {
           if (oldLive || !oldSnapshot || staged.begin.purpose !== "initial" ||
               (remote === null ? start !== null : remote.sequence !== 0 || start?.sequence !== 0 ||
