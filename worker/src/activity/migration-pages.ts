@@ -52,7 +52,7 @@ const PAGE_READERS = 6;
  */
 export async function readMigrationRun(
   env: ContentEnv, principal: IngestPrincipal, begin: MigrationBegin, pages: readonly MigrationPage[],
-  readOnly = false,
+  readOnly = false, progress?: () => Promise<void>,
 ) {
   const consent = await authorizeMigration(env, principal, begin, readOnly);
   const retained = async () => {
@@ -94,6 +94,7 @@ export async function readMigrationRun(
       verifyPage(begin, page, consent, batches.get(page.batchId) ?? [],
         object => openChunk(env, principal, object, readKey), readOnly)));
     for (const document of documents) rows.push(...document.rows);
+    await progress?.();
   }
   const after = await retained();
   if (pages.some(page => after.get(page.batchId)?.some(
