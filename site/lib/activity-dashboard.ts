@@ -148,6 +148,7 @@ export async function profilesInOneCall(request: Request, env: ActivityEnv): Pro
       },
       body: JSON.stringify({
         mcp: new URL(request.url).searchParams.get("mcp") === "1",
+        uploads: true,
         ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}),
       }),
     },
@@ -171,7 +172,7 @@ export async function dashboardRequest(
     const query = new URL(request.url).searchParams;
     const activityWindow = profilesWindow(request);
     const response = await service(env, principal, dashboardServicePaths.profiles,
-      { disconnects: true, ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}) });
+      { disconnects: true, uploads: true, ...(env.ACTIVITY_INGEST_ENABLED === "true" && activityWindow !== undefined ? { activityWindow } : {}) });
     // core-minimum C: 기기 이름·최근 사용은 D1 devices가 원천이다(활동 서비스 변경 없이 제공).
     const [checked, rows, attached] = await Promise.all([
       release(request, env, principal, response, dashboardProfilesSchema),

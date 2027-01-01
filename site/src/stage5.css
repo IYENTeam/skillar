@@ -246,3 +246,6 @@ body.login-route:has(#signed-in:not([hidden])) .login-stage { width: min(480px, 
 .dashboard-top-tabs .connection-removal-result div p { margin: 4px 0 0; color: var(--sub); font-size: 14px; font-weight: 400; }
 .dashboard-top-tabs .connection-removal-result > .button.secondary { min-height: 40px; margin: 10px 8px 0 0; padding: 0 14px; border: 1px solid var(--line-control); border-radius: var(--r-button); background: var(--surface); color: var(--ink); }
 @media (max-width: 700px) { .dashboard-top-tabs .connection-removal-result > .button.secondary { min-height: 44px; } }
+.device__stopped { margin: 12px 0; padding: 14px 16px; border-left: 4px solid var(--warn, #a86a00); background: color-mix(in srgb, var(--warn, #a86a00) 9%, transparent); }
+.device__stopped > strong { color: var(--warn, #a86a00); }
+.device__stopped p { margin: 6px 0; }

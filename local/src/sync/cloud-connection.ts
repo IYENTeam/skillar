@@ -17,6 +17,7 @@ export const deviceSelfSchema = z.strictObject({
   scopes: z.array(z.enum(["activity:read", "activity:ingest", "skills:read", "skills:write"])).min(1),
   ingestEnabled: z.boolean(), version: z.number().int().nonnegative(),
   consent: consentSchema,
+  lastUploadAtMs: z.number().int().nullable().optional(),
 });
 export const connectionSchema = z.strictObject({
   version: z.literal(1), instanceId: z.string().uuid(), origin: cloudOriginSchema,
@@ -67,7 +68,13 @@ export function renewalFailure(home: string): z.infer<typeof renewalFailureSchem
   const saved = renewalFailureSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   return saved.instanceId === readConnection(home)?.instanceId ? saved : null;
 }
-function clearCloudJson(home: string, name: string): void {
+/** True from the reconnect of a dead login until the daemon has settled what was recorded meanwhile. */
+export function isRevived(home: string, connection: CloudConnection): boolean {
+  const path = join(cloudHome(home), "revived.json");
+  return existsSync(path) && z.strictObject({ instanceId: z.string() })
+    .parse(JSON.parse(readFileSync(path, "utf8"))).instanceId === connection.instanceId;
+}
+export function clearCloudJson(home: string, name: string): void {
   const path = join(cloudHome(home), name);
   if (existsSync(path)) unlinkSync(path);
 }
@@ -109,7 +116,9 @@ export function disconnectCloud(home: string): void {
 
 /** Connection exchanges a browser-issued grant; it never grants upload consent. */
 export async function connectCloud(
-  home: string, input: { readonly origin: string; readonly grant: string; readonly replaceDeviceId?: string },
+  home: string, input: { readonly origin: string; readonly grant: string; readonly replaceDeviceId?: string;
+    /** The login being replaced was refused or had expired. */
+    readonly revived?: boolean },
   fetcher: typeof fetch = fetch,
 ): Promise<Omit<CloudConnection, "token">> {
   const existing = readConnection(home);
@@ -141,7 +150,10 @@ export async function connectCloud(
     deviceId: self.deviceId, generation: self.generation,
     token: credential.token, expiresAt: credential.expiresAt, scopes: [...self.scopes],
   });
-  if (self.consent.mode === "managed-content") {
+  const revived = sameDevice && (input.revived === true || existing.expiresAt <= Math.floor(Date.now() / 1000));
+  // After a dead login the daemon binds instead: it knows how far the server got.
+  if (revived) atomicCloudJson(home, "revived.json", { instanceId: connection.instanceId });
+  else if (self.consent.mode === "managed-content") {
     bindSource(dbPath(home), connection, self.consent.version, self.consent.countingKinds === undefined ? undefined : {
       kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
     });
@@ -160,13 +172,13 @@ export async function connectCloud(
 }
 
 export async function currentCloudDevice(
-  connection: CloudConnection, fetcher: typeof fetch = fetch, attempt = 0,
+  connection: CloudConnection, fetcher: typeof fetch = fetch, attempt = 0, askLastUpload = false,
 ) {
   if (connection.expiresAt <= Math.floor(Date.now() / 1000)) {
     throw new CloudSyncError("credentials_expired");
   }
   const self = deviceSelfSchema.parse(await new CloudHttp(connection.origin, connection.token, fetcher, 30_000, attempt)
-    .request("/v1/devices/self"));
+    .request(askLastUpload ? "/v1/devices/self?lastUpload=1" : "/v1/devices/self"));
   if (self.deviceId !== connection.deviceId || self.accountId !== connection.accountId ||
       self.generation !== connection.generation) throw new CloudSyncError("device_identity_mismatch");
   return self;

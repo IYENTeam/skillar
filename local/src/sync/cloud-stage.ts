@@ -134,18 +134,21 @@ export async function stageLive(
     selection, cut, rows, excluded,
   });
   if (selection === "full-history") {
+    // A long backlog goes out in several batches, each ending on a journal revision.
     const rows: ContentRow[] = [];
-    let after = cursor.ack_cut, excluded = 0;
+    let after = cursor.ack_cut, excluded = 0, bytes = Buffer.byteLength('{"schemaVersion":2,"rows":[]}');
     for (;;) {
       const page = readJournal(source, { after, through: head.cut });
-      if (page.length === 0) break;
+      if (page.length === 0) return stage(head.cut, rows, excluded);
       const covered = await coveredRows(consent, scope, page);
+      const size = covered.rows.reduce((total, row) => total + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
+      if (after > cursor.ack_cut && (rows.length + covered.rows.length > MAX_SNAPSHOT_ROWS ||
+          bytes + size > MAX_CONTENT_BYTES)) return stage(after, rows, excluded);
       rows.push(...covered.rows);
+      bytes += size;
       excluded += covered.excluded;
-      if (rows.length > MAX_SNAPSHOT_ROWS) throw new CloudSyncError("journal_pressure");
       after = page[page.length - 1]!.revision;
     }
-    return stage(head.cut, rows, excluded);
   }
   const after = cursor.ack_cut;
   const page = readDirectActivity(source, `cloud.consent:${connection.instanceId}:${scope.consentVersion}`, after, head.cut,

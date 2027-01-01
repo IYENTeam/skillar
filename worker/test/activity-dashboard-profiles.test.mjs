@@ -87,3 +87,22 @@ test("profile availability exposes revoked and current partial consent rather th
     ["revoked", "metadata-only", "local-only", "awaiting-runtime"]);
   assert.equal(response.body.devices[0].revokedAt, 5);
 });
+
+test("a device with no live login is reported stopped with what the server last received, only when asked", async t => {
+  const f = await fixture(t);
+  await publish(f, [{ schemaVersion: 2, rows: [] }], { cut: 1 });
+  const now = Math.floor(Date.now() / 1000);
+  const token = (hash, expiresAt) => f.accounts.prepare(`INSERT INTO api_tokens
+    (token_hash,account_id,device_id,scopes_json,issuer,audience,auth_generation,expires_at)
+    VALUES (?,'account-a','device-a','[]','i','a',1,?)`).bind(hash, expiresAt).run();
+  const upload = async () => (await f.api(profiles, { uploads: true }, browser())).body.devices[0].upload;
+  const [{ at }] = await f.rows("SELECT max(created_at) AS at FROM content_uploads WHERE state='committed'");
+  await token("old", now - 60);
+  assert.deepEqual(await upload(), { stopped: true, lastUploadAtMs: at });
+  assert.equal((await f.api(profiles, {}, browser())).body.devices[0].upload, undefined);
+  await token("new", now + 60);
+  assert.equal((await upload()).stopped, false);
+  await f.accounts.prepare("DELETE FROM api_tokens WHERE token_hash='new'").run();
+  await f.accounts.prepare("UPDATE devices SET revoked_at=1").run();
+  assert.equal(await upload(), undefined);
+});

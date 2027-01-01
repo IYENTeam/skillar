@@ -31,7 +31,7 @@ import {
 } from "./migrations.ts";
 import { MigrationContractError } from "../../../shared/activity-sync.ts";
 import { DISCONNECT_NOT_ACCEPTED, dashboardServicePaths } from "../../../shared/activity-dashboard.ts";
-import { dashboardProfiles } from "./dashboard-profiles.ts";
+import { dashboardProfiles, deviceLastUpload } from "./dashboard-profiles.ts";
 import { sessionProfiles } from "./session-profiles.ts";
 import { DashboardEvalError, storeDashboardEvalCase } from "./dashboard-eval.ts";
 import { sweepDashboardEvalCases } from "./dashboard-eval-cleanup.ts";
@@ -141,7 +141,7 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     url.pathname === "/v1/activity/migrations/export" || url.pathname === "/v1/activity/export" ||
     url.pathname === "/v1/activity/query" || url.pathname === "/v1/activity/reports/status" ||
     url.pathname === "/v1/activity/reports/result" || url.pathname === "/v1/activity/context/read" ||
-    url.pathname === "/v1/activity/skill-usage" ||
+    url.pathname === "/v1/activity/skill-usage" || url.pathname === "/v1/activity/last-upload" ||
     url.pathname === acceleratorStatusPath;
   if (!readOnly && !disconnectHistorical && env.ACTIVITY_INGEST_ENABLED !== "true") {
     return Response.json({ error: "not_found" }, { status: 404, headers });
@@ -170,6 +170,9 @@ export async function activityContentRequest(request: Request, env: ReportEnv): 
     const principal = internalPrincipalSchema.parse(JSON.parse(identity));
     if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
     const path = url.pathname;
+    if (path === "/v1/activity/last-upload") {
+      return Response.json(await deviceLastUpload(env, principal), { headers });
+    }
     if (path === acceleratorStatusPath) {
       return Response.json(acceleratorStatus(), { headers });
     }

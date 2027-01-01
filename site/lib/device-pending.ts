@@ -82,11 +82,22 @@ export type PendingIssue = {
   readonly expiresIn: number; readonly pollInterval: number;
 };
 
+async function revoked(deviceId: string, env: ActivityEnv): Promise<boolean> {
+  return await env.ACCOUNTS.prepare(
+    "SELECT 1 FROM devices WHERE device_id=? AND revoked_at IS NOT NULL").bind(deviceId).first() !== null;
+}
+
+const revocationSchema = z.strictObject({ deviceId: createSchema.shape.deviceId.unwrap() });
+
+/** A dead login cannot tell expiry from revocation; this answers only that. */
+export async function readRevocation(input: unknown, env: ActivityEnv): Promise<{ revoked: boolean }> {
+  return { revoked: await revoked(revocationSchema.parse(input).deviceId, env) };
+}
+
 /** Null for a revoked device: no approval could ever bring it back. */
 export async function createPendingCode(input: unknown, env: ActivityEnv): Promise<PendingIssue | null> {
   const request = createSchema.parse(input);
-  if (request.deviceId !== undefined && await env.ACCOUNTS.prepare(
-    "SELECT 1 FROM devices WHERE device_id=? AND revoked_at IS NOT NULL").bind(request.deviceId).first() !== null) {
+  if (request.deviceId !== undefined && await revoked(request.deviceId, env)) {
     return null;
   }
   const code = userCode();

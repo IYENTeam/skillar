@@ -7,6 +7,7 @@ import { prepareCloudSnapshot } from "../sync/cloud-prepare.js";
 import { rollbackCloud } from "../sync/cloud-rollback.js";
 import { restoreCloud } from "../sync/cloud-restore.js";
 import { cloudStatus, pauseCloud, runCloudStep } from "../sync/cloud.js";
+import { cloudNotice } from "../sync/cloud-notice.js";
 import { approveSourceCommands, sourceCommandsEnabled } from "../sync/command-control.js";
 import type { Io } from "./serve.js";
 
@@ -62,7 +63,7 @@ export async function runSync(argv: string[], env: NodeJS.ProcessEnv, io: Io): P
         connected: connection !== null,
         deviceId: connection?.deviceId ?? null,
         commandsEnabled: sourceCommandsEnabled(home),
-        ...(connection === null ? {} : { expiresAt: connection.expiresAt, renewalFailure: renewalFailure(home) }),
+        ...(connection === null ? {} : { expiresAt: connection.expiresAt, renewalFailure: renewalFailure(home), notice: cloudNotice(home) }),
         progress,
       });
       return 0;

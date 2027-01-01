@@ -3,17 +3,18 @@ import { join } from "node:path";
 import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
-import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection, renewCloudCredential } from "./cloud-connection.js";
+import { atomicCloudJson, clearCloudJson, cloudHome, currentCloudDevice, isRevived, readConnection, renewCloudCredential } from "./cloud-connection.js";
+import { lastUploadKnown, recordUpload, noteRevocation } from "./cloud-notice.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
-import { bindSource } from "./cloud-prepare.js";
+import { bindSource, heldBack, heldBackSchema } from "./cloud-prepare.js";
 import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
-import { ActivityContractError, authorizeUpload, parseContentBatch, contentKinds } from "./cloud-wire.js";
+import { ActivityContractError, authorizeUpload, parseContentBatch, contentKinds, MigrationContractError } from "./cloud-wire.js";
 import type { CloudConnection } from "./cloud-connection.js";
 import type { Consent, UploadScope } from "./cloud-wire.js";
 
@@ -26,6 +27,7 @@ export const cloudProgressSchema = z.strictObject({
   attempts: z.number().int().nonnegative().default(0),
   retryAtMs: z.number().int().optional(), code: z.string().optional(),
   liveTurns: z.number().int().nonnegative().default(0),
+  heldBack: heldBackSchema.optional(),
 });
 export type CloudProgress = z.infer<typeof cloudProgressSchema>;
 
@@ -57,9 +59,9 @@ function validatePending(consent: Consent, payload: string): void {
 
 async function readCommittedCursor(
   blobs: CloudBlobs, http: CloudHttp, connection: CloudConnection, sourceDomain: string,
-  consent: Consent, sequence: number,
+  consent: Consent, sequence: number, unbounded = false,
 ) {
-  if (consent.mode !== "managed-content" || consent.backfill !== undefined) {
+  if (consent.mode !== "managed-content" || (consent.backfill !== undefined && !unbounded)) {
     throw new CloudSyncError("consent_pending_boundary_unverified");
   }
   const scope = cloudScope(connection, consent, false);
@@ -109,17 +111,33 @@ export async function runCloudStep(
       phase: "busy", attempts: 0, excluded: 0, liveTurns: 0 };
   }
   try {
-    const self = await currentCloudDevice(connection, options.fetcher, same?.attempts ?? 0);
+    const self = await currentCloudDevice(connection, options.fetcher, same?.attempts ?? 0,
+      !lastUploadKnown(home, connection.deviceId));
+    recordUpload(home, connection.deviceId, self.consent.mode === "managed-content",
+      self.lastUploadAtMs ?? undefined);
     if (self.consent.mode === "local-only") return save("local-only");
     if (self.consent.mode === "metadata") return save("metadata-only", { code: "raw_transport_not_enabled" });
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
     const consent = self.consent;
+    const revived = isRevived(home, connection);
+    let uploaded: ReturnType<CloudBlobs["cursor"]> = null;
+    if (revived) {
+      const before = openDb(sourcePath);
+      try {
+        const domain = journalHead(before).sourceDomain;
+        uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
+          ?? liveStream(connection.instanceId, domain));
+      } finally {
+        before.close();
+      }
+    }
     bindSource(sourcePath, connection, consent.version, {
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
         consent.countingKinds ?? [],
       fromMs: consent.grantedAtMs,
-    });
+    }, uploaded === null ? undefined : { fromMs: consent.grantedAtMs, uploadedThrough: uploaded.ack_cut,
+      everything: liveSelection(consent) === "full-history" });
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
@@ -135,12 +153,17 @@ export async function runCloudStep(
       const pendingJob = pending === null ? null : requireJob(pending.payload);
       if (pendingJob !== null && pendingJob.kind !== "cdc") throw new CloudSyncError("invalid_spool_job");
       const staged = migration === null ? null : requireJob(migration.payload);
-      const oldLive = pendingJob !== null &&
-        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version;
+      // A batch staged by an install from before consent boundaries can never be resent as
+      // is. Approving the dead login again is what lets it be rebuilt.
+      const unbounded = revived && pendingJob !== null && pendingJob.boundary === undefined;
+      // Kept until that batch is gone, so a failed attempt is retried.
+      if (revived && !unbounded) clearCloudJson(home, "revived.json");
+      const oldLive = pendingJob !== null && (unbounded ||
+        parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version);
       const oldSnapshot = staged?.kind === "migration" && staged.begin.consentVersion < self.consent.version;
       if (oldLive || oldSnapshot) {
         const { head: remote, start } = await readCommittedCursor(
-          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0);
+          blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0, unbounded);
         if (cursor === null) {
           if (oldLive || !oldSnapshot || staged.begin.purpose !== "initial" ||
               (remote === null ? start !== null : remote.sequence !== 0 || start?.sequence !== 0 ||
@@ -183,12 +206,30 @@ export async function runCloudStep(
       const historical = self.consent.backfill;
       const backfillDone = historical !== undefined &&
         blobs.backfillAcked(head.sourceDomain, historical.snapshotId);
+      let held = heldBack(source);
+      // A backfill that cannot fit one snapshot must not stop newer records or hide what is missing.
+      const tooLargeRow = source.prepare<{ value: string }, []>(
+        "SELECT value FROM meta WHERE key='cloud.backfillTooLarge'").get();
+      let tooLarge = historical !== undefined && tooLargeRow?.value === historical.snapshotId;
+      if (held !== null && backfillDone && historical.range.fromMs <= held.fromMs &&
+          historical.range.toMs > held.toMs) {
+        source.prepare("DELETE FROM meta WHERE key='cloud.heldBack'").run();
+        held = null;
+      }
       if (cursor === null && migration === null) {
         await stageBaseline(home, source, blobs, connection, self.consent, "initial");
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
-      } else if (cursor !== null && migration === null && !backfillDone &&
+      } else if (cursor !== null && migration === null && !backfillDone && !tooLarge &&
           (options.backfill || historical !== undefined)) {
-        await stageBaseline(home, source, blobs, connection, self.consent, "backfill");
+        try {
+          await stageBaseline(home, source, blobs, connection, self.consent, "backfill");
+        } catch (error) {
+          if (historical === undefined || !(error instanceof CloudSyncError || error instanceof MigrationContractError) ||
+              !["snapshot_pressure", "snapshot_limit"].includes(error.code)) throw error;
+          source.prepare(`INSERT INTO meta(key,value) VALUES('cloud.backfillTooLarge',?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(historical.snapshotId);
+          tooLarge = true;
+        }
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
       }
       let batch = blobs.pending(streamId);
@@ -198,9 +239,12 @@ export async function runCloudStep(
         batch = blobs.pending(streamId);
       }
       batch = migrationTurn ? migration : batch ?? migration;
+      const notice = held === null ? {} : { heldBack: held };
       if (batch === null) return save("caught-up", {
+        ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,
-        ...(liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
+        ...(tooLarge ? { code: "backfill_too_large" } :
+          liveSelection(self.consent) === "direct-activity" ? { code: "eligible_activity_confirmed" } : {}),
       });
       if (isPaused(home)) return save("paused");
       const job = requireJob(batch.payload);
@@ -213,6 +257,7 @@ export async function runCloudStep(
       validatePending(self.consent, batch.payload);
       const result = await deliverCloudJob(blobs, http, batch);
       if (result.accepted) {
+        recordUpload(home, connection.deviceId, true, Date.now());
         if (result.kind === "migration" && job.kind === "migration" && job.begin.purpose === "initial") {
           blobs.initialize({
             streamId, deviceId: connection.deviceId, sourceDomain: head.sourceDomain,
@@ -225,6 +270,7 @@ export async function runCloudStep(
         blobs.prune();
       }
       return save("queued", {
+        ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: blobs.cursor(streamId)?.ack_cut ?? 0,
         excluded: (same?.excluded ?? 0) + (result.accepted ? result.excluded : 0),
         liveTurns: result.kind === "cdc" ? (same?.liveTurns ?? 0) + 1 : 0,
@@ -233,15 +279,18 @@ export async function runCloudStep(
       source.close();
     }
   } catch (error) {
-    if (error instanceof CloudRequestError) return save(
-      error.state === "quarantined" ? "quarantine" : error.state, {
-      code: error.code, retryAtMs: error.retryAtMs ?? undefined, attempts: (same?.attempts ?? 0) + 1,
-    });
+    if (error instanceof CloudRequestError) {
+      if (error.state === "auth-required") await noteRevocation(home, connection, options.fetcher);
+      return save(error.state === "quarantined" ? "quarantine" : error.state, {
+        code: error.code, retryAtMs: error.retryAtMs ?? undefined, attempts: (same?.attempts ?? 0) + 1,
+      });
+    }
     if (error instanceof z.ZodError) return save("quarantine", { code: contractDiagnostic(error) });
-    if (error instanceof CloudSyncError || error instanceof SyncError || error instanceof ActivityContractError) return save(
-      /consent/.test(error.code) ? "consent-required" :
-        /credentials|identity/.test(error.code) ? "auth-required" : "quarantine",
-      { code: error.code });
+    if (error instanceof CloudSyncError || error instanceof SyncError || error instanceof ActivityContractError) {
+      if (error.code === "credentials_expired") await noteRevocation(home, connection, options.fetcher);
+      return save(/consent/.test(error.code) ? "consent-required" :
+        /credentials|identity/.test(error.code) ? "auth-required" : "quarantine", { code: error.code });
+    }
     throw error;
   } finally {
     blobs.close();

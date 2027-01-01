@@ -643,3 +643,11 @@ button, input, select { font: inherit; color: inherit; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .session-facet--result .lf-button--ghost .lf-button__content { color: #B3BAAA; }
 }
+
+/* Upload stopped: one band above every local screen. */
+.upload-banner { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 14px 18px; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.upload-banner strong { color: var(--warn); }
+.upload-banner p { margin: 6px 0 0; }
+.upload-banner > button, .upload-banner > a { padding: 10px 16px; border: 0; border-radius: 6px; cursor: pointer;
+  background: CanvasText; color: Canvas; font: inherit; font-weight: 600; text-decoration: none; }

@@ -57,6 +57,8 @@ export const dashboardDeviceSchema = z.strictObject({
   label: z.string().nullable().optional(), lastUsedAt: timestamp.nullable().optional(),
   // Absent while no disconnect was accepted.
   disconnect: deviceDisconnectSchema.exclude(["not_accepted"]).optional(),
+  // Upload-enabled devices only, sent only to a page that asks with uploads=true. Stopped: its login expired.
+  upload: z.strictObject({ stopped: z.boolean(), lastUploadAtMs: timestamp.nullable() }).readonly().optional(),
   // Set when the server made this device for an MCP connection; sent only to a page that asks with mcp=1.
   mcpConnectionId: z.string().optional(),
 }).readonly();

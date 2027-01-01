@@ -5,7 +5,9 @@ import { consentSchema, defaultConsent } from "../../../shared/activity-consent.
 import { dashboardActivityWindowSchema, dashboardProfilesSchema, dashboardSourceHeadSchema } from "../../../shared/activity-dashboard.ts";
 import type { DashboardProfile } from "../../../shared/activity-dashboard.ts";
 import type { ContentEnv } from "./content-env.ts";
+import { activeFence } from "./content-db.ts";
 import { ActivityLedgerError } from "./types.ts";
+import type { IngestPrincipal } from "./types.ts";
 import { hasRevokedHistoricalActivity } from "./historical-overview.ts";
 
 export const dashboardBrowserSchema = z.strictObject({
@@ -32,12 +34,42 @@ async function browserFence(env: ContentEnv, principal: BrowserPrincipal) {
   if (row === null) throw new ActivityLedgerError("forbidden");
 }
 
+/**
+ * A device stopped uploading when no token of it is still live, whether or not it is running.
+ * The last upload is what the server received, not when the device last called.
+ */
+async function uploadState(env: ContentEnv, principal: BrowserPrincipal) {
+  const expiries = new Map((await env.ACCOUNTS.prepare(`SELECT device_id,max(expires_at) AS expiresAt
+    FROM api_tokens WHERE account_id=? AND auth_generation=? AND revoked_at IS NULL GROUP BY device_id`)
+    .bind(principal.accountId, principal.generation).all<{ device_id: string; expiresAt: number }>())
+    .results.map(row => [row.device_id, row.expiresAt]));
+  const received = new Map((await env.ACTIVITY.prepare(`SELECT device_id,max(created_at) AS at FROM content_uploads
+    WHERE account_id=? AND generation=? AND state<>'writing' AND state<>'stored' GROUP BY device_id`)
+    .bind(principal.accountId, principal.generation).all<{ device_id: string; at: number }>())
+    .results.map(row => [row.device_id, row.at]));
+  const now = Math.floor(Date.now() / 1000);
+  return (deviceId: string) => {
+    const expiresAt = expiries.get(deviceId);
+    return { stopped: expiresAt !== undefined && expiresAt <= now, lastUploadAtMs: received.get(deviceId) ?? null };
+  };
+}
+
+/** For the device itself, so an install that never wrote the time down can show it after its login dies. */
+export async function deviceLastUpload(env: ContentEnv, principal: IngestPrincipal) {
+  await activeFence(env.ACTIVITY, principal);
+  const row = await env.ACTIVITY.prepare(`SELECT max(created_at) AS at FROM content_uploads
+    WHERE account_id=? AND generation=? AND device_id=? AND state<>'writing' AND state<>'stored'`)
+    .bind(principal.accountId, principal.generation, principal.deviceId).first<{ at: number | null }>();
+  return { lastUploadAtMs: row?.at ?? null };
+}
+
 /** Only the private Pages binding supplies the browser principal, never request JSON. */
 export async function dashboardProfiles(env: ContentEnv, identity: unknown, input: unknown) {
-  const { activityWindow, disconnects } = z.strictObject({
+  const { activityWindow, disconnects, uploads } = z.strictObject({
     activityWindow: dashboardActivityWindowSchema.optional(),
     // Asked for by Pages that know the field: an earlier one rejects a device with an unknown key.
     disconnects: z.literal(true).optional(),
+    uploads: z.literal(true).optional(),
   }).parse(input);
   const principal = dashboardBrowserSchema.parse(identity);
   if (!isDeploymentOrigin(principal.issuer, env)) throw new ActivityLedgerError("forbidden");
@@ -107,12 +139,15 @@ export async function dashboardProfiles(env: ContentEnv, identity: unknown, inpu
   const revokedHistoricalActivity = ingestEnabled && activityWindow !== undefined && await hasRevokedHistoricalActivity(
     env, principal.accountId, principal.generation,
     records.filter(row => disconnectOf(row) !== null).map(row => row.device_id), activityWindow);
+  const uploadStates = uploads ? await uploadState(env, principal) : null;
   await browserFence(env, principal);
   return dashboardProfilesSchema.parse({
     schemaVersion: 1, ingestEnabled, profiles,
-    devices: !disconnects ? devices : devices.map((device, index) => {
-      const disconnect = disconnectOf(records[index]!);
-      return disconnect === null ? device : { ...device, disconnect };
+    devices: devices.map((device, index) => {
+      const disconnect = disconnects ? disconnectOf(records[index]!) : null;
+      const upload = device.revokedAt === null && device.consent.mode === "managed-content"
+        ? uploadStates?.(device.deviceId) : undefined;
+      return { ...device, ...(disconnect === null ? {} : { disconnect }), ...(upload === undefined ? {} : { upload }) };
     }),
     ...(revokedHistoricalActivity ? { revokedHistoricalActivity: true } : {}),
   });

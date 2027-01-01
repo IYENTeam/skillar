@@ -20,7 +20,7 @@ export type {
 } from "../../../shared/dist/activity-content.js";
 export {
   migrationBeginSchema, migrationPageSchema, migrationReferenceSchema,
-  migrationStatusSchema, summarizeSnapshot, snapshotPageDocumentSchema,
+  migrationStatusSchema, summarizeSnapshot, snapshotPageDocumentSchema, MigrationContractError,
   MAX_SNAPSHOT_PAGES, MAX_SNAPSHOT_ROWS, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_PAGE_BYTES,
 } from "../../../shared/dist/activity-sync.js";
 export type {

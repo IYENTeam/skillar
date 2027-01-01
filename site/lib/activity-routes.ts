@@ -13,7 +13,7 @@ import {
 } from "./device-auth.ts";
 import { currentDeviceConsent, readDeviceConsent, setDeviceConsent } from "./activity-consent.ts";
 import {
-  approvePendingCode, createPendingCode, pollPendingCode, readPendingCode,
+  approvePendingCode, createPendingCode, pollPendingCode, readPendingCode, readRevocation,
 } from "./device-pending.ts";
 import { ActivityRequestError, readBody } from "./activity-body.ts";
 import { dashboardRequest, profilesInOneCall } from "./activity-dashboard.ts";
@@ -51,6 +51,16 @@ async function batchRequest(request: Request, env: ActivityEnv): Promise<Respons
   return Response.json({ answers }, { headers: noStore });
 }
 
+/** Empty when the activity service cannot answer; the device asks again later. */
+async function lastUpload(env: ActivityEnv, principal: object & { readonly scopes: readonly string[] }) {
+  const response = await env.ACTIVITY_SERVICE?.fetch(new Request("https://activity.internal/v1/activity/last-upload", {
+    method: "POST", body: "{}", headers: { "content-type": "application/json", "x-skillar-principal": JSON.stringify({
+      ...principal, scopes: principal.scopes.filter(scope => scope === "activity:read" || scope === "activity:ingest"),
+    }) },
+  }));
+  return response?.ok ? z.strictObject({ lastUploadAtMs: z.number().int().nullable() }).parse(await response.json()) : {};
+}
+
 async function handle(request: Request, env: ActivityEnv): Promise<Response> {
   if (env.ACTIVITY_ENABLED !== "true") {
     const path = new URL(request.url).pathname.replace(/\/$/, "");
@@ -75,6 +85,9 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
     return issued === null ? activityError(409, "device_revoked") :
       Response.json(issued, { status: 201, headers: noStore });
   }
+  if (path === "/v1/devices/pending/revoked" && request.method === "POST") {
+    return Response.json(await readRevocation(await readBody(request), env), { headers: noStore });
+  }
   if (path === "/v1/devices/pending/poll" && request.method === "POST") {
     const outcome = await pollPendingCode(await readBody(request), env, config.PUBLIC_ORIGIN);
     switch (outcome.kind) {
@@ -97,12 +110,16 @@ async function handle(request: Request, env: ActivityEnv): Promise<Response> {
       return renewed === null ? activityError(401, "unauthorized") : Response.json(renewed, { headers: noStore });
     }
     if (path === "/v1/devices/self" && request.method === "GET") {
+      const consent = await currentDeviceConsent(env, principal);
       return Response.json({
         accountId: principal.accountId, deviceId: principal.deviceId,
         generation: principal.generation, shardId: principal.shardId,
         scopes: principal.scopes,
         ingestEnabled: env.ACTIVITY_INGEST_ENABLED === "true" && env.ACTIVITY_SERVICE !== undefined,
-        ...await currentDeviceConsent(env, principal),
+        ...consent,
+        // Only for a client that asks (an earlier one rejects an unknown key), and only while uploads are on.
+        ...(url.searchParams.get("lastUpload") === "1" && consent.consent.mode === "managed-content"
+          ? await lastUpload(env, principal) : {}),
       }, { headers: noStore });
     }
     const migration = /^\/v1\/activity\/migrations\/(begin|status|page|complete|export|rollback)$/.exec(path);

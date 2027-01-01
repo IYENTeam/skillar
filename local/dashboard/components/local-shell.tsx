@@ -6,6 +6,7 @@ import { consoleStyles } from "./console-style";
 import { CommandJump, DESTINATIONS, destination } from "./command-jump";
 import { Icon } from "./icons";
 import { useNarrow } from "./use-narrow";
+import { UploadBanner } from "./upload-banner";
 import { Sheet } from "../foundation/overlays/dialog";
 import { Sidebar, NavItem, Breadcrumb, Topbar } from "../foundation/shell/navigation";
 import { IconButton, Link } from "../foundation/controls/buttons";
@@ -83,6 +84,7 @@ export function LocalShell({ route, navigate, live, embedded, automation, childr
         {DESTINATIONS.map(item => <NavItem key={item.view} href={buildHash(destination(route, item.view))}
           label={item.label} current={active === item.view} icon={<Icon name={item.icon} />} />)}
       </nav>
+      <UploadBanner />
       {children}
     </div>
     {open && <CommandJump route={route} navigate={navigate} close={close} />}

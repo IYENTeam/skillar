@@ -42,3 +42,5 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margi
 dt { color: var(--lf-muted-foreground); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .note { font-size: var(--lf-text-xs, 12px); color: var(--lf-muted-foreground); margin-top: 10px; }
+.upload-banner { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 14px 18px; border-left: 4px solid #805000; background: color-mix(in srgb, #805000 10%, transparent); }
+.upload-banner p { margin: 6px 0 0; }
