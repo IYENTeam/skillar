@@ -69,7 +69,9 @@ export async function fixture(t, { seed = true } = {}) {
   });
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("ACTIVITY");
-  const sql = await readFile(new URL("../../activity-migrations/0001_activity_ledger.sql", import.meta.url), "utf8");
+  // 0019 reads content_uploads, which 0002 creates.
+  const sql = (await Promise.all(["0001_activity_ledger.sql", "0002_content.sql"].map(name =>
+    readFile(new URL(`../../activity-migrations/${name}`, import.meta.url), "utf8")))).join("\n");
   // D1 exec is line-oriented. Each trigger must remain one complete prepared statement.
   const statements = [];
   let current = "";

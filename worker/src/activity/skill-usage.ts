@@ -576,7 +576,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
     }
     rows = [...merged.values()].filter(row => row.reads > 0 || row.exposures > 0);
   }
-  const notice = indexed ? {} : { skillsPending: true as const };
+  const notice = indexed || expiredAfter === 0 ? {} : { skillsPending: true as const };
   // An empty baseline or a fully counted historical snapshot cannot hide unprojected history.
   // Require an incremental receipt for every content manifest before trusting its totals.
   const coverage = await env.ACTIVITY.prepare(`

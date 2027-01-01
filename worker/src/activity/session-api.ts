@@ -103,7 +103,7 @@ export async function readSessionList(env: ContentEnv, principal: IngestPrincipa
       { lastEventMs: last.lastEventMs, sessionId: last.sessionId } : null,
     rowsRead: sumRows([rowsRead(result.meta), ...chipReads]),
     ...(expired > 0 ? { expired: true as const } : {}),
-    ...(ready || page.length === 0 ? {} : { skillsPending: true as const }),
+    ...(expired === 0 || ready || page.length === 0 ? {} : { skillsPending: true as const }),
   };
 }
 
