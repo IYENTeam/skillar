@@ -4,7 +4,7 @@ import {
 } from "./activity-schema.js";
 
 // Raise when a report of the same input reads differently: a kept result is reused only within one version.
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 const runtime = z.enum(["claude-code", "codex", "gemini", "cursor", "omo", "gajae", "openclaw", "unknown"]);
 const status = z.enum(["not_attempted", "in_progress", "succeeded", "failed", "cancelled", "unknown"]);
 const automated = z.enum(["exclude", "include", "only"]);

@@ -7,6 +7,8 @@ export type Session = Ordered & {
   id: string; runtime: RuntimeId; runtime_session_id: string | null; conversation_id: string | null;
   client_name: string | null; cwd: string | null; started_at: number; ended_at: number | null;
   first_prompt: string | null; end_orders_json: string;
+  /** Set on a session a report made from events alone: nothing tells whether a person started it. */
+  event_only?: number;
 };
 export type Event = Ordered & {
   id: string; ts: number; kind: EventKind; source: "mcp" | "otel" | "hook"; session_id: string;

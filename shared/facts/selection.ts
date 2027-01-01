@@ -92,7 +92,7 @@ export function loadSessions(ctx: FactContext, f: Filter, ignoreCellFilter = fal
       // A session with no prompt and no skill activity (e.g. a thread the Codex daemon reopened) tells nothing about usage.
       const active = loaded.length > 0 || exposed.length > 0
         || evs.some((e) => e.kind === "prompt" || e.kind === "native_skill" || e.kind === "read_file" || e.kind === "skill_request" || e.kind === "search");
-      const automated = automationIdOf(info.firstPrompt, active);
+      const automated = automationIdOf(info.firstPrompt, active || r.event_only === 1);
       if (automated !== undefined) info.automated = automated;
       if (f.automated === undefined && automated !== undefined) continue;
       if (f.automated === "only" && automated === undefined) continue;

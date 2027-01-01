@@ -138,8 +138,11 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   const counts = traceCounts(steps);
   const source = timelineKeys(steps).map(item => ({ ...item, step: namedStep(item.step, skillNames) }));
   const partial = isPartial(steps) || isPartial(report);
+  // Without a recorded runtime the list's picture is a bare "?", so the report draws none.
+  const agent = api.mode === "cloud" && embedded ? hostedAgent(row?.runtime ?? null) : undefined;
+  const mark = row === undefined || row.runtime === "unknown" ? agent && null : agent?.tile;
   if (presentation === "peek") return <SkillNames.Provider value={skillNames}><section className="trace pe-console" aria-busy={busy}>
-    <SessionSummary sessionId={sessionId} steps={steps} row={row} peek embedded backHref={backHref} partial={partial} />
+    <SessionSummary sessionId={sessionId} steps={steps} row={row} runtimeName={agent?.name} peek embedded backHref={backHref} partial={partial} />
     {partial && <PartialNotice />}
     {error && <Alert variant="destructive" announce action={retryable && <button className="pe-button" onClick={() => setRefresh(value => value + 1)}>다시 시도</button>}>{error}</Alert>}
     <CompactTree items={source} startedAt={bounds.startedAt} endedAt={bounds.endedAt} route={route} navigate={navigate} />
@@ -149,7 +152,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
       {error && <Alert variant="destructive" announce action={retryable && <button type="button" className="btn"
         onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>}>실시간 갱신 실패: {error}</Alert>}
       <SessionSummary sessionId={sessionId} row={row} steps={steps} backHref={backHref} embedded={embedded} peek={false} partial={partial}
-        mark={api.mode === "cloud" && embedded ? hostedAgent(row?.runtime ?? null)?.tile : undefined} />
+        mark={mark} runtimeName={agent?.name} />
       {partial && <PartialNotice />}
       {busy && <StatusMessage level="DEFAULT" announce message="추적 기록 불러오는 중…" />}
       {report && <UnresolvedLoadNotice loads={report.unattributedLoads} names={skillNames} />}

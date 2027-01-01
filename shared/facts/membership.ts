@@ -30,7 +30,7 @@ export function createMembership(ctx: FactContext): Pick<FactStore,
       }
       const out: Record<string, string> = {};
       for (const row of ctx.table("sessions").filter(s => wanted.has(s.id))) {
-        const automated = automationOf(row.first_prompt ?? undefined) ?? (active.has(row.id) ? undefined : NO_ACTIVITY);
+        const automated = automationOf(row.first_prompt ?? undefined) ?? (active.has(row.id) || row.event_only === 1 ? undefined : NO_ACTIVITY);
         if (automated !== undefined) out[row.id] = automated;
       }
       return out;

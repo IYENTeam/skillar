@@ -120,6 +120,8 @@ export async function loadFactRows(
     expiresAt,
     /** Latest upload time of anything left out; null when every record is still kept. */
     expiredThroughMs,
+    /** The source was published under the history grant, so its sessions arrive with their own rows. */
+    history: begin.backfill !== null,
     coverage: {
       complete: begin.backfill !== null && begin.range.fromMs === MIN_TIME && begin.range.toMs === MAX_TIME,
       fromMs: begin.range.fromMs, toMs: begin.range.toMs,
