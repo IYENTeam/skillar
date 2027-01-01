@@ -67,7 +67,13 @@ export function renewalFailure(home: string): z.infer<typeof renewalFailureSchem
   const saved = renewalFailureSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   return saved.instanceId === readConnection(home)?.instanceId ? saved : null;
 }
-function clearCloudJson(home: string, name: string): void {
+/** True from the reconnect of a dead login until the daemon has settled what was recorded meanwhile. */
+export function isRevived(home: string, connection: CloudConnection): boolean {
+  const path = join(cloudHome(home), "revived.json");
+  return existsSync(path) && z.strictObject({ instanceId: z.string() })
+    .parse(JSON.parse(readFileSync(path, "utf8"))).instanceId === connection.instanceId;
+}
+export function clearCloudJson(home: string, name: string): void {
   const path = join(cloudHome(home), name);
   if (existsSync(path)) unlinkSync(path);
 }
@@ -109,7 +115,9 @@ export function disconnectCloud(home: string): void {
 
 /** Connection exchanges a browser-issued grant; it never grants upload consent. */
 export async function connectCloud(
-  home: string, input: { readonly origin: string; readonly grant: string; readonly replaceDeviceId?: string },
+  home: string, input: { readonly origin: string; readonly grant: string; readonly replaceDeviceId?: string;
+    /** The login being replaced was refused or had expired. */
+    readonly revived?: boolean },
   fetcher: typeof fetch = fetch,
 ): Promise<Omit<CloudConnection, "token">> {
   const existing = readConnection(home);
@@ -141,7 +149,10 @@ export async function connectCloud(
     deviceId: self.deviceId, generation: self.generation,
     token: credential.token, expiresAt: credential.expiresAt, scopes: [...self.scopes],
   });
-  if (self.consent.mode === "managed-content") {
+  const revived = sameDevice && (input.revived === true || existing.expiresAt <= Math.floor(Date.now() / 1000));
+  // After a dead login the daemon binds instead: it knows how far the server got.
+  if (revived) atomicCloudJson(home, "revived.json", { instanceId: connection.instanceId });
+  else if (self.consent.mode === "managed-content") {
     bindSource(dbPath(home), connection, self.consent.version, self.consent.countingKinds === undefined ? undefined : {
       kinds: self.consent.countingKinds, fromMs: self.consent.grantedAtMs,
     });

@@ -180,11 +180,13 @@ export async function connectCloudDeviceFlow(
 ): Promise<Omit<CloudConnection, "token">> {
   let upgradeDeviceId = options.upgradeDeviceId, scopes = options.scopes;
   const existing = readConnection(home);
+  let revived = false;
   if (upgradeDeviceId === undefined && existing !== null) {
     // A dead login is reconnected onto the same device; a working one is left alone.
     if (existing.origin !== options.origin || !await loginIsDead(existing, options.fetcher)) {
       throw new CloudSyncError("already_connected");
     }
+    revived = true;
     upgradeDeviceId = existing.deviceId;
     scopes ??= existing.scopes;
     options.io?.out("이 기기의 로그인이 끊겨 있어요. 같은 기기로 다시 연결합니다.\n");
@@ -219,7 +221,7 @@ export async function connectCloudDeviceFlow(
   });
   const connected = await connectCloud(home, {
     origin: options.origin, grant: issued.grant,
-    ...(upgradeDeviceId === undefined ? {} : { replaceDeviceId: upgradeDeviceId }),
+    ...(upgradeDeviceId === undefined ? {} : { replaceDeviceId: upgradeDeviceId, revived }),
   }, options.fetcher);
   markConsentNoticed(home, connected.deviceId);
   return connected;

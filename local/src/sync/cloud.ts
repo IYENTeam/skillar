@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { openDb } from "../store/db.js";
 import { CloudBlobs, CloudSyncError } from "./cloud-blobs.js";
-import { atomicCloudJson, cloudHome, currentCloudDevice, readConnection, renewCloudCredential } from "./cloud-connection.js";
+import { atomicCloudJson, clearCloudJson, cloudHome, currentCloudDevice, isRevived, readConnection, renewCloudCredential } from "./cloud-connection.js";
 import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
@@ -116,20 +116,24 @@ export async function runCloudStep(
     if (!self.ingestEnabled) return save("disabled");
     blobs.prune();
     const consent = self.consent;
-    const before = openDb(sourcePath);
-    let uploaded: ReturnType<CloudBlobs["cursor"]>;
-    try {
-      const domain = journalHead(before).sourceDomain;
-      uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
-        ?? liveStream(connection.instanceId, domain));
-    } finally {
-      before.close();
+    const revived = isRevived(home, connection);
+    let uploaded: ReturnType<CloudBlobs["cursor"]> = null;
+    if (revived) {
+      const before = openDb(sourcePath);
+      try {
+        const domain = journalHead(before).sourceDomain;
+        uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
+          ?? liveStream(connection.instanceId, domain));
+      } finally {
+        before.close();
+      }
     }
     bindSource(sourcePath, connection, consent.version, {
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
         consent.countingKinds ?? [],
       fromMs: consent.grantedAtMs,
     }, uploaded === null ? undefined : { fromMs: consent.grantedAtMs, uploadedThrough: uploaded.ack_cut });
+    if (revived) clearCloudJson(home, "revived.json");
     const source = openDb(sourcePath);
     try {
       const head = journalHead(source);
