@@ -368,9 +368,9 @@ function ReadStage({ result, arrived, period, periodQuery, now, onRetry }: {
         {result.top.kind === "failed" ? <StateBox action={<button type="button" className="k-ctl" onClick={onRetry}>다시 시도</button>}>스킬 읽기 집계를 불러오지 못했습니다.</StateBox>
           : result.top.kind === "pending" ? <StateBox>스킬 읽기 집계 준비 중입니다.</StateBox>
           : result.top.kind === "unavailable" ? <StateBox>스킬 읽기 집계를 조회할 수 없습니다.</StateBox>
-          : result.top.kind === "ready" && (skills.length === 0 ? <StateBox>{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</StateBox>
-            : <>
+          : result.top.kind === "ready" && <>
               {result.top.skillsPending && <p className="k-note" role="status">스킬 기록을 다시 정리하는 중이라 스킬 수가 다른 화면과 다를 수 있습니다.</p>}
+              {skills.length === 0 ? <StateBox>{result.pending ? PENDING_EMPTY_NOTICE : result.top.omitted ? EXPIRED_EMPTY_NOTICE : "선택 기간에 스킬 읽기 기록이 없습니다."}</StateBox> : <>
               {result.top.pending && <p className="k-note" role="status">새 기록을 집계하는 중이라 순위가 바뀔 수 있습니다.</p>}
               <ul>{skills.map(skill => {
                 const body = <><i className="k-doc"><KitIcon name="doc" size={20} /></i>
@@ -379,7 +379,8 @@ function ReadStage({ result, arrived, period, periodQuery, now, onRetry }: {
                 const card = { className: `k-card${hot?.skill === skill.key ? " is-hot" : ""}`, "data-skill": skill.key };
                 return <li key={skill.key}>{skill.privateId ? <a {...card} href={`/skills/?skill=${encodeURIComponent(skill.privateId)}`}>{body}</a> : <div {...card}>{body}</div>}</li>;
               })}</ul>
-            </>)}
+              </>}
+            </>}
       </div>
     </section>
     <section className="activity-overview__recent" aria-labelledby="activity-recent-title">
