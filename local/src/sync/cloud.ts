@@ -122,15 +122,17 @@ export async function runCloudStep(
     const consent = self.consent;
     const revived = isRevived(home, connection);
     let uploaded: ReturnType<CloudBlobs["cursor"]> = null;
-    if (revived) {
-      const before = openDb(sourcePath);
-      try {
+    const before = openDb(sourcePath);
+    try {
+      // An install from before consent boundaries still has to say what it had sent,
+      // even when its login never died.
+      if (revived || before.prepare("SELECT 1 FROM meta WHERE key LIKE 'cloud.consent:%'").get() === null) {
         const domain = journalHead(before).sourceDomain;
         uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
           ?? liveStream(connection.instanceId, domain));
-      } finally {
-        before.close();
       }
+    } finally {
+      before.close();
     }
     bindSource(sourcePath, connection, consent.version, {
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :

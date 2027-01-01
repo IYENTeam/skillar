@@ -321,3 +321,28 @@ test("a backfill too large for one snapshot keeps newer records going and the no
   assert.equal(await f.uploaded(), uploaded + 1);
   assert.equal(cloudNotice(f.dir).kind, "held-back");
 });
+
+test("upgrading a live install from before direct recording leaves no silent gap", { timeout: 60_000 }, async t => {
+  const f = await fixture(t, 0);
+  await f.consent(1);
+  await f.sync();
+  f.record("before");
+  await f.sync();
+  f.advance(day);
+  f.record("while-stopped");
+  f.record("not-a-direct-call", "hook");
+  forgetLikeAnOldInstall(f);
+  await f.sync();
+  f.advance(60);
+  f.record("after");
+  const progress = await f.sync();
+  assert.equal(progress.phase, "caught-up");
+  assert.equal(await f.uploaded(), 3);
+  assert.equal(progress.heldBack.count, 1);
+  // What is held back can still be sent from the local records.
+  const prepared = await prepareCloudSnapshot(f.dir, f.source);
+  await f.consent(2, { backfill: { version: 1, snapshotId: prepared.snapshotId, journalCut: prepared.cut,
+    range: { fromMs: 0, toMs: Date.now() } } });
+  const filled = await f.sync({ backfill: true });
+  assert.equal(filled.heldBack, undefined);
+});
