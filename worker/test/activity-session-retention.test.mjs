@@ -220,3 +220,32 @@ test("a connection with no earlier originals starts filled and shows no notice",
   assert.equal(list.skillsPending, undefined);
   assert.deepEqual(list.sessions[0].skills.map(s => s.reads), [1]);
 });
+
+test("an event uploaded again at a higher revision counts once, as the report does", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};` }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  const skillId = "11111111-1111-4111-8111-111111111111";
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 2)]);
+  await ingest(f, begin, [event("l1", "mixed", now - 5000, "load", 3)], { sequence: 2, from: 2, through: 3 });
+  await f.db.prepare("UPDATE skill_read_sources SET completed_at=NULL").run();
+  const reads = async () => {
+    const list = await read(f, "/v1/activity/sessions", begin);
+    const usage = await read(f, "/v1/activity/skill-usage", begin);
+    assert.equal(list.expired, undefined);
+    return [list.sessions[0].skills.map(s => s.reads), usage.rows.filter(r => r.reads > 0).map(r => r.reads)];
+  };
+  assert.deepEqual(await reads(), [[2], [2]]);
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual(await reads(), [[1], [1]]);
+  assert.equal((await read(f, "/v1/activity/skills/reads", begin, { skillId })).totalSessions, 1);
+
+  await runtime(f, { ...begin, cut: 3 }, {});
+  const request = query(begin, { kind: "sessions", filter: {} }), finished = f.finished(request.requestId);
+  assert.equal((await f.api("/v1/activity/query", request)).status, 202);
+  assert.equal((await finished).state, "complete");
+  const [report] = (await result(f, request)).value.payload;
+  assert.equal(report.requests.load.total, 1);
+  assert.equal(report.skills.length, 1);
+});
