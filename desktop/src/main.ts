@@ -164,7 +164,7 @@ async function agents(_: URLSearchParams, paint: Paint): Promise<void> {
 type SyncStatus = { connected?: boolean; deviceId?: string; progress?: { phase?: string; acknowledgedCut?: number; updatedAtMs?: number }; notice?: UploadNotice | null };
 type UploadNotice =
   | { kind: "stopped"; reason: "expired" | "rejected"; lastUploadAtMs: number | null; lastUploadUnknown: boolean }
-  | { kind: "held-back"; count: number; url: string };
+  | { kind: "held-back"; count: number | null; url: string };
 type Health = { version: string; name: string };
 
 async function settings(_: URLSearchParams, paint: Paint): Promise<void> {
@@ -213,7 +213,9 @@ async function uploadBanner(): Promise<void> {
         h("p", {}, `${notice.reason === "expired" ? "로그인이 만료됐어요." : "서버가 이 기기의 로그인을 거절했어요."} 마지막 업로드: ${lastUpload(notice)}`),
         h("p", {}, "터미널에서는 ", h("code", {}, "skillar sync connect")))
     : h("div", {}, h("strong", {}, "자동으로 올라가지 않은 기록이 있어요"),
-        h("p", {}, `동의가 바뀌기 전이나 이전 버전에서 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`),
+        h("p", {}, notice.count === null
+          ? "이전 버전에서 쌓인 기록 일부가 올라가지 않았을 수 있어요. 건수는 셀 수 없어요."
+          : `동의가 바뀌기 전이나 이전 버전에서 쌓인 기록 ${notice.count}건은 올라가지 않았어요.`),
         h("p", {}, "올리려면 ", h("code", {}, "skillar sync prepare"), " 후 skillar.sh에서 과거 스냅샷을 포함해 동의를 저장하고 ", h("code", {}, "skillar sync backfill"), "을 실행하세요."));
   const button = notice.kind === "stopped"
     ? h("button", { click: async (event: Event) => {

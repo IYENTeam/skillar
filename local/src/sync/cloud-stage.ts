@@ -8,14 +8,14 @@ import { CloudSyncError } from "./cloud-blobs.js";
 import type { CloudBlobs } from "./cloud-blobs.js";
 import { cloudHome } from "./cloud-connection.js";
 import type { CloudConnection } from "./cloud-connection.js";
-import { coveredRows, sha256, snapshotRecords } from "./cloud-documents.js";
+import { coveredRows, sha256, snapshotParts, snapshotRecords } from "./cloud-documents.js";
 import { liveStream, stageCdcJob, stageMigrationJob } from "./cloud-jobs.js";
 import { preparedPath, preparedSchema } from "./cloud-prepare.js";
 import { journalHead, readJournal } from "./journal.js";
 import { readDirectActivity } from "./direct-activity.js";
 import { activitySessionRef } from "./activity-session-ref.js";
 import type { Mutation } from "./tables.js";
-import { MAX_CONTENT_BYTES, MAX_SNAPSHOT_ROWS, usesCountingTransport } from "./cloud-wire.js";
+import { MAX_CONTENT_BYTES, MAX_SNAPSHOT_ROWS, snapshotPartId, usesCountingTransport } from "./cloud-wire.js";
 import type { Consent, ContentRow, UploadScope } from "./cloud-wire.js";
 
 export const CLOUD_TIME_END = 8_640_000_000_000_000;
@@ -53,9 +53,23 @@ export function cloudScope(
   };
 }
 
+function savedParts(source: Db, snapshotId: string): number | null {
+  const row = source.prepare<{ value: string }, []>("SELECT value FROM meta WHERE key='cloud.backfillParts'").get();
+  if (row === null || row === undefined) return null;
+  const saved = z.strictObject({ snapshotId: z.string(), count: z.number().int() }).parse(JSON.parse(row.value));
+  return saved.snapshotId === snapshotId ? saved.count : null;
+}
+
+/** Every part of this backfill has been accepted by the server. */
+export function backfillComplete(source: Db, blobs: CloudBlobs, sourceDomain: string, snapshotId: string): boolean {
+  const count = savedParts(source, snapshotId) ?? 1;
+  return Array.from({ length: count }, (_, index) => snapshotPartId(snapshotId, index))
+    .every(id => blobs.backfillAcked(sourceDomain, id));
+}
+
 export async function stageBaseline(
   home: string, source: Db, blobs: CloudBlobs, connection: CloudConnection,
-  consent: Consent, purpose: "initial" | "backfill",
+  consent: Consent, purpose: "initial" | "backfill", partRows?: number,
 ) {
   const head = journalHead(source);
   const historical = consent.mode === "managed-content" && consent.backfill !== undefined;
@@ -70,7 +84,10 @@ export async function stageBaseline(
     if (prepared.instanceId !== connection.instanceId || prepared.deviceId !== connection.deviceId ||
         prepared.generation !== connection.generation || prepared.sourceDomain !== head.sourceDomain ||
         prepared.snapshotId !== scope.backfill?.snapshotId || prepared.cut !== scope.backfill.journalCut ||
-        prepared.expiresAtMs <= Date.now()) throw new CloudSyncError("prepared_snapshot_mismatch");
+        // A group that has started may finish after the day the snapshot was prepared for.
+        (prepared.expiresAtMs <= Date.now() && !blobs.backfillAcked(head.sourceDomain, prepared.snapshotId))) {
+      throw new CloudSyncError("prepared_snapshot_mismatch");
+    }
     snapshotId = prepared.snapshotId;
     cut = prepared.cut;
     const frozen = new Database(preparedPath(home, snapshotId), { readonly: true });
@@ -86,16 +103,28 @@ export async function stageBaseline(
   } else if (purpose === "backfill") {
     throw new CloudSyncError("backfill_consent_required");
   }
-  const streamId = `${migrationPrefix(connection, head.sourceDomain)}${snapshotId}`;
-  if ((blobs.cursor(streamId)?.ack_sequence ?? 0) > 0) return null;
+  const saved = savedParts(source, snapshotId);
+  // Parts already accepted are never sent again; the next missing one goes out.
+  let index = 0;
+  while (index < (saved ?? 1) && blobs.backfillAcked(head.sourceDomain, snapshotPartId(snapshotId, index))) index++;
+  if (index >= (saved ?? 1)) return null;
   const transformed = await coveredRows(consent, scope, records);
+  const parts = historical ? snapshotParts(transformed.rows, partRows) : [transformed.rows];
+  if (parts.length > 1) {
+    source.prepare(`INSERT INTO meta(key,value) VALUES('cloud.backfillParts',?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(JSON.stringify({ snapshotId, count: parts.length }));
+  }
+  const partId = snapshotPartId(snapshotId, index);
   return stageMigrationJob(blobs, {
-    streamId,
+    streamId: `${migrationPrefix(connection, head.sourceDomain)}${partId}`,
     reference: {
       deviceId: connection.deviceId, generation: connection.generation,
-      sourceDomain: head.sourceDomain, snapshotId, cut, purpose,
+      sourceDomain: head.sourceDomain, snapshotId: partId, cut,
+      // Only the first part opens the live stream.
+      purpose: index === 0 ? purpose : "backfill",
     },
-    consent, scope, boundary, rows: transformed.rows, excluded: transformed.excluded,
+    consent, scope, boundary, rows: parts[index]!, excluded: index === 0 ? transformed.excluded : 0,
+    ...(parts.length > 1 ? { part: { index, count: parts.length } } : {}),
   });
 }
 

@@ -13,6 +13,9 @@ export const MAX_SNAPSHOT_BYTES = MAX_CONTENT_BYTES;
 export const MAX_SNAPSHOT_CHUNKS = 128;
 export const MAX_SNAPSHOT_PAGE_BYTES = MAX_CONTENT_BYTES;
 export const MAX_SNAPSHOT_PAGE_ROWS = 100;
+/** A backfill larger than one snapshot goes out as parts of one group; readers use only a complete group. */
+export const MAX_SNAPSHOT_PARTS = 64;
+export const snapshotPartId = (groupId: string, index: number) => index === 0 ? groupId : `${groupId}.${index}`;
 const id = z.string().min(1).max(512).refine(value => !value.includes("\0"));
 const identity = activityBatchSchema.unwrap().pick({
   deviceId: true, sourceDomain: true, generation: true,
@@ -35,9 +38,19 @@ export const migrationBeginSchema = z.strictObject({
   pageCount: z.number().int().min(1).max(MAX_SNAPSHOT_PAGES),
   counts: snapshotCountsSchema,
   snapshotHash: plaintextHashSchema,
+  /** Present only on a split backfill. The group is named by backfill.snapshotId. */
+  part: z.strictObject({
+    index: z.number().int().min(0).max(MAX_SNAPSHOT_PARTS - 1),
+    count: z.number().int().min(2).max(MAX_SNAPSHOT_PARTS),
+  }).optional(),
 }).superRefine((value, ctx) => {
+  if (value.part !== undefined && (value.backfill === null || value.part.index >= value.part.count ||
+      value.purpose === "initial" && value.part.index !== 0)) {
+    ctx.addIssue({ code: "custom", message: "invalid snapshot part" });
+  }
   if (value.backfill !== null &&
-      (value.backfill.snapshotId !== value.snapshotId || value.backfill.journalCut !== value.cut)) {
+      (snapshotPartId(value.backfill.snapshotId, value.part?.index ?? 0) !== value.snapshotId ||
+        value.backfill.journalCut !== value.cut)) {
     ctx.addIssue({ code: "custom", message: "backfill must identify this snapshot and cut" });
   }
   if (value.backfill === null && (value.purpose !== "initial" ||

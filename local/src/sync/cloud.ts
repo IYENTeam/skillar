@@ -9,8 +9,8 @@ import { deliverCloudJob } from "./cloud-delivery.js";
 import { exportPageSchema } from "./cloud-export.js";
 import { CloudHttp, CloudRequestError } from "./cloud-http.js";
 import { liveStream, requireJob } from "./cloud-jobs.js";
-import { bindSource, heldBack, heldBackSchema } from "./cloud-prepare.js";
-import { cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
+import { bindSource, heldBack, heldBackSchema, saveUpgradeGap, upgradeGap } from "./cloud-prepare.js";
+import { backfillComplete, cloudScope, consentBoundary, liveSelection, stageBaseline, stageLive } from "./cloud-stage.js";
 import { journalHead } from "./journal.js";
 import { SyncError } from "./tables.js";
 import { contractDiagnostic } from "./contract-diagnostic.js";
@@ -28,6 +28,8 @@ export const cloudProgressSchema = z.strictObject({
   retryAtMs: z.number().int().optional(), code: z.string().optional(),
   liveTurns: z.number().int().nonnegative().default(0),
   heldBack: heldBackSchema.optional(),
+  /** Records from before the upgrade may be missing; how many cannot be known. */
+  upgradeGap: z.boolean().optional(),
 });
 export type CloudProgress = z.infer<typeof cloudProgressSchema>;
 
@@ -84,7 +86,9 @@ async function readCommittedCursor(
 /** One bounded background step. Network backoff is persisted, never slept through. */
 export async function runCloudStep(
   home: string, sourcePath: string,
-  options: { readonly backfill?: boolean; readonly resume?: boolean; readonly fetcher?: typeof fetch } = {},
+  options: { readonly backfill?: boolean; readonly resume?: boolean; readonly fetcher?: typeof fetch;
+    /** Lowers the rows per backfill part, so tests can split a small history. */
+    readonly partRows?: number } = {},
 ): Promise<CloudProgress> {
   const stored = readConnection(home);
   // Renewal runs even while upload is paused or backing off: the login must outlive both.
@@ -122,16 +126,27 @@ export async function runCloudStep(
     const consent = self.consent;
     const revived = isRevived(home, connection);
     let uploaded: ReturnType<CloudBlobs["cursor"]> = null;
-    if (revived) {
-      const before = openDb(sourcePath);
-      try {
+    let fromPreBoundary = false;
+    const before = openDb(sourcePath);
+    try {
+      // An install from before consent boundaries still has to say what it had sent,
+      // even when its login never died.
+      const preBoundary = before.prepare("SELECT 1 FROM meta WHERE key LIKE 'cloud.consent:%'").get() === null;
+      if (revived || preBoundary) {
         const domain = journalHead(before).sourceDomain;
         uploaded = blobs.cursor(blobs.liveStreamFor(connection.deviceId, domain)
           ?? liveStream(connection.instanceId, domain));
-      } finally {
-        before.close();
+        // A sent position with no boundary only comes from that older version. Remembered,
+        // so its queued batch is still rebuilt after a failed attempt.
+        if (preBoundary && uploaded !== null) {
+          before.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('cloud.preBoundary','1')").run();
+        }
       }
+      fromPreBoundary = before.prepare("SELECT 1 FROM meta WHERE key='cloud.preBoundary'").get() !== null;
+    } finally {
+      before.close();
     }
+    let gap = upgradeGap(sourcePath, consent.grantedAtMs);
     bindSource(sourcePath, connection, consent.version, {
       kinds: contentKinds.every(kind => consent.contentKinds.includes(kind)) ? ["search", "load"] :
         consent.countingKinds ?? [],
@@ -155,12 +170,15 @@ export async function runCloudStep(
       const staged = migration === null ? null : requireJob(migration.payload);
       // A batch staged by an install from before consent boundaries can never be resent as
       // is. Approving the dead login again is what lets it be rebuilt.
-      const unbounded = revived && pendingJob !== null && pendingJob.boundary === undefined;
+      // The same holds with a living login: the batch is only rebuilt once the server's
+      // cursor shows whether it was already accepted.
+      const unbounded = (revived || fromPreBoundary) && pendingJob !== null && pendingJob.boundary === undefined;
       // Kept until that batch is gone, so a failed attempt is retried.
       if (revived && !unbounded) clearCloudJson(home, "revived.json");
       const oldLive = pendingJob !== null && (unbounded ||
         parseContentBatch(JSON.parse(pendingJob.body)).consentVersion < self.consent.version);
-      const oldSnapshot = staged?.kind === "migration" && staged.begin.consentVersion < self.consent.version;
+      const oldSnapshot = staged?.kind === "migration" &&
+        (fromPreBoundary && staged.boundary === undefined || staged.begin.consentVersion < self.consent.version);
       if (oldLive || oldSnapshot) {
         const { head: remote, start } = await readCommittedCursor(
           blobs, http, connection, head.sourceDomain, self.consent, cursor?.ack_sequence ?? 0, unbounded);
@@ -205,7 +223,7 @@ export async function runCloudStep(
       }
       const historical = self.consent.backfill;
       const backfillDone = historical !== undefined &&
-        blobs.backfillAcked(head.sourceDomain, historical.snapshotId);
+        backfillComplete(source, blobs, head.sourceDomain, historical.snapshotId);
       let held = heldBack(source);
       // A backfill that cannot fit one snapshot must not stop newer records or hide what is missing.
       const tooLargeRow = source.prepare<{ value: string }, []>(
@@ -217,12 +235,12 @@ export async function runCloudStep(
         held = null;
       }
       if (cursor === null && migration === null) {
-        await stageBaseline(home, source, blobs, connection, self.consent, "initial");
+        await stageBaseline(home, source, blobs, connection, self.consent, "initial", options.partRows);
         migration = blobs.pendingMigration(connection.deviceId, head.sourceDomain);
       } else if (cursor !== null && migration === null && !backfillDone && !tooLarge &&
           (options.backfill || historical !== undefined)) {
         try {
-          await stageBaseline(home, source, blobs, connection, self.consent, "backfill");
+          await stageBaseline(home, source, blobs, connection, self.consent, "backfill", options.partRows);
         } catch (error) {
           if (historical === undefined || !(error instanceof CloudSyncError || error instanceof MigrationContractError) ||
               !["snapshot_pressure", "snapshot_limit"].includes(error.code)) throw error;
@@ -239,7 +257,11 @@ export async function runCloudStep(
         batch = blobs.pending(streamId);
       }
       batch = migrationTurn ? migration : batch ?? migration;
-      const notice = held === null ? {} : { heldBack: held };
+      if (gap !== null && backfillDone && historical.range.fromMs <= gap.fromMs && historical.range.toMs > gap.toMs) {
+        saveUpgradeGap(source, null);
+        gap = null;
+      }
+      const notice = { ...(held === null ? {} : { heldBack: held }), ...(gap === null ? {} : { upgradeGap: true }) };
       if (batch === null) return save("caught-up", {
         ...notice,
         sourceDomain: head.sourceDomain, acknowledgedCut: cursor?.ack_cut ?? 0,

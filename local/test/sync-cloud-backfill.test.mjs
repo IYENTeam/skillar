@@ -47,3 +47,16 @@ test("historical backfill interleaves with live CDC and cannot reset its acknowl
   assert.equal((await step({ backfill: true })).phase, "caught-up");
   assert.deepEqual((await f.remote.rows("SELECT sequence,journal_through FROM device_streams"))[0], final);
 });
+
+// 서버는 스냅샷 하나의 조각(chunk) 수도 제한한다. 128KiB를 넘는 쪽은 두 조각을 쓴다.
+test("a part never needs more chunks than the server accepts", async () => {
+  const { snapshotParts, snapshotDocuments } = await distImport("sync/cloud-documents.js");
+  const rows = Array.from({ length: 9_000 }, (_, id) => ({ id, text: "x".repeat(2_000) }));
+  const parts = snapshotParts(rows);
+  assert.equal(parts.flat().length, rows.length);
+  for (const part of parts) {
+    const chunks = snapshotDocuments(part).reduce((sum, page) =>
+      sum + Math.ceil(Buffer.byteLength(JSON.stringify(page)) / (128 * 1024)), 0);
+    assert.ok(chunks <= 128, `${chunks}`);
+  }
+});

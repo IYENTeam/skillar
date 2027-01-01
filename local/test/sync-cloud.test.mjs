@@ -316,7 +316,7 @@ test("two direct batches preserve known session starts and keep unknown starts d
   assert.equal((await f.remote.rows("SELECT batch_id FROM ingest_receipts")).length, 2);
 });
 
-test("upgrade holds a legacy pending batch without sending chunks or moving the cursor", async t => {
+test("upgrade rebuilds a legacy pending batch once the server cursor shows it was never accepted", async t => {
   const f = await fixture(t);
   await f.setConsent(grant(null));
   const step = options => runCloudStep(f.home, f.source, { fetcher: f.fetcher, ...options });
@@ -333,16 +333,14 @@ test("upgrade holds a legacy pending batch without sending chunks or moving the 
   spool.close();
   f.db.prepare("DELETE FROM meta WHERE key LIKE 'cloud.consent:%'").run();
   const before = f.calls.length;
-  const stopped = await step({ resume: true });
-  assert.equal(stopped.phase, "consent-required");
-  assert.equal(stopped.code, "consent_pending_boundary_unverified");
-  assert.deepEqual(f.calls.slice(before).map(call => call.path), ["/v1/devices/self"]);
-  const saved = new CloudBlobs(path);
-  const stream = liveStream(f.connection.instanceId, journalHead(f.db).sourceDomain);
-  assert.ok(saved.pending(stream));
-  assert.equal(saved.cursor(stream).ack_cut, baseline.acknowledgedCut);
-  saved.close();
-  assert.deepEqual(await f.remote.rows("SELECT * FROM content_uploads WHERE batch_id NOT LIKE '%:page:%'"), []);
+  const resumed = await step({ resume: true });
+  assert.notEqual(resumed.phase, "consent-required");
+  // The server is asked where it stands before the old batch is dropped.
+  assert.equal(f.calls.slice(before)[1].path, "/v1/activity/export");
+  let last = resumed;
+  for (let i = 0; i < 5 && last.phase !== "caught-up"; i++) last = await step();
+  assert.equal(last.phase, "caught-up");
+  assert.ok(last.acknowledgedCut > baseline.acknowledgedCut);
 });
 
 test("10,001 events drain in bounded batches across a lost receipt", { timeout: 90_000 }, async t => {

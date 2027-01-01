@@ -11,6 +11,8 @@ import { exportContent } from "./export-service.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
 import { sourceBatchExpiry } from "./content-retention.ts";
 import { exportMigration } from "./migrations.ts";
+import { groupComplete, snapshotMembers } from "./snapshot-group.ts";
+import { migrationBeginSchema, type MigrationPage } from "../../../shared/activity-sync.ts";
 import { ActivityLedgerError, type IngestPrincipal } from "./types.ts";
 
 const requestSchema = reportScopeSchema.extend({ ...sessionEventSelectionSchema.shape, includeSkillId: z.literal(true).optional() });
@@ -30,34 +32,41 @@ const MAX_DETAIL_SNAPSHOT_CHUNKS = 64;
 export async function initialSnapshotRows(env: ContentEnv, principal: IngestPrincipal,
   scope: z.infer<typeof reportScopeSchema>, revision: number,
   matchesSelection: (row: ContentRow) => boolean): Promise<readonly ContentRow[] | "missing" | "expired"> {
-  const saved = await env.ACTIVITY.prepare(`SELECT snapshot_id FROM migration_runs
+  const saved = await env.ACTIVITY.prepare(`SELECT begin_json FROM migration_runs r
     WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
-      AND state='complete' AND purpose='initial' AND cut>=?
+      AND state='complete' AND ${groupComplete("r")} AND purpose='initial' AND cut>=?
       AND json_extract(begin_json,'$.projectId')=? AND json_extract(begin_json,'$.rootId') IS ?`)
     .bind(principal.accountId, principal.generation, principal.deviceId, scope.sourceDomain,
       revision, scope.projectId, scope.rootId).first();
   if (saved === null) return "missing";
-  const { snapshot_id: snapshotId } = z.object({ snapshot_id: z.string() }).parse(saved);
-  const ref = { deviceId: scope.deviceId, generation: scope.generation, sourceDomain: scope.sourceDomain, snapshotId };
-  const snapshot = await exportMigration(env, principal, ref);
-  const pages = snapshot.stagedPages.filter(page => page.counts.events > 0);
+  const begin = migrationBeginSchema.parse(JSON.parse(z.object({ begin_json: z.string() }).parse(saved).begin_json));
+  const source = { deviceId: scope.deviceId, generation: scope.generation, sourceDomain: scope.sourceDomain };
+  const parts: { ref: typeof source & { snapshotId: string }; page: MigrationPage; consentVersion: number }[] = [];
+  for (const member of await snapshotMembers(env.ACTIVITY,
+    [principal.accountId, principal.generation, principal.deviceId, scope.sourceDomain], begin)) {
+    const ref = { ...source, snapshotId: member.snapshotId };
+    const snapshot = await exportMigration(env, principal, ref);
+    for (const page of snapshot.stagedPages.filter(item => item.counts.events > 0)) {
+      parts.push({ ref, page, consentVersion: snapshot.migration.consentVersion });
+    }
+  }
   // Snapshot manifests do not map entity keys to pages; bound the synchronous read.
-  if (pages.length > MAX_DETAIL_SNAPSHOT_PAGES ||
-      pages.reduce((bytes, page) => bytes + page.totalBytes, 0) > MAX_DETAIL_SNAPSHOT_BYTES ||
-      pages.reduce((chunks, page) => chunks + page.chunks.length, 0) > MAX_DETAIL_SNAPSHOT_CHUNKS) return "missing";
+  if (parts.length > MAX_DETAIL_SNAPSHOT_PAGES ||
+      parts.reduce((bytes, { page }) => bytes + page.totalBytes, 0) > MAX_DETAIL_SNAPSHOT_BYTES ||
+      parts.reduce((chunks, { page }) => chunks + page.chunks.length, 0) > MAX_DETAIL_SNAPSHOT_CHUNKS) return "missing";
   const rows: ContentRow[] = [];
-  const expiry = (batchId: string) => sourceBatchExpiry(env, {
+  const expiry = ({ page, consentVersion }: (typeof parts)[number]) => sourceBatchExpiry(env, {
     account_id: principal.accountId, generation: principal.generation, device_id: principal.deviceId,
-    source_domain: scope.sourceDomain, batch_id: batchId,
-  }, snapshot.migration.consentVersion);
-  for (const page of pages) {
-    if (await expiry(page.batchId) <= Date.now()) return "expired";
-    const result = await exportMigration(env, principal, { ...ref, page: page.index });
+    source_domain: scope.sourceDomain, batch_id: page.batchId,
+  }, consentVersion);
+  for (const part of parts) {
+    if (await expiry(part) <= Date.now()) return "expired";
+    const result = await exportMigration(env, principal, { ...part.ref, page: part.page.index });
     if (result.document === null) return "missing";
     rows.push(...result.document.rows.filter(matchesSelection));
   }
-  for (const page of pages) {
-    if (await expiry(page.batchId) <= Date.now()) return "expired";
+  for (const part of parts) {
+    if (await expiry(part) <= Date.now()) return "expired";
   }
   return rows;
 }

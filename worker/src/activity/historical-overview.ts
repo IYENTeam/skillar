@@ -5,6 +5,7 @@ import { exportMigration } from "./migrations.ts";
 import { sessionReplayStatements } from "./skill-usage.ts";
 import type { ContentEnv } from "./content-env.ts";
 import type { IngestPrincipal } from "./types.ts";
+import { groupComplete } from "./snapshot-group.ts";
 
 // A page is complete only once its facts and receipt committed together.
 const pendingPage = `NOT EXISTS (SELECT 1 FROM session_index_batches i
@@ -18,7 +19,7 @@ const pendingPage = `NOT EXISTS (SELECT 1 FROM session_index_batches i
         AND u.chunk_index=json_extract(part.value,'$.index') AND u.state IN ('stored','committed')))`;
 
 const pending = `FROM migration_runs r JOIN tenant_fences f USING (account_id,generation)
-  WHERE f.state='active' AND r.state='complete'
+  WHERE f.state='active' AND r.state='complete' AND ${groupComplete("r")}
     AND json_type(r.begin_json,'$.backfill')='object'
     AND json_extract(r.begin_json,'$.counts.events')>0
     AND EXISTS (SELECT 1 FROM migration_pages p
@@ -42,7 +43,7 @@ export const pendingHistoricalOverviewSql = `SELECT 1 ${pending} AND ${notDiscon
 // even if its entire pending interval occurred between two reads.
 export const historicalOverviewRevisionSql = `SELECT MAX(r.overview_completion_seq) AS revision FROM migration_runs r
   WHERE r.account_id=? AND r.generation=? AND r.device_id=? AND r.source_domain=?
-    AND r.state='complete' AND json_type(r.begin_json,'$.backfill')='object'
+    AND r.state='complete' AND ${groupComplete("r")} AND json_type(r.begin_json,'$.backfill')='object'
     AND json_extract(r.begin_json,'$.counts.events')>0
     AND json_extract(r.begin_json,'$.projectId')=? AND json_extract(r.begin_json,'$.rootId') IS ?
     AND json_extract(r.begin_json,'$.range.fromMs')<=?
