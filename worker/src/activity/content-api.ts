@@ -55,6 +55,7 @@ import { sweepPrivateSkills } from "../private-skills/retention.ts";
 import { disconnectHistoricalDevice, blockRevokedHistoricalDevices, retryHistoricalDisconnects } from "./historical-disconnect.ts";
 import { projectPendingHistoricalOverviews } from "./historical-overview.ts";
 import { projectPendingHistoricalSkillUsage } from "./historical-skill-usage.ts";
+import { fillSkillReadIndex } from "./skill-read-fill.ts";
 import { sweepSourceContent } from "./content-retention.ts";
 
 const internalPrincipalSchema = z.strictObject({
@@ -281,7 +282,7 @@ export default {
     if (event.cron === "*/2 * * * *") {
       context.waitUntil(Promise.all([retryHistoricalDisconnects(env),
         blockRevokedHistoricalDevices(env).then(() => projectPendingHistoricalOverviews(env))
-          .then(() => projectPendingHistoricalSkillUsage(env))]));
+          .then(() => projectPendingHistoricalSkillUsage(env)).then(() => fillSkillReadIndex(env))]));
       return;
     }
     if (event.cron === "* * * * *") {

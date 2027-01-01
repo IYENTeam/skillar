@@ -65,3 +65,32 @@ test("the session list and overview leave out the records the report leaves out"
   const report = (await result(f, request)).value.payload;
   assert.deepEqual(report.map(s => s.id).sort(), ["mixed", "searched"]);
 });
+
+test("read skills follow the retention boundary once the new index is filled", { timeout: 60000 }, async t => {
+  const f = await fixture(t, { suffix: `
+import { fillSkillReadIndex } from "./src/activity/skill-read-fill.ts";
+fixtureActions.fill=async env=>{await fillSkillReadIndex({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};` }), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  const ids = { old: "11111111-1111-4111-8111-111111111111", both: "22222222-2222-4222-8222-222222222222", new: "33333333-3333-4333-8333-333333333333" };
+  const name = uri => Object.keys(ids).find(key => uri.includes(ids[key]));
+  const skill = n => `skill://private/${ids[n]}/SKILL.md`;
+  const load = (id, session, at, which, revision = 2) => { const made = event(id, session, at, "load", revision); return { ...made, values: { ...made.values, skill_uri: skill(which) } }; };
+  await ingest(f, begin, [load("l1", "mixed", now - 9000, "old"), load("l2", "mixed", now - 8000, "both")]);
+  await f.db.prepare("UPDATE content_uploads SET created_at=1 WHERE source_domain=?").bind(begin.sourceDomain).run();
+  await ingest(f, begin, [load("l3", "mixed", now - 5000, "both", 3), load("l4", "mixed", now - 4000, "new", 3)],
+    { sequence: 2, from: 2, through: 3 });
+  const chips = async () => {
+    const list = await read(f, "/v1/activity/sessions", begin);
+    return { pending: list.skillsPending, skills: list.sessions[0].skills.map(s => [name(s.skillId), s.reads]) };
+  };
+  const oldRows = (await f.db.prepare("SELECT * FROM session_skill_reads").all()).results;
+  assert.equal((await chips()).pending, true);
+  await f.db.prepare("DELETE FROM skill_read_events").run();
+  assert.equal((await f.send("fill", {})).status, 200);
+  assert.deepEqual(await chips(), { pending: undefined, skills: [["both", 1], ["new", 1]] });
+  assert.equal((await read(f, "/v1/activity/sessions/count", begin, { skillId: ids.old })).total, 0);
+  assert.equal((await read(f, "/v1/activity/sessions/count", begin, { skillId: ids.both })).total, 1);
+  const usage = await read(f, "/v1/activity/skill-usage", begin);
+  assert.deepEqual(usage.rows.filter(r => r.reads > 0).map(r => name(r.skillUri)).sort(), ["both", "new"]);
+  assert.deepEqual((await f.db.prepare("SELECT * FROM session_skill_reads").all()).results, oldRows);
+});

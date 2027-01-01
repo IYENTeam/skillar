@@ -19,6 +19,7 @@ import { parsePrivateSkillUri } from "../../../shared/private-skills.ts";
 import { activeFence } from "./content-db.ts";
 import { contentScope, requireContentConsent, requireContentReadConsent } from "./content-consent.ts";
 import { commitGuard } from "./projections.ts";
+import { expiredRevision } from "./session-retention.ts";
 import { exportMigration } from "./migrations.ts";
 import { ContentStorageError } from "./content-keys.ts";
 import { readBatchContent } from "./content-service.ts";
@@ -162,8 +163,7 @@ export type SessionSkillRead = {
  *  가진 load 이벤트의 digest('session_load'). 증거가 없으면 알 수 없음(digest='', digest_source NULL).
  *  과거 읽음의 digest를 증거 없이 전파하지 않고, 미래 load나 다른 문서·DB 행에서 찾지 않는다(수집 순서,
  *  배치 경계, 재생 순서와 무관하게 같은 문서는 같은 결과). */
-export function sessionSkillReadCounts(deltas: SkillUsageDeltas): Map<string, SessionSkillRead> {
-  const rows = new Map<string, SessionSkillRead>();
+function resolveReads(deltas: SkillUsageDeltas) {
   const evidence = new Map<string, { digest: string; ts: number }[]>();
   const reads = deltas.uses.filter(use => use.kind === "read");
   const own = (use: PendingUse): string | undefined => {
@@ -178,7 +178,7 @@ export function sessionSkillReadCounts(deltas: SkillUsageDeltas): Map<string, Se
     list.push({ digest, ts: use.ts });
     evidence.set(pair, list);
   }
-  for (const use of reads) {
+  return reads.map(use => {
     const pair = `${use.sessionId}\n${use.skillUri}`;
     let digest = own(use);
     let source: SessionSkillRead["digestSource"] = digest !== undefined ? "event" : null;
@@ -187,8 +187,13 @@ export function sessionSkillReadCounts(deltas: SkillUsageDeltas): Map<string, Se
         .sort((x, y) => y.ts - x.ts)[0];
       if (prior !== undefined) { digest = prior.digest; source = "session_load"; }
     }
-    const resolved = digest ?? "";
-    const key = `${pair}\n${resolved}`;
+    return { use, digest: digest ?? "", source };
+  });
+}
+export function sessionSkillReadCounts(deltas: SkillUsageDeltas): Map<string, SessionSkillRead> {
+  const rows = new Map<string, SessionSkillRead>();
+  for (const { use, digest: resolved, source } of resolveReads(deltas)) {
+    const key = `${use.sessionId}\n${use.skillUri}\n${resolved}`;
     const acc = rows.get(key) ?? { sessionId: use.sessionId, skillId: use.skillUri, digest: resolved,
       digestSource: source, firstReadMs: use.ts, reads: 0 };
     acc.firstReadMs = Math.min(acc.firstReadMs, use.ts);
@@ -210,6 +215,37 @@ export function mergeSessionSkillReads(
     if (row.digestSource === "event") acc.digestSource = "event";
     else if (acc.digestSource === null) acc.digestSource = row.digestSource;
   }
+}
+
+/** 새 읽기 색인(읽기 이벤트마다 한 행). 이벤트 ID로 멱등이고 더 높은 revision만 덮는다. 삭제된 이벤트·세션은 넣지 않는다. */
+export function skillReadIndexStatements(
+  db: D1Database, stream: StreamIdentity, rows: readonly ContentRow[],
+  guard: { sql: string; args: readonly (string | number)[] } = replayGuard(stream, "retained"),
+): D1PreparedStatement[] {
+  const identity = [stream.accountId, stream.generation, stream.deviceId, stream.sourceDomain];
+  const deltas = skillUsageDeltas(rows);
+  const values = resolveReads(deltas).flatMap(({ use, digest, source }) => {
+    let id: unknown;
+    try { id = (JSON.parse(use.eventKey) as unknown[])[0]; } catch { return []; }
+    return typeof id !== "string" ? [] : [[id, use.sessionId, use.skillUri, digest, source,
+      skillUsageAgent(use, deltas.sessionClients), use.revision, use.ts]];
+  });
+  const statements: D1PreparedStatement[] = [];
+  const field = (index: number) => `json_extract(u.value,'$[${index}]')`;
+  for (let offset = 0; offset < values.length; offset += USE_CHUNK) {
+    statements.push(db.prepare(`INSERT INTO skill_read_events
+      (account_id,generation,device_id,source_domain,event_id,session_id,skill_id,digest,digest_source,agent,revision,timestamp_ms)
+      SELECT ?,?,?,?,${[0, 1, 2, 3, 4, 5, 6, 7].map(field).join(",")} FROM json_each(?) u WHERE ${guard.sql}
+        AND NOT EXISTS (SELECT 1 FROM entity_tombstones t WHERE t.account_id=? AND t.generation=? AND t.device_id=?
+          AND t.source_domain=? AND t.revision>=${field(6)}
+          AND (t.entity_type='event' AND t.entity_key=${field(0)} OR t.entity_type='session' AND t.entity_key=${field(1)}))
+      ON CONFLICT(account_id,generation,device_id,source_domain,event_id)
+      DO UPDATE SET session_id=excluded.session_id,skill_id=excluded.skill_id,digest=excluded.digest,
+        digest_source=excluded.digest_source,agent=excluded.agent,revision=excluded.revision,timestamp_ms=excluded.timestamp_ms
+      WHERE excluded.revision>skill_read_events.revision`)
+      .bind(...identity, JSON.stringify(values.slice(offset, offset + USE_CHUNK)), ...guard.args, ...identity));
+  }
+  return statements;
 }
 
 const sessionIndexSessionSchema = z.looseObject({
@@ -258,7 +294,11 @@ export function sessionIndexStatements(
         values: [parsed.data.session_id, parsed.data.kind, parsed.data.ts, parsed.data.runtime ?? "unknown"] });
     }
   }
-  const statements: D1PreparedStatement[] = [];
+  const statements: D1PreparedStatement[] = [
+    db.prepare(`INSERT OR IGNORE INTO skill_read_sources (account_id,generation,device_id,source_domain)
+      SELECT ?,?,?,? WHERE ${guard}`).bind(...identity, ...guardArgs),
+    ...skillReadIndexStatements(db, stream, rows, { sql: guard, args: guardArgs }),
+  ];
   for (const [key, item] of sessions) {
     statements.push(item.sql === "delete" ?
       db.prepare(`DELETE FROM session_facts WHERE account_id=? AND generation=? AND device_id=?
@@ -448,6 +488,14 @@ export function skillUsageTombstoneStatements(
     db.prepare(`DELETE FROM session_index_batches
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND ${commitGuard}`)
       .bind(...identity, stream.commitId),
+    db.prepare(`DELETE FROM skill_read_events
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND ${commitGuard}
+        AND EXISTS (SELECT 1 FROM entity_tombstones t WHERE t.account_id=skill_read_events.account_id
+          AND t.generation=skill_read_events.generation AND t.device_id=skill_read_events.device_id
+          AND t.source_domain=skill_read_events.source_domain AND t.revision>=skill_read_events.revision
+          AND (t.entity_type='event' AND t.entity_key=skill_read_events.event_id
+            OR t.entity_type='session' AND t.entity_key=skill_read_events.session_id))`)
+      .bind(...identity, stream.commitId),
   ];
 }
 
@@ -477,6 +525,12 @@ export const snapshotCovers = (r: string, revision: string, ts: string) => `${r}
 export const historyMarker = (identity: readonly (string | number)[]) =>
   `skill-usage-history:${identity.slice(1).join(":")}`;
 
+/** 보존 원본을 다 읽어 새 색인을 채운 출처인지. */
+export async function skillReadIndexReady(db: D1Database, identity: readonly (string | number)[]): Promise<boolean> {
+  return (await db.prepare(`SELECT 1 AS x FROM skill_read_sources WHERE account_id=? AND generation=?
+    AND device_id=? AND source_domain=? AND completed_at IS NOT NULL`).bind(...identity).first()) !== null;
+}
+
 export const skillUsageReadSchema = reportScopeSchema.extend({
   days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
 }).readonly();
@@ -495,7 +549,9 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
   await requireContentReadConsent(env.ACCOUNTS, principal, contentScope(request, contentKinds));
   const identity = [principal.accountId, request.generation, request.deviceId, request.sourceDomain];
   const startDay = skillUsageWindowStart(Date.now(), request.days);
-  const rows = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
+  const expiredAfter = await expiredRevision(env, principal, request);
+  const indexed = await skillReadIndexReady(env.ACTIVITY, identity);
+  let rows = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
     `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent,
       SUM(reads) AS reads, SUM(exposures) AS exposures
     FROM (
@@ -506,6 +562,21 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND day>=?
     ) GROUP BY skill_id, agent ORDER BY skillUri, agent`,
   ).bind(...identity, startDay, ...identity, startDay).all()).results);
+  if (expiredAfter > 0 && indexed) {
+    // 만료분이 있으면 읽음 수는 남은 이벤트로 센다. 검색 노출 수는 기존 집계 그대로다.
+    const kept = z.array(aggregateRowSchema).parse((await env.ACTIVITY.prepare(
+      `SELECT skill_id AS skillUri, NULLIF(agent,'') AS agent, COUNT(*) AS reads, 0 AS exposures FROM skill_read_events
+      WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND revision>? AND timestamp_ms>=?
+      GROUP BY skill_id, agent`)
+      .bind(...identity, expiredAfter, Date.parse(`${startDay}T00:00:00+09:00`)).all()).results);
+    const merged = new Map(rows.map(row => [`${row.skillUri}\n${row.agent ?? ""}`, { ...row, reads: 0 }]));
+    for (const row of kept) {
+      const key = `${row.skillUri}\n${row.agent ?? ""}`;
+      merged.set(key, { ...row, exposures: merged.get(key)?.exposures ?? 0 });
+    }
+    rows = [...merged.values()].filter(row => row.reads > 0 || row.exposures > 0);
+  }
+  const notice = indexed ? {} : { skillsPending: true as const };
   // An empty baseline or a fully counted historical snapshot cannot hide unprojected history.
   // Require an incremental receipt for every content manifest before trusting its totals.
   const coverage = await env.ACTIVITY.prepare(`
@@ -556,7 +627,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
       .bind(...identity).first<{ at: number | null }>();
     const omitted = typeof lost?.at === "number" && kstDay(lost.at + 86_400_000) >= startDay ||
       await retentionRemoved(env, identity, startDay);
-    return { schemaVersion: 1 as const, coverage: "expired" as const, omitted, rows };
+    return { schemaVersion: 1 as const, coverage: "expired" as const, omitted, rows, ...notice };
   }
   return {
     schemaVersion: 1 as const,
@@ -564,6 +635,7 @@ export async function readSkillUsage(env: ContentEnv, principal: IngestPrincipal
     ...(current && (coverage?.deleted === 1 || await retentionRemoved(env, identity, startDay))
       ? { omitted: true } : {}),
     rows,
+    ...(hasContent ? notice : {}),
   };
 }
 
