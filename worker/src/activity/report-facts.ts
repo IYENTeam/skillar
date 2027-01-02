@@ -4,11 +4,11 @@ import type { ActivityQuery } from "../../../shared/activity-query.ts";
 import { ReportError } from "./report-types.ts";
 
 /** An isolate has 128 MB; the rest is for code, documents in flight and the report itself. */
-const MAX_HELD_BYTES = 72 * 1024 * 1024;
+export const MAX_HELD_BYTES = 72 * 1024 * 1024;
 /** Object, key and number overhead of one row, measured on V8. */
 const ROW_BYTES = 600;
 
-function heldBytes(row: ContentRow): number {
+export function heldBytes(row: ContentRow): number {
   let bytes = ROW_BYTES;
   for (const value of Object.values(row.values ?? {})) {
     // V8 stores a string in one byte per character only when all of it is Latin-1.
@@ -27,7 +27,7 @@ const LIST_DATA = ["requestId", "operation", "status", "startedAt", "uri", "firs
 
 /** The skill screen is the session list plus each session's trace: requests, candidates and loaded versions. */
 const SCREEN_TABLES = new Set<ContentRow["table"]>([...LIST_TABLES, "loads"]);
-const SCREEN_DATA = [...LIST_DATA, "traceId", "trace_id", "loadId", "manifestDigest"];
+export const SCREEN_DATA = [...LIST_DATA, "traceId", "trace_id", "loadId", "manifestDigest"];
 
 /** The skill list is the catalog alone. */
 const SKILL_TABLES = new Set<ContentRow["table"]>(["skills"]);

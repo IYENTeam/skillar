@@ -13,6 +13,14 @@ test("remote erasure revokes access before clearing tenant data and preserves Go
       VALUES(?,1,'device','source','same-id',1,?,'claude',0,NULL,NULL)`)
       .bind(account, JSON.stringify({ sentinel: `${account}-PRIVATE` })).run();
   }
+  for (const account of ["account-a", "account-b"]) {
+    const key = `activity/${account}/1/skill-screen/source/copy/0`;
+    await f.activity.batch([
+      f.activity.prepare("INSERT INTO skill_screen_states(account_id,generation,device_id,source_domain,state_id) VALUES(?,1,'device','source','copy')").bind(account),
+      f.activity.prepare("INSERT INTO skill_screen_objects VALUES(?,1,'device','source','copy',0,?,1,0,NULL)").bind(account, key),
+    ]);
+    await f.bucket.put(key, "ENCRYPTED_ROWS");
+  }
   await f.bucket.put("activity/account-a/1/unreferenced", "PRIVATE_ORPHAN");
   await f.bucket.put("activity/account-b/1/unreferenced", "OTHER_ACCOUNT");
   // When the owning Google session explicitly erases its remote data.
@@ -29,6 +37,16 @@ test("remote erasure revokes access before clearing tenant data and preserves Go
   assert.equal((await f.activity.prepare("SELECT state FROM tenant_fences WHERE account_id='account-a'").first()).state, "closed");
   assert.equal(await f.activity.prepare("SELECT 1 FROM session_facts WHERE account_id='account-a'").first(), null);
   assert.notEqual(await f.activity.prepare("SELECT 1 FROM session_facts WHERE account_id='account-b'").first(), null);
+  for (const table of ["skill_screen_states", "skill_screen_objects"]) {
+    assert.deepEqual((await f.activity.prepare(`SELECT account_id FROM ${table}`).all()).results, [{ account_id: "account-b" }], table);
+  }
+  assert.equal(await f.bucket.head("activity/account-a/1/skill-screen/source/copy/0"), null);
+  assert.notEqual(await f.bucket.head("activity/account-b/1/skill-screen/source/copy/0"), null);
+  // A fill that was under way cannot write for the closed account any more.
+  await assert.rejects(f.activity.prepare(`INSERT INTO skill_screen_objects
+    VALUES('account-a',1,'device','source','late',0,'late',1,0,NULL)`).run(), /tenant_fenced/);
+  await assert.rejects(f.activity.prepare(`INSERT INTO skill_screen_states(account_id,generation,device_id,source_domain)
+    VALUES('account-a',1,'device','source')`).run(), /tenant_fenced/);
   assert.equal((await f.bucket.list({ prefix: "private-skills/account-a/" })).objects.length, 0);
   assert.equal(await f.bucket.head("activity/account-a/1/unreferenced"), null);
   assert.notEqual(await f.bucket.head("activity/account-b/1/unreferenced"), null);
