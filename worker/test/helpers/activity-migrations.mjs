@@ -156,7 +156,7 @@ export const ref = begin => ({
   deviceId: begin.deviceId, sourceDomain: begin.sourceDomain,
   generation: begin.generation, snapshotId: begin.snapshotId,
 });
-export async function snapshot(f, documents, { cut = 0, snapshotId = "snapshot-1", ...options } = {}) {
+export async function snapshot(f, documents, { cut = 0, snapshotId = "snapshot-1", batchPrefix = snapshotId, ...options } = {}) {
   const { packet } = await import("./activity-content.mjs");
   const summary = (await f.send("summary", documents.flatMap(document => document.rows))).body;
   const begin = {
@@ -169,7 +169,7 @@ export async function snapshot(f, documents, { cut = 0, snapshotId = "snapshot-1
   await f.consent(begin);
   const packets = [];
   for (const [index, document] of documents.entries()) {
-    const p = await packet(document, { through: cut, batchId: `${snapshotId}-page-${index}` });
+    const p = await packet(document, { through: cut, batchId: `${batchPrefix}-page-${index}` });
     p.uploads = p.uploads.map(upload => ({
       ...upload, deviceId: begin.deviceId, sourceDomain: begin.sourceDomain,
       generation: begin.generation, consentVersion: begin.consentVersion,

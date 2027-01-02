@@ -53,6 +53,8 @@ const PAGE_READERS = 6;
 export async function readMigrationRun(
   env: ContentEnv, principal: IngestPrincipal, begin: MigrationBegin, pages: readonly MigrationPage[],
   readOnly = false, progress?: () => Promise<void>,
+  // Applied to each row as its page is read, so that a long run holds only what the caller will use.
+  keep: (row: ContentRow) => ContentRow | null = row => row,
 ) {
   const consent = await authorizeMigration(env, principal, begin, readOnly);
   const retained = async () => {
@@ -98,7 +100,12 @@ export async function readMigrationRun(
           await progress?.();
           return value;
         }, readOnly)));
-    for (const document of documents) rows.push(...document.rows);
+    for (const document of documents) {
+      for (const row of document.rows) {
+        const kept = keep(row);
+        if (kept !== null) rows.push(kept);
+      }
+    }
   }
   const after = await retained();
   if (pages.some(page => after.get(page.batchId)?.some(
