@@ -14,7 +14,7 @@ import { NegotiatingTransport, ResponseCache, protocolFetch } from "./protocol.j
 import { CallToolResultSchema, ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { parse } from "yaml";
 import { z } from "zod";
-import { excerpt, type SearchDocument } from "../../shared/dist/search/skill-search.js";
+import { excerpt, frontmatterWhenToUse, type SearchDocument } from "../../shared/dist/search/skill-search.js";
 
 import { selectSkills, providerSetupHint, providerSettings } from "../../shared/dist/search/agent.js";
 
@@ -163,7 +163,7 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
     if ((mode === "automatic" || mode === "discovery") && !query?.trim()) throw new Error("Automatic discovery requires a subject; do not enumerate the whole catalog");
     let meta: Metadata | undefined = commit ? { commit } : undefined;
     const { matches, configured } = await selectSkills({ settings: providerSettings(process.env), query, mode, candidates: async () => {
-      const documents: SearchDocument[] = [];
+      const documents: (SearchDocument & { whenToUse: string | undefined })[] = [];
       let cursor: string | undefined;
       const cursors = new Set<string>();
       let pages = 0;
@@ -178,7 +178,7 @@ export function createCodexBridge(client: Client, origin: string, events?: Skill
         for (const raw of result.skills) {
           const entry = validateEntry(raw);
           const keywords = Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((word): word is string => typeof word === "string") : [];
-          documents.push({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description, keywords,
+          documents.push({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description, keywords, whenToUse: frontmatterWhenToUse(entry.frontmatter),
             automatic: entry.frontmatter["disable-model-invocation"] !== true,
             digest: entry.resources.find(file => file.uri === entry.uri)!.digest });
         }

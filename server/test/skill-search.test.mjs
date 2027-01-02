@@ -61,6 +61,34 @@ test("provider selection preserves exact identities and respects invocation poli
   assert.equal(requests, before, "invalid discovery does not enumerate the upstream catalog");
 });
 
+test("self-hosted search sends when_to_use to the provider and keeps its answer shape", async t => {
+  const value = "결제 코드 ".repeat(120).trim();
+  const entries = [make("a", "with-value"), make("a", "without"), make("a", "blank")];
+  entries[0].frontmatter.when_to_use = value;
+  entries[2].frontmatter.when_to_use = "";
+  const server = createCodexBridge({ request: async () => ({ skills: entries }) }, "fixture", undefined, true);
+  const client = new Client({ name: "when-to-use-test", version: "1" });
+  const [front, back] = InMemoryTransport.createLinkedPair();
+  await server.connect(back); await client.connect(front);
+  const previousFetch = globalThis.fetch;
+  t.after(async () => { globalThis.fetch = previousFetch; await client.close(); await server.close(); });
+  let offered;
+  globalThis.fetch = (url, options) => {
+    offered = JSON.parse(JSON.parse(options.body).messages.at(-1).content).candidates;
+    return previousFetch(url, options);
+  };
+  const response = await client.callTool({ name: "search_skills", arguments: { query: "anything", mode: "discovery" } });
+  assert.ok(!response.isError, JSON.stringify(response));
+  const description = "Inspect a proposed evaluation";
+  assert.deepEqual(offered, [
+    { id: 0, name: "with-value", description, automatic: true, when_to_use: [...value].slice(0, 500).join("") },
+    { id: 1, name: "without", description, automatic: true }, { id: 2, name: "blank", description, automatic: true },
+  ]);
+  const { skills } = JSON.parse(response.content[0].text);
+  assert.equal(skills.length, 3);
+  for (const skill of skills) assert.deepEqual(Object.keys(skill).sort(), ["description", "digest", "invocation", "name", "uri"]);
+});
+
 test("a server ignoring an explicitly selected commit cannot silently supply current content", async t => {
   const entry = make("team", "inspect");
   const server = createCodexBridge({

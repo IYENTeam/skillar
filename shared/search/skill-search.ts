@@ -8,6 +8,12 @@ export type SearchDocument = {
 };
 
 export type SearchMode = "legacy" | "automatic" | "explicit" | "discovery";
+/** The SKILL.md front matter value, or undefined when it is missing, blank or not text. */
+export function frontmatterWhenToUse(frontmatter: Record<string, unknown>): string | undefined {
+  const value = frontmatter.when_to_use ?? frontmatter["when-to-use"];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
 const compareUri = (a: SearchDocument, b: SearchDocument) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0;
 const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const stopwords = new Set("a an the and or to of for in on with from by is are be it this that do please use using when how me my can could would should not only then after before need want help 해줘 해주세요 알려줘 작성해줘 만들어줘 확인해줘 검토해줘 필요 없어 있습니다 합니다 작업 사용 통해 대한 위한 관련 현재 다음 먼저 실제 하나 것 수 및 또는 하고 그리고 방법".split(" "));

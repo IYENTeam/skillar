@@ -1,5 +1,5 @@
 import { hasSearchProvider, selectSkills, type ProviderSettings } from "../../shared/search/agent.ts";
-import { excerpt, type SearchMode } from "../../shared/search/skill-search.ts";
+import { excerpt, frontmatterWhenToUse, type SearchMode } from "../../shared/search/skill-search.ts";
 import { canonicalUri, manifestDigest, readDirectory, readResource, readSnapshot, resolveAlias } from "./release-reader.ts";
 import { assertCommit, ReleaseError } from "./r2-objects.ts";
 
@@ -47,7 +47,7 @@ export async function skillRead(bucket: R2Bucket, name: string, input: unknown, 
     }
     const snapshot = await readSnapshot(bucket, pin);
     const { matches } = await selectSkills({ settings, signal, query: query as string | undefined, mode: mode as SearchMode,
-      candidates: () => snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description,
+      candidates: () => snapshot.inventory.skills.map(entry => ({ uri: entry.uri, name: entry.frontmatter.name, description: entry.frontmatter.description, whenToUse: frontmatterWhenToUse(entry.frontmatter),
       keywords: Array.isArray(entry.frontmatter.keywords) ? entry.frontmatter.keywords.filter((s): s is string => typeof s === "string") : [],
       automatic: entry.frontmatter["disable-model-invocation"] !== true, digest: entry.resources.find(file => file.uri === entry.uri)!.digest })),
     });

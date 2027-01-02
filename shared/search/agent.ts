@@ -47,7 +47,20 @@ export type ProviderDiagnostic = {
 } & ({ outcome: "success"; answer?: "fence" | "prose"; discoveryFallback?: true } |
   { outcome: "failure"; stage: ProviderStage; detail?: string });
 
-type Metadata = { name: string; description: string; automatic: boolean };
+type Metadata = { name: string; description: string; automatic: boolean; whenToUse?: string | undefined };
+
+const maxCandidateBytes = 512_000;
+const maxWhenToUseCodePoints = 500;
+
+/** Without usable when_to_use values the text is exactly what it was before the field existed. */
+function candidateData(query: string, mode: string, eligible: readonly Metadata[], includeWhenToUse: boolean): string {
+  return JSON.stringify({ query, mode, candidates: eligible.map(({ name, description, automatic, whenToUse }, id) => ({
+    id, name, description, automatic,
+    // Two UTF-16 units per code point at most, so only that prefix needs splitting.
+    ...(includeWhenToUse && whenToUse?.trim() ? { when_to_use:
+      Array.from(whenToUse.slice(0, maxWhenToUseCodePoints * 2)).slice(0, maxWhenToUseCodePoints).join("") } : {}),
+  })) });
+}
 
 export function searchEndpoint(baseURL: string, publicOnly = false): string {
   let url: URL;
@@ -146,9 +159,10 @@ export async function selectSkills<T extends Metadata>(options: {
   const endpoint = searchEndpoint(baseURL, options.publicOnly);
   const eligible = (await options.candidates()).filter(item => options.mode !== "automatic" || item.automatic);
   if (!eligible.length && !options.discovery) return { configured: true, matches: [] };
-  const data = JSON.stringify({ query: options.query ?? "", mode: options.mode,
-    candidates: eligible.map(({ name, description, automatic }, id) => ({ id, name, description, automatic })) });
-  if (new TextEncoder().encode(data).length > 512_000) throw new SearchProviderError("Search candidate metadata exceeds the provider request limit");
+  const tooLarge = (text: string) => new TextEncoder().encode(text).length > maxCandidateBytes;
+  let data = candidateData(options.query ?? "", options.mode, eligible, true);
+  if (tooLarge(data)) data = candidateData(options.query ?? "", options.mode, eligible, false);
+  if (tooLarge(data)) throw new SearchProviderError("Search candidate metadata exceeds the provider request limit");
   const start = Date.now();
   const deadline = start + providerTimeoutMs;
   const report = options.onProviderDiagnostic;
@@ -275,7 +289,8 @@ export async function selectSkills<T extends Metadata>(options: {
 }
 
 export async function selectPrivateSkills<T extends {
-  uri: string; name: string; description: string; invocation: "automatic" | "explicit"; digest: string;
+  uri: string; name: string; description: string; whenToUse?: string | undefined;
+  invocation: "automatic" | "explicit"; digest: string;
 }>(options: {
   settings: ProviderSettings | undefined;
   input: { query?: string; mode: "discovery" | "automatic" | "explicit"; offset: number; limit: number };
@@ -297,7 +312,7 @@ export async function selectPrivateSkills<T extends {
     candidates: async () => {
       offered = await options.candidates();
       return offered.map(candidate => ({ name: candidate.name, description: candidate.description,
-        automatic: candidate.invocation === "automatic", candidate }));
+        whenToUse: candidate.whenToUse, automatic: candidate.invocation === "automatic", candidate }));
     },
   });
   const seen = new Set<string>();

@@ -1,5 +1,6 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { frontmatterWhenToUse } from "./search/skill-search.ts";
 
 export const BODY_HEAD_MAX = 600;
 const recordSchema = z.record(z.string(), z.unknown());
@@ -87,7 +88,7 @@ export function extractFields(frontmatter: Record<string, unknown>, body: string
   if (frontmatter["allowed-tools"] !== undefined && typeof frontmatter["allowed-tools"] !== "string") return null;
   if (metadata !== undefined && (!metadata || typeof metadata !== "object" || Array.isArray(metadata) ||
       Object.values(metadata).some(value => typeof value !== "string"))) return null;
-  const whenRaw = frontmatter.when_to_use ?? frontmatter["when-to-use"];
+  const whenToUse = frontmatterWhenToUse(frontmatter);
   const group = explicitGroup(frontmatter.group);
   return {
     name, description, tags: stringList(frontmatter.tags),
@@ -95,7 +96,7 @@ export function extractFields(frontmatter: Record<string, unknown>, body: string
     invocation: frontmatter["disable-model-invocation"] === true ||
       frontmatter["disable-model-invocation"] === "true" ? "explicit" : "automatic",
     bodyHead: bodyHead(body),
-    ...(typeof whenRaw === "string" && whenRaw.trim() ? { whenToUse: whenRaw.trim() } : {}),
+    ...(whenToUse === undefined ? {} : { whenToUse }),
     ...(group === undefined ? {} : { group }),
   };
 }
