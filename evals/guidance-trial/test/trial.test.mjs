@@ -120,6 +120,10 @@ test("the reply shape is checked against the server before a round", async t => 
   await checkShape({ upstream: mcp.url, token });
   const listed = await candidates({ upstream: mcp.url, token });
   assert.deepEqual([listed.length, listed[0].count, listed[0].has_skill], [24, 2, true]);
+  // Each task is searched with its own words, not with another task's.
+  const asked = mcp.state.queries.slice(-24);
+  assert.deepEqual(asked.map(query => [query.current_task, query.next_action]), tasks.map(task => [task.prompt, task.next]));
+  assert.equal(new Set(tasks.map(task => task.next)).size, 24);
   mcp.state.single = true;
   await assert.rejects(checkShape({ upstream: mcp.url, token }), /does not get the candidate list \(one recommendation\)/);
 });
@@ -143,6 +147,9 @@ test("limits: the ceiling and a gain below 20 points", () => {
   const one = summarize(all({ new: 36, old: 0 }, { searches: [{ ms: 1, bytes: 1, failed: false, shape: "candidates", candidates: 1, bodies: 0 }] }));
   assert.equal(one.complete, true);
   assert.equal(one.choosing.new.note, "고르기는 확인 못 함");
+  const silent = summarize(all({ new: 36, old: 0 }, { searches: [], seen_skills: [] }));
+  assert.deepEqual(silent.without_search, { old: 72, new: 72 });
+  assert.deepEqual([silent.candidate_counts.new, silent.criteria[5].no_candidates_done.new.runs], [{}, 0]);
   const absent = summarize(all({ new: 36, old: 0 }, { seen_skills: [] }));
   assert.deepEqual(absent.criteria[4].fitting_not_returned, { old: 36, new: 36 });
   assert.equal(absent.criteria[4].met, false);

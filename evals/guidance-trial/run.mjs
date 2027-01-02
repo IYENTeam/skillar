@@ -33,7 +33,7 @@ export async function searchFor(task, { upstream, token }) {
   const reply = await fetch(upstream, { method: "POST", redirect: "error", headers: { authorization: `Bearer ${token}`,
     "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_skills",
-      arguments: { current_task: task.prompt, next_action: "릴리스 노트를 쓴다" } } }) });
+      arguments: { current_task: task.prompt, next_action: task.next } } }) });
   const text = await reply.text();
   if (!reply.ok) throw new Error(`MCP server answered ${reply.status}`);
   return JSON.parse(text.split(/\r?\n/).filter(line => line.startsWith("data:")).at(-1)?.slice(5) ?? text).result;

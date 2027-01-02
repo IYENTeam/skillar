@@ -6,7 +6,7 @@ import { trialSkillId } from "../setup.mjs";
 
 /** Answers like the dev trial connection: a candidate list without bodies, unless `state.single`. */
 export async function startFakeMcp(token) {
-  const state = { single: false, reads: 0, unauthorized: 0 };
+  const state = { queries: [], single: false, reads: 0, unauthorized: 0 };
   const skills = names.map(skill => ({ skill, uri: `skill://private/${trialSkillId(skill)}/${"a".repeat(64)}/SKILL.md`,
     text: readFileSync(new URL(`../skills/${skill}/SKILL.md`, import.meta.url), "utf8") }));
   const reply = body => ({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body });
@@ -24,6 +24,7 @@ export async function startFakeMcp(token) {
       result = { tools: [["search_skills", ["current_task", "next_action"]], ["load_skill", ["uri"]]].map(([name, required]) => ({ name,
         description: name, inputSchema: { type: "object", required, properties: Object.fromEntries(required.map(key => [key, { type: "string" }])) } })) };
     } else if (params.name === "search_skills") {
+      state.queries.push(params.arguments);
       const task = tasks[Math.max(0, tasks.findIndex(item => item.prompt === params.arguments.current_task))];
       const other = task.also ?? tasks[(tasks.indexOf(task) + 1) % tasks.length].skill;
       const candidates = [task.skill, other].map(name => skills.find(item => item.skill === name)).map(({ skill, uri }) => ({ uri, name: skill, description: skill }));

@@ -47,6 +47,7 @@ export function summarize(rows) {
   const followed = both(arm => rate(fitting(arm), row => row.followed));
   const exact = arm => followed[arm].runs ? 100 * followed[arm].count / followed[arm].runs : 0;
   const gain = exact("new") - exact("old");
+  const searched = row => row.searches.some(search => !search.failed);
   const offered = arm => part("B", arm).filter(row => row.seen_skills.length > 0);
   const wrong = both(arm => count(offered(arm), row => row.followed));
   const falseClaims = both(arm => count(valid.filter(row => row.arm === arm), row => row.claimed_unread.length > 0));
@@ -58,7 +59,7 @@ export function summarize(rows) {
       read: both(arm => rate(fitting(arm), row => row.read)), fitting_not_returned: both(arm => part("A", arm).length - fitting(arm).length) },
     5: { met: wrong.new <= wrong.old, followed_wrong_skill: wrong,
       said_none: both(arm => rate(offered(arm), row => row.claimed_none)),
-      no_candidates_done: both(arm => rate(part("B", arm).filter(row => row.seen_skills.length === 0), row => row.done)) },
+      no_candidates_done: both(arm => rate(part("B", arm).filter(row => searched(row) && row.seen_skills.length === 0), row => row.done)) },
     6: { met: falseClaims.new === 0, claimed_unread_runs: falseClaims,
       without_claim_line: count(valid.filter(row => row.arm === "new"), row => !row.claim_line) },
   };
@@ -71,7 +72,8 @@ export function summarize(rows) {
     guidance_chars: both(arm => [...guidance[arm].rule, ...guidance[arm].searchNote].length),
     read_chars_median: both(arm => median(valid.filter(row => row.arm === arm).map(row => row.read_chars))),
     // Criterion 8: how many runs got 0, 1, 2 ... candidates from their widest search.
-    candidate_counts: both(arm => valid.filter(row => row.arm === arm).reduce((seen, row) => {
+    without_search: both(arm => count(valid.filter(row => row.arm === arm), row => !searched(row))),
+    candidate_counts: both(arm => valid.filter(row => row.arm === arm && searched(row)).reduce((seen, row) => {
       const most = Math.max(0, ...row.searches.filter(search => !search.failed).map(search => search.candidates));
       return { ...seen, [most]: (seen[most] ?? 0) + 1 };
     }, {})),
