@@ -114,10 +114,7 @@ export async function commitRuntime(
   return { sequence: commit.sequence, sourceCut: commit.sourceCut, contentHash: commit.contentHash };
 }
 
-/**
- * The newest snapshot that can still be read. null: none was ever committed, so one may still arrive.
- * `gone`: some were committed and none is left.
- */
+/** The newest snapshot that can still be read, or null. */
 export async function latestRuntimeRevision(
   env: ContentEnv, principal: IngestPrincipal, sourceDomain: string,
   options: { readonly now?: () => number } = {},
@@ -135,10 +132,20 @@ export async function latestRuntimeRevision(
       if (!(error instanceof RuntimeError && error.code === "runtime_missing")) throw error;
     }
   }
+  return null;
+}
+
+/**
+ * Why a source with no readable snapshot has none. null: none was ever committed, so one may still arrive.
+ */
+export async function goneRuntime(
+  env: ContentEnv, principal: IngestPrincipal, sourceDomain: string, nowMs = Date.now(),
+): Promise<"expired" | "removed" | null> {
+  reader(principal);
   const newest = await findRuntime(env.ACTIVITY, principal, sourceDomain);
   if (newest === null) return null;
   const consent = await permission(env, principal, runtimeCommit(newest), true);
-  return { gone: pastRetention(consent, newest, now) ? "expired" as const : "removed" as const };
+  return pastRetention(consent, newest, nowMs) ? "expired" : "removed";
 }
 
 export async function readRuntimeContext(

@@ -12,7 +12,7 @@ import {
 } from "./report-store.ts";
 import { ReportError, reportIdentity, reportJobSchema, reportPrincipal } from "./report-types.ts";
 import type { ReportEnv, ReportJob, ReportParams } from "./report-types.ts";
-import { latestRuntimeRevision } from "./runtime-api.ts";
+import { goneRuntime, latestRuntimeRevision } from "./runtime-api.ts";
 
 async function ensureWorkflow(env: ReportEnv, job: ReportJob) {
   if (!env.REPORT_FLOW) throw new ReportError("report_unavailable", 503);
@@ -92,8 +92,11 @@ export async function startReport(env: ReportEnv, principal: IngestPrincipal, in
   if (allowed.status === "rejected") throw allowed.reason;
   if (latest.status === "rejected") throw latest.reason;
   const runtime = latest.value;
-  if (runtime === null) throw new ReportError("report_pending", 503);
-  if ("gone" in runtime) throw new ReportError(runtime.gone === "expired" ? REPORT_EXPIRED : REPORT_REMOVED, 410);
+  if (runtime === null) {
+    const gone = await goneRuntime(env, principal, request.sourceDomain);
+    if (gone === null) throw new ReportError("report_pending", 503);
+    throw new ReportError(gone === "expired" ? REPORT_EXPIRED : REPORT_REMOVED, 410);
+  }
   const same = await findSameReport(env, principal, request, runtime);
   if (same !== null) {
     const status = await statusOf(env, principal, same);
