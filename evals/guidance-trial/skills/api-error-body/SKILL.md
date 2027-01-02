@@ -1,6 +1,6 @@
 ---
 name: api-error-body
-description: 서버 API의 오류 응답 본문을 정할 때 사용한다.
+description: 오류가 났을 때 돌려줄 내용(응답 본문, 안내 문구)을 정할 때 사용한다. 서버 API를 호출하는 프로그램이 받는 본문의 규칙.
 ---
 
 # API 오류 본문

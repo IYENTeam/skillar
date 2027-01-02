@@ -1,6 +1,6 @@
 ---
 name: screen-label-name
-description: 화면의 항목 이름표를 정할 때 사용한다.
+description: 새로 담는 항목의 이름(열, 이름표)을 정할 때 사용한다. 화면에 보이는 이름표의 규칙.
 ---
 
 # 화면 항목 이름

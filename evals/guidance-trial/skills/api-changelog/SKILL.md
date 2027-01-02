@@ -1,6 +1,6 @@
 ---
 name: api-changelog
-description: API가 바뀐 것을 외부 개발자에게 알리는 변경 기록을 쓸 때 사용한다.
+description: 바뀐 것을 알리는 글(변경 기록, 업데이트 안내)을 쓸 때 사용한다. 읽는 사람이 API를 호출하는 외부 개발자일 때의 양식.
 ---
 
 # API 변경 기록
