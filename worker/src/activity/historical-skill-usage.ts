@@ -65,6 +65,29 @@ export async function projectPendingHistoricalSkillUsage(env: ContentEnv): Promi
   }
 }
 
+/** 집계에 쓰는 값만 남긴다. 한 출처의 이벤트 본문을 모두 들고 있으면 Worker 메모리 한도를 넘는다(IYEN-465).
+ *  다른 종류의 이벤트 행도 남긴다. 같은 키의 앞선 행을 대신하고, 세션 삭제가 session_id로 찾는다. */
+export function usageRow(row: ContentRow): ContentRow | null {
+  if (row.table === "sessions") return row;
+  if (row.table !== "events") return null;
+  if (row.values === null) return row;
+  return { ...row, values: { ...row.values, text: null, data_json: usageData(row.values.kind, row.values.data_json) } };
+}
+
+/** skillUsageDeltas가 data_json에서 읽는 것은 load의 uri와 search 후보의 uri뿐이다. */
+function usageData(kind: unknown, json: unknown): string {
+  if ((kind !== "load" && kind !== "search") || typeof json !== "string") return "{}";
+  try {
+    const data = JSON.parse(json) as { uri?: unknown; candidates?: unknown } | null;
+    if (kind === "load") return JSON.stringify({ uri: data?.uri });
+    const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+    return JSON.stringify({ candidates: candidates.map(item => ({ uri: (item as { uri?: unknown } | null)?.uri })) });
+  } catch (error) {
+    if (error instanceof SyntaxError) return "{}";
+    throw error;
+  }
+}
+
 async function projectSource(env: ContentEnv, source: z.infer<typeof sourceSchema>): Promise<number> {
   const { account_id: accountId, generation, device_id: deviceId, source_domain: sourceDomain } = source;
   const identity = [accountId, generation, deviceId, sourceDomain] as const;
@@ -95,7 +118,7 @@ async function projectSource(env: ContentEnv, source: z.infer<typeof sourceSchem
   // 스냅샷 단위로 읽어 D1 호출 수가 페이지 수에 따라 늘지 않게 한다(Worker 호출당 한도).
   for (const { beginJson, pages } of snapshots.values()) {
     const begin = migrationBeginSchema.parse(JSON.parse(beginJson));
-    for (const row of await readMigrationRun(env, principal, begin, pages, true)) {
+    for (const row of await readMigrationRun(env, principal, begin, pages, true, undefined, usageRow)) {
       if (row.table === "events") events.set(row.key, row);
       else if (row.table === "sessions") sessions.set(row.key, row);
     }
