@@ -16,6 +16,7 @@ import { ReportError, reportPrincipal } from "./report-types.ts";
 import type { ReportEnv, ReportJob, ReportParams } from "./report-types.ts";
 import { readRuntimeContext } from "./runtime-api.ts";
 import { findRuntime, runtimeCommit } from "./runtime-store.ts";
+import { loadScreenRows } from "./skill-screen-state.ts";
 import type { IngestPrincipal } from "./types.ts";
 
 /** Known reasons end a report; anything else is worth another attempt. */
@@ -74,35 +75,47 @@ async function runClaimed(env: ReportEnv, principal: IngestPrincipal, claimed: r
     });
     if (runtime.sourceSequence !== first.input_sequence || runtime.sourceCut !== first.input_cut ||
         runtime.capturedAtMs !== first.input_runtime_captured_at) throw new ReportError("source_gap");
-    const snapshot = await loadFactRows(env, principal, request, [...requests.values()].map(item => item.query),
-      revisionOf(first), Math.min(...open.map(job => job.created_at)), budget, progress);
-    await each(open, async claim => {
-      const own = requests.get(claim);
-      if (own === undefined) throw new ReportError("report_integrity");
-      await keep(open, true);
-      const rows = snapshot.rows(own.query);
-      const input = keptInput(own, snapshot.history ? rows : withEventSessions(own.query, rows),
-        snapshot.expiredThroughMs, runtime);
-      const job = await boundReportExpiry(env, principal, claim, Math.min(snapshot.expiresAt, runtimeExpiry));
-      const payload = executeReport(own, input.rows, runtime.context, job.created_at);
-      const document = {
-        generatedAt: job.created_at,
-        inputRevision: { ...revisionOf(job), runtimeSequence: job.input_runtime_sequence },
-        analysisVersion: job.analysis_version,
-        coverage: input.expired ? { ...snapshot.coverage, complete: false, expired: true } : snapshot.coverage,
-        sourceCapturedAt: job.input_runtime_captured_at, sourceReceivedAt: runtime.receivedAtMs, pending: false, payload,
-      };
-      let result;
-      try { result = await writeReportResult(env, principal, job, document, budget, progress); } catch (error) {
-        if (claimed.length === 1 || !(error instanceof ReportError) || error.code !== "report_pressure") throw error;
-        // The other reports of this run used a part of the calls. After this attempt it runs alone, with all of them.
-        await releaseReport(env, principal, claim);
-        close(claim);
-        return;
-      }
-      await completeReport(env, principal, job, result);
-      close(claim);
+    const asOf = Math.min(...open.map(job => job.created_at));
+    // The skill screen has rows of its own and does not wait for the source. A text filter needs the texts, which they lack.
+    const screens = open.filter(job => {
+      const query = requests.get(job)?.query;
+      return query?.kind === "skill-screen" && query.filter.q === undefined;
     });
+    const kept = screens.length === 0 ? null :
+      await loadScreenRows(env, principal, request, revisionOf(first), asOf, budget, progress);
+    if (kept !== null) await finish(screens, kept);
+    if (open.length === 0) return;
+    await finish(open, await loadFactRows(env, principal, request, open.map(job => requests.get(job)!.query),
+      revisionOf(first), asOf, budget, progress));
+    async function finish(jobs: readonly ReportJob[], snapshot: NonNullable<typeof kept> | Awaited<ReturnType<typeof loadFactRows>>) {
+      await each(jobs, async claim => {
+        const own = requests.get(claim);
+        if (own === undefined) throw new ReportError("report_integrity");
+        await keep(open, true);
+        const rows = snapshot.rows(own.query);
+        const input = keptInput(own, snapshot.history ? rows : withEventSessions(own.query, rows),
+          snapshot.expiredThroughMs, runtime);
+        const job = await boundReportExpiry(env, principal, claim, Math.min(snapshot.expiresAt, runtimeExpiry));
+        const payload = executeReport(own, input.rows, runtime.context, job.created_at);
+        const document = {
+          generatedAt: job.created_at,
+          inputRevision: { ...revisionOf(job), runtimeSequence: job.input_runtime_sequence },
+          analysisVersion: job.analysis_version,
+          coverage: input.expired ? { ...snapshot.coverage, complete: false, expired: true } : snapshot.coverage,
+          sourceCapturedAt: job.input_runtime_captured_at, sourceReceivedAt: runtime.receivedAtMs, pending: false, payload,
+        };
+        let result;
+        try { result = await writeReportResult(env, principal, job, document, budget, progress); } catch (error) {
+          if (claimed.length === 1 || !(error instanceof ReportError) || error.code !== "report_pressure") throw error;
+          // The other reports of this run used a part of the calls. After this attempt it runs alone, with all of them.
+          await releaseReport(env, principal, claim);
+          close(claim);
+          return;
+        }
+        await completeReport(env, principal, job, result);
+        close(claim);
+      });
+    }
   } catch (error) {
     const reason = reasonOf(error);
     if (reason !== null) {

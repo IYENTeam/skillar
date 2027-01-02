@@ -145,6 +145,27 @@ filter. Consent and the tenant fence are checked again after R2 reads. Uploads
 without accepted receipts and snapshot pages are never CDC batches. A metadata-only
 receipt in the interval fails closed instead of being silently skipped.
 
+## Stored rows of the skill screen
+
+The skill screen (`skill-screen` report) does not read the whole source when it opens. Every two minutes the scheduled
+run folds new batches into a copy of the few columns this screen reads: sessions, requests, candidates, read versions
+and skill names. Prompts, search texts, arguments, error messages and paths are not in it. The one exception is the
+fixed opening of an automated first prompt, which decides whether the session is hidden. The copy is gzipped and
+encrypted with the account key in R2 under `activity/<account>/<generation>/skill-screen/`. D1 holds only its place,
+the last batch in it and retention times (`skill_screen_states`, `skill_screen_objects`).
+
+A report reads the copy and the batches after it, then runs the same calculation as before. It reads the source in full
+when there is no finished copy, when the copy does not fit the asked revision, snapshot or version, when it cannot be
+opened, or when the filter has a text. An unfinished copy is never an answer.
+
+Each row remembers the batch that wrote it last, so retention leaves out the same rows as a full read. A purge marks the
+copy in the same transaction. The copy is rewritten within about an hour of an expiry, and replaced objects are deleted
+30 minutes after the switch, both by the scheduled run. Account deletion removes the rows and objects. Disconnecting a
+device or withdrawing its grant removes its copy in the next runs. Raise the revision in `SCREEN_ROWS_VERSION` when the
+stored columns change; `ANALYSIS_VERSION` is already part of it.
+
+Apply `0020_skill_screen_states.sql` before deploying the activity Worker: reports of the new Worker read its tables.
+
 ## Keys
 
 `CONTENT_KEYRING` is a Worker secret containing JSON:

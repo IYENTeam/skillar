@@ -10,7 +10,7 @@ import { sweepPrivateSkills } from "../private-skills/retention.ts";
 
 // Ordered children before parents. Opaque late-PUT targets live outside this set.
 const contentTables = [
-  "report_objects", "report_jobs", "migration_pages", "migration_runs",
+  "report_objects", "report_jobs", "skill_screen_objects", "skill_screen_states", "migration_pages", "migration_runs",
   "runtime_contexts", "content_manifests", "content_uploads", "account_content_keys",
   "dashboard_eval_cases", "private_pack_versions", "private_pack_heads", "private_pack_jobs",
   "connector_commands", "dispatch_outbox", "jobs", "ingest_receipts",
@@ -20,7 +20,7 @@ const contentTables = [
   "account_event_outbox", "account_control_receipts", "account_changes", "account_heads", "historical_projection_blocks",
 ] as const;
 const objectTables = [
-  "content_uploads", "report_objects", "dashboard_eval_cases",
+  "content_uploads", "report_objects", "skill_screen_objects", "dashboard_eval_cases",
   "private_pack_jobs", "private_pack_versions", "connector_commands",
 ] as const;
 const optionsSchema = z.object({

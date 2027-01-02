@@ -12,7 +12,7 @@ import type { AnalysisRuntime } from "../../../shared/activity-runtime.ts";
  * once and each session goes through the same trace code; asking the whole store for each trace would walk all events
  * for every session.
  */
-export function skillScreen(store: Pick<FactStore, "sessions" | "skills">, rows: readonly ContentRow[], runtime: AnalysisRuntime, filter: Filter) {
+export function skillScreen(store: Pick<FactStore, "sessions">, rows: readonly ContentRow[], runtime: AnalysisRuntime, filter: Filter) {
   const sessions = store.sessions(filter);
   const all = factContext(rows, { runtime });
   const events = new Map<string, Event[]>(sessions.map(session => [session.id, []]));
@@ -31,7 +31,7 @@ export function skillScreen(store: Pick<FactStore, "sessions" | "skills">, rows:
     // One unreadable session must not take the others with it; the screen says that something is missing.
     try { observed.push(observeSession(session.id, trace(session.id))); } catch { partial = true; }
   }
-  const names = new Map(store.skills().map(skill => [skill.uri, skill.name]));
+  const names = new Map(all.table("skills").filter(skill => skill.removed_at === null).map(skill => [skill.uri, skill.name]));
   return summarizeSkillScreen({ sessions: sessions.length, observed, partial }, filter, names);
 }
 
