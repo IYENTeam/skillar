@@ -18,6 +18,8 @@ test("a large backfill is counted whole or not at all, once under overlapping ru
     const f = await fixture(t, { suffix: `
 import { projectPendingHistoricalSkillUsage } from "./src/activity/historical-skill-usage.ts";
 fixtureActions.usage=async env=>{await projectPendingHistoricalSkillUsage({...env,ACTIVITY_INGEST_ENABLED:"true"});return {};};
+// 겹친 실행은 요청 하나 안에서 만든다. 두 요청으로 보내면 느린 기계에서 뒤의 연결이 응답 없이 끊긴다.
+fixtureActions.overlap=async env=>{await Promise.all([fixtureActions.usage(env),fixtureActions.usage(env)]);return {};};
 ` }), now = Date.now();
     const empty = [{ schemaVersion: 2, rows: [] }];
     await publish(f, empty, { cut: 5, snapshotId: "initial", range: RANGE, backfill: null });
@@ -48,7 +50,7 @@ fixtureActions.usage=async env=>{await projectPendingHistoricalSkillUsage({...en
     assert.equal(await marked(begin.sourceDomain), 0);
     await f.bucket.put(object, bytes);
 
-    await Promise.all([f.send("usage", {}), f.send("usage", {})]);
+    assert.equal((await f.send("overlap", {})).status, 200);
     await f.send("usage", {});
     assert.deepEqual(await totals(begin.sourceDomain), { reads: LOADS, exposures: 0 });
     assert.equal(await marked(begin.sourceDomain), 1);
