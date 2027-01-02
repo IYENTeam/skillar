@@ -17,12 +17,16 @@ function heldBytes(row: ContentRow): number {
   return bytes;
 }
 
-/** These read only the session list: sessions, events and skills, and of an event's data only the keys below. */
-const LIST_KINDS = new Set<ActivityQuery["kind"]>(["sessions", "flow", "heatmap", "skill-week", "stats"]);
-const LIST_TABLES = new Set<ContentRow["table"]>(["sessions", "events", "skills"]);
+/** These read no event text and of an event's data only the keys below: the session list and the workflow list. */
+const LIST_KINDS = new Set<ActivityQuery["kind"]>(["sessions", "flow", "heatmap", "skill-week", "stats", "flows"]);
+const LIST_TABLES = new Set<ContentRow["table"]>(["sessions", "events", "skills", "flows", "flow_steps", "herdr_workspaces",
+  "herdr_panes", "pane_sessions", "workflow_specs", "load_candidates"]);
 /** What `shared/facts` reads from `data_json` for those kinds. Tool and model calls are only counted there. */
 const LIST_DATA = ["requestId", "operation", "status", "startedAt", "uri", "firstCandidateUri", "total", "candidates",
   "abstained", "query", "errorCode", "code", "tool", "resourceKind"];
+
+/** The skill list is the catalog alone. */
+const SKILL_TABLES = new Set<ContentRow["table"]>(["skills"]);
 
 /** Drop what a list report never reads, so that a long history fits into memory. */
 function listRow(row: ContentRow): ContentRow {
@@ -46,6 +50,7 @@ export function factSet(query: ActivityQuery) {
   const facts = new Map<string, ContentRow>();
   let held = 0;
   const list = LIST_KINDS.has(query.kind);
+  const tables = query.kind === "skills" ? SKILL_TABLES : list ? LIST_TABLES : null;
   const readable = ({ table, values }: ContentRow) => {
     if (sessionId === null || values === null) return true;
     if (table === "sessions") return values.id === sessionId;
@@ -53,7 +58,7 @@ export function factSet(query: ActivityQuery) {
   };
   return {
     apply(input: ContentRow) {
-      if (list && !LIST_TABLES.has(input.table)) return;
+      if (tables !== null && !tables.has(input.table)) return;
       const row = list ? listRow(input) : input;
       const key = `${row.table}\0${row.key}`, previous = facts.get(key);
       if (previous !== undefined) held -= heldBytes(previous);
@@ -76,7 +81,7 @@ export function factSet(query: ActivityQuery) {
 export function factSets(queries: readonly ActivityQuery[]) {
   const keyOf = (query: ActivityQuery) =>
     query.kind === "trace" || query.kind === "session-report" ? `session\0${query.sessionId}` :
-    LIST_KINDS.has(query.kind) ? "list" : "source";
+    LIST_KINDS.has(query.kind) ? "list" : query.kind === "skills" ? "skills" : "source";
   const sets = new Map<string, ReturnType<typeof factSet> | ReportError>();
   for (const query of queries) if (!sets.has(keyOf(query))) sets.set(keyOf(query), factSet(query));
   return {

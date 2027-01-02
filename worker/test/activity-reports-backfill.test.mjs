@@ -103,7 +103,7 @@ test("a list report holds only what it reads, and still fails when that is too m
     bundle: true, write: false, format: "esm", platform: "node",
   });
   const { factSet, executeReport } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`);
-  const now = Date.now(), rows = history(now), list = factSet({ kind: "stats", filter: {} }), all = factSet({ kind: "skills" });
+  const now = Date.now(), rows = history(now), list = factSet({ kind: "stats", filter: {} }), all = factSet({ kind: "skill-usage" });
   for (const row of rows) list.apply(row);
   assert.equal(list.rows().filter(row => row.table === "sessions").length, SESSIONS);
   assert.equal(list.rows().filter(row => row.table === "events").length, EVENTS);
@@ -129,7 +129,7 @@ test("a list report holds only what it reads, and still fails when that is too m
   for (const query of [{ kind: "stats", filter }, { kind: "sessions", filter: { ...filter, q: "none" } }, { kind: "sessions", filter },
     { kind: "flow", filter, unit: "search_requests" }, { kind: "flow", filter, unit: "load_requests" },
     { kind: "heatmap", filter, tz: "UTC", weekStart: 0, bucketHours: 4 }, { kind: "skill-week", filter: {} }]) {
-    const full = factSet({ kind: "skills" }), reduced = factSet(query);
+    const full = factSet({ kind: "skill-usage" }), reduced = factSet(query);
     for (const row of sample) { full.apply(row); reduced.apply(row); }
     const report = set => executeReport({ query, tz: "UTC" }, set.rows(), context, now);
     assert.deepEqual(report(reduced), report(full), query.kind);

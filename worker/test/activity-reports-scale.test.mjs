@@ -188,7 +188,7 @@ test("holding only a session's rows gives the same reports as holding every row"
   let reports = 0, turns = 0, pending = 0;
   for (let round = 0; round < 150; round++) {
     const changes = Array.from({ length: 20 + next(120) }, (_, index) => change(index + 1));
-    const all = factSet({ kind: "skills" });
+    const all = factSet({ kind: "skill-usage" });
     for (const item of changes) all.apply(item);
     for (const sessionId of sessions) for (const selection of [{ kind: "trace", sessionId }, sessionReport(sessionId)]) {
       const own = factSet(selection);
@@ -222,7 +222,7 @@ test("a source-wide report with too much content fails with the reason, a sessio
   assert.throws(() => fill({ kind: "stats", filter: {} }), { code: "report_pressure" });
   assert.equal(fill({ kind: "trace", sessionId: "s5" }), 1);
   // Replacing one row many times holds it once.
-  const same = factSet({ kind: "skills" });
+  const same = factSet({ kind: "skill-usage" });
   for (const item of events) same.apply({ ...item, key: "one" });
   assert.equal(same.rows().length, 1);
 });
