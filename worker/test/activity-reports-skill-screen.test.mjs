@@ -108,3 +108,24 @@ test("a skill-screen report over expired records says so and an empty one has no
   assert.equal(report.coverage.expired, true);
   assert.deepEqual([report.payload.sessions, report.payload.loads, report.payload.skills], [0, 0, []]);
 });
+
+test("a session whose trace fails makes the report partial and keeps the other sessions", { timeout: 60000 }, async t => {
+  const f = await fixture(t), now = Date.now();
+  const begin = await publish(f, [document([clock])]);
+  await ingest(f, begin, [
+    skill,
+    session("kept-a", now - DAY), session("broken", now - DAY + 1), session("kept-b", now - DAY + 2),
+    event("a1", "kept-a", now - DAY, "search", { traceId: "t1", candidates: [{ uri }] }),
+    event("a2", "kept-a", now - DAY + 1, "load", { manifestDigest: "sha256:aaaa1111" }, { skill_uri: uri }),
+    // 세션 목록은 이 세션을 읽지만, 문자열로 바꿀 수 없는 요청 번호 때문에 trace 계산이 던진다.
+    event("x1", "broken", now - DAY, "load", {}, { skill_uri: other }),
+    event("x2", "broken", now - DAY + 1, "skill_request", { requestId: { toString: null }, operation: "load", status: "succeeded" }),
+    event("b1", "kept-b", now - DAY, "load", {}, { skill_uri: uri }),
+  ]);
+  await runtime(f, { ...begin, cut: 2 }, {});
+
+  const { payload } = await value(f, begin, { kind: "skill-screen", filter: {} });
+  assert.deepEqual([payload.partial, payload.measured, payload.sessions, payload.searches, payload.loads], [true, true, 3, 1, 2]);
+  assert.deepEqual(payload.skills.map(({ weeks: _weeks, ...item }) => item),
+    [{ uri, name: "named skill", digest: "sha256:aaaa1111", candidates: 1, reads: 2, sessions: 2 }]);
+});
