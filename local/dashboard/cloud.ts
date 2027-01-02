@@ -303,6 +303,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
     skillWeek: (filter) => query({ kind: "skill-week", filter }),
     stats: (filter = {}) => query({ kind: "stats", filter }),
     skills: () => query({ kind: "skills" }),
+    skillScreen: (filter) => query({ kind: "skill-screen", filter }),
     addEvalCase: (input) => run(async (post) => {
       dashboardEvalReceiptSchema.parse(await post(dashboardPaths.evalCases, { profile: source, requestId: crypto.randomUUID(), input }));
     }),

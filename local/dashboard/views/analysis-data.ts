@@ -1,18 +1,12 @@
-import { requestRecords, type RequestRecord } from "../../src/request-status.js";
-import type { Filter, HeatmapDto, SkillWeekDto, TraceStep } from "../../src/types.js";
+import type { RequestRecord } from "../../src/request-status.js";
+import type { Filter, HeatmapDto, SkillWeekDto } from "../../src/types.js";
+import { observeSession, traceRequests, type ObservedSession } from "../../../shared/skill-screen";
 import { api, isPartial, type SessionListRow } from "../api";
 import { skillName } from "../state";
 import { DAY_MS, kstDay, kstIsoWeek, kstWeekStart } from "../time";
-import { loadDigests, searchCandidateCounts } from "./conversion";
 
-export function traceRequests(steps: readonly TraceStep[]) {
-  return requestRecords(steps.map((step, index) => ({ id: `event-${index}`, ts: step.ts, kind: step.kind, data: step.detail })));
-}
-
-export type ObservedSession = {
-  readonly session: string; readonly events: number; readonly requests: readonly RequestRecord[];
-  readonly candidates: ReadonlyMap<string, number>; readonly digests: ReadonlyMap<string, string>;
-};
+export { traceRequests };
+export type { ObservedSession };
 
 export async function observedRequests(rows: readonly SessionListRow[]) {
   const results: ObservedSession[] = [];
@@ -22,7 +16,7 @@ export async function observedRequests(rows: readonly SessionListRow[]) {
   // Bound trace reads so opening analysis cannot saturate a local daemon.
   await Promise.all(Array.from({ length: Math.min(4, rows.length) }, async () => {
     for (let row = queue.shift(); row; row = queue.shift()) {
-      try { const steps = await api.trace(row.id); partial ||= isPartial(steps); results.push({ session: row.id, events: steps.length, requests: traceRequests(steps), candidates: searchCandidateCounts(steps), digests: loadDigests(steps) }); }
+      try { const steps = await api.trace(row.id); partial ||= isPartial(steps); results.push(observeSession(row.id, steps)); }
       catch { failed.push(row.id); }
     }
   }));

@@ -2,6 +2,7 @@ import { requestRecords, summarizeRequests } from "../src/request-status.js";
 import type { Attribution, AutomatedMode, Filter, FlowDto, FlowListDto, FlowReportDto, HeatmapDto, SessionRow, SessionSkillReportDto,
   SkillEntry, SkillWeekDto, Store, TraceStep } from "../src/types.js";
 import { matchesFilter, serializeFilter } from "./state";
+import type { SkillScreenSummary } from "../../shared/skill-screen";
 import { REPORT_EXPIRED, REPORT_PRESSURE } from "../../shared/report-retention";
 import type { WorkflowSpec } from "../src/workflow/spec.js";
 
@@ -38,6 +39,8 @@ export type Api = {
   /** The filter limits only the unattributed counts (time range and runtime); the other figures stay global. */
   stats(filter?: Filter): Promise<Stats>;
   skills(): Promise<SkillEntry[]>;
+  /** cloud 모드: 스킬 화면 전체를 보고서 하나로 계산한다. 없으면 화면이 세션별 trace를 읽어 같은 계산을 한다. */
+  skillScreen?(filter: Filter): Promise<SkillScreenSummary>;
   addEvalCase(input: EvalCaseInput): Promise<void>;
   health(): Promise<{ ok: boolean; version: string }>;
   events(handlers: EventHandlers): () => void;

@@ -25,18 +25,22 @@ const LIST_TABLES = new Set<ContentRow["table"]>(["sessions", "events", "skills"
 const LIST_DATA = ["requestId", "operation", "status", "startedAt", "uri", "firstCandidateUri", "total", "candidates",
   "abstained", "query", "errorCode", "code", "tool", "resourceKind"];
 
+/** The skill screen is the session list plus each session's trace: requests, candidates and loaded versions. */
+const SCREEN_TABLES = new Set<ContentRow["table"]>([...LIST_TABLES, "loads"]);
+const SCREEN_DATA = [...LIST_DATA, "traceId", "trace_id", "loadId", "manifestDigest"];
+
 /** The skill list is the catalog alone. */
 const SKILL_TABLES = new Set<ContentRow["table"]>(["skills"]);
 
 /** Drop what a list report never reads, so that a long history fits into memory. */
-function listRow(row: ContentRow): ContentRow {
+function listRow(row: ContentRow, keys: readonly string[]): ContentRow {
   if (row.table !== "events" || row.values === null) return row;
   if (row.values.kind === "tool_call" || row.values.kind === "llm_call") {
     return { ...row, values: { ...row.values, text: null, data_json: "{}" } };
   }
   const data = parseJson<Record<string, unknown> | null>(row.values.data_json, null);
   if (data === null || typeof data !== "object") return row;
-  const kept = Object.fromEntries(LIST_DATA.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+  const kept = Object.fromEntries(keys.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
   return { ...row, values: { ...row.values, data_json: JSON.stringify(kept) } };
 }
 
@@ -49,8 +53,9 @@ export function factSet(query: ActivityQuery) {
   const sessionId = query.kind === "trace" || query.kind === "session-report" ? query.sessionId : null;
   const facts = new Map<string, ContentRow>();
   let held = 0;
-  const list = LIST_KINDS.has(query.kind);
-  const tables = query.kind === "skills" ? SKILL_TABLES : list ? LIST_TABLES : null;
+  const screen = query.kind === "skill-screen";
+  const keys = screen ? SCREEN_DATA : LIST_KINDS.has(query.kind) ? LIST_DATA : null;
+  const tables = query.kind === "skills" ? SKILL_TABLES : screen ? SCREEN_TABLES : keys ? LIST_TABLES : null;
   const readable = ({ table, values }: ContentRow) => {
     if (sessionId === null || values === null) return true;
     if (table === "sessions") return values.id === sessionId;
@@ -59,7 +64,7 @@ export function factSet(query: ActivityQuery) {
   return {
     apply(input: ContentRow) {
       if (tables !== null && !tables.has(input.table)) return;
-      const row = list ? listRow(input) : input;
+      const row = keys ? listRow(input, keys) : input;
       const key = `${row.table}\0${row.key}`, previous = facts.get(key);
       if (previous !== undefined) held -= heldBytes(previous);
       if (row.operation === "delete" || !readable(row)) {
@@ -81,7 +86,8 @@ export function factSet(query: ActivityQuery) {
 export function factSets(queries: readonly ActivityQuery[]) {
   const keyOf = (query: ActivityQuery) =>
     query.kind === "trace" || query.kind === "session-report" ? `session\0${query.sessionId}` :
-    LIST_KINDS.has(query.kind) ? "list" : query.kind === "skills" ? "skills" : "source";
+    LIST_KINDS.has(query.kind) ? "list" : query.kind === "skills" ? "skills" :
+    query.kind === "skill-screen" ? "screen" : "source";
   const sets = new Map<string, ReturnType<typeof factSet> | ReportError>();
   for (const query of queries) if (!sets.has(keyOf(query))) sets.set(keyOf(query), factSet(query));
   return {

@@ -34,3 +34,17 @@ test("unavailable traces do not become zero request measurements", async t => {
   assert.deepEqual([metrics()[1].textContent, metrics()[2].textContent], ["미측정", "미측정"]);
 });
 
+
+test("the hosted skill screen reads one summary and never a trace", async t => {
+  const uri = "skill://private/11111111-1111-4111-8111-111111111111/SKILL.md";
+  const forbidden = async () => { throw new Error("per-session read"); };
+  views.configureApi({ ...base(), mode: "cloud", sessions: forbidden, trace: forbidden, skills: forbidden,
+    skillScreen: async () => ({ sessions: 12, measured: true, searches: 7, loads: 5, partial: true,
+      skills: [{ uri, name: "summed skill", digest: "sha256:abcdef0123", candidates: 3, reads: 4, sessions: 2, weeks: [] }] }) });
+  const props = { route: { view: "dashboard", filter: {} }, live: { state: "paused", seq: 0 }, navigate() {} };
+  const { dom, container } = await mount(t, views.DashboardView, props);
+  await waitFor(dom, () => container.textContent.includes("summed skill"), "hosted summary");
+  const metrics = all(container, node => (node.getAttribute("class") ?? "").split(/\s+/).includes("lf-metric__value"));
+  assert.deepEqual(metrics.map(node => node.textContent), ["12", "7", "5"]);
+  assert.match(container.textContent, /@abcdef01/);
+});

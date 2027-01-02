@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { extname } from "node:path";
 import { consentSchema, defaultConsent } from "../../../shared/dist/activity-consent.js";
 import { contentKinds } from "../../../shared/dist/activity-schema.js";
+import { observeSession, summarizeSkillScreen } from "../../../shared/dist/skill-screen.js";
 import { onRequest as apiRequest } from "../../functions/api/[[path]].ts";
 import { onRequest as authRequest } from "../../functions/auth/[[path]].ts";
 import { SESSION_COOKIE, signCookie } from "../../lib/auth.ts";
@@ -48,6 +49,12 @@ function payloadFor(query) {
     case "skill-week": return fixtures.skillWeek;
     case "stats": return { ...fixtures.stats, ...usage.stats };
     case "skills": return fixtures.skills;
+    case "skill-screen": {
+      const rows = filterRows(fixtures.sessions, query.filter);
+      return summarizeSkillScreen({ sessions: rows.length, partial: false,
+        observed: rows.map(row => observeSession(row.id, fixtures.traces[row.id] ?? [])) }, query.filter,
+      new Map(fixtures.skills.map(skill => [skill.uri, skill.name])));
+    }
     case "flows": return { generatedAt: Date.now(), from: null, to: null, limit: query.limit, automated: query.automated, flows: [], nextCursor: null };
     case "workflow-versions": return [];
     default: return undefined;
