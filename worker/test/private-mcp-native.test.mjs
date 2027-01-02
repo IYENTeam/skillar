@@ -178,7 +178,8 @@ test("IYEN-141: MCP search offers the model only what the connection was assigne
   const next = await packet("---\nname: deploy\ndescription: Unapproved next version\n---\nNext body\n");
   assert.equal((await f.publish(next, published.body.skill.head)).status, 200);
   await search("quartz");
-  assert.deepEqual(offered.at(-1).map(c => c.description).sort(), ["Public quartz guide", "Unassigned quartz secret"]);
+  // The assigned version stands for the public skill of the same name (IYEN-369).
+  assert.deepEqual(offered.at(-1).map(c => c.description), ["Unassigned quartz secret"]);
 });
 
 test("IYEN-141: a match only among unassigned skills answers like no match at all", async t => {
@@ -864,3 +865,60 @@ test("only a listed account gets the new search; everyone else is served as befo
       : ["candidates", "note", "total", "trace_id"], label);
   }
 });
+
+for (const [kind, privateBody] of [["the same content", "Shared body\n"], ["other content", "My edited body\n"]]) {
+  test(`IYEN-369: an assigned private skill stands for the public one of the same name with ${kind}`, async t => {
+    const offered = [];
+    const f = await fixture(t, { publicCatalog: true, outboundService: async req => {
+      const { messages } = await req.json();
+      const data = JSON.parse(messages[1].content);
+      offered.push(data.candidates.map(c => c.name));
+      const ids = data.candidates.map(c => c.id);
+      return Response.json({ choices: [{ message: { content: JSON.stringify(
+        messages[0].content.includes("short-lowercase-slug")
+          ? { ranked: ids.map(id => ({ id, reason: "Match" })), axes: [{ id: "project", candidates: ids }],
+            read_plan: [{ before_action: "Start", required: ids }] }
+          : ids.map(id => ({ id, reason: "Match" }))) } }] });
+    } });
+    const bucket = await f.runtime.getR2Bucket("PUBLIC_SKILLS_BUCKET", "private-mcp-native-activity");
+    const commit = "c".repeat(40), release = "public-fixture";
+    const head = "---\nname: twin-skill\ndescription: Shared quartz guide\n---\n";
+    const original = `${head}Shared body\n`;
+    const digest = value => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+    const path = "twin-skill/SKILL.md", uri = `skill://skillar/public/${path}`;
+    const file = { path, uri, digest: digest(original), size: Buffer.byteLength(original) };
+    const inventory = JSON.stringify({ schema_version: 1, commit, release, aliases: {}, files: [file], skills: [{
+      uri, frontmatter: { name: "twin-skill", description: "Shared quartz guide" }, resources: [file],
+    }] });
+    await bucket.put(`releases/${commit}/${path}`, original);
+    await bucket.put(`releases/${commit}/inventory.json`, inventory);
+    await bucket.put("current.json", JSON.stringify({ commit, release, inventory_digest: digest(inventory),
+      sequence: 1, revision: 1, high_water: { commit, sequence: 1 } }));
+    const publicUri = `skill://public/${commit}/skillar/public/${path}`;
+    const mine = await packet(`${head}${privateBody}`);
+    assert.equal((await f.publish(mine)).status, 200);
+    assert.equal((await f.api("/search-provider", "POST", fixtureSearchEnv)).status, 200);
+    const assigned = await f.pat(), unassigned = await f.pat();
+    await f.assign(assigned.connection.connectionId, mine.manifestDigest);
+    const args = { current_task: "Coordinate rollout", next_action: "Promote the build" };
+    const search = async (token, version) => completed(await f.mcp(token, "tools/call", { name: "search_skills",
+      arguments: args, ...(version === undefined ? {} : { _meta: { "sh.skillar/discovery-version": version } }) }))
+      .structuredContent;
+
+    const found = await search(assigned.token);
+    assert.equal(found.total, 1);
+    assert.deepEqual(found.candidates.map(c => [c.uri, c.rank]), [[wire(mine), 1]]);
+    assert.deepEqual(offered.at(-1), ["twin-skill"]);
+    const planned = await search(assigned.token, 1);
+    assert.equal(planned.recommendation.uri, wire(mine));
+    assert.deepEqual(planned.discovery.axes[0].required.map(ref => ref.uri), [wire(mine)]);
+    assert.deepEqual(planned.discovery.read_plan.flatMap(step => step.required.map(ref => ref.uri)), [wire(mine)]);
+    assert.deepEqual(offered.at(-1), ["twin-skill"]);
+
+    const other = await search(unassigned.token);
+    assert.equal(other.total, 1);
+    assert.deepEqual(other.candidates.map(c => c.uri), [publicUri]);
+    const read = completed(await f.mcp(assigned.token, "resources/read", { uri: publicUri }));
+    assert.equal(read.contents[0].text, original);
+  });
+}
