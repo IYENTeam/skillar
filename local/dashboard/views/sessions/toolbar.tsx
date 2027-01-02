@@ -12,7 +12,8 @@ import { TableDensity } from "../../foundation/table/controls";
 import { TableToolbar } from "../../foundation/table/parts";
 
 export function SessionToolbar({ route, navigate, count, facetsOpen, toggleFacets, sheet }: Pick<ViewProps, "route" | "navigate"> & {
-  readonly count?: number; readonly facetsOpen: boolean; readonly toggleFacets: () => void; readonly sheet?: boolean;
+  /** null: there is nothing to count, ever. */
+  readonly count?: number | null; readonly facetsOpen: boolean; readonly toggleFacets: () => void; readonly sheet?: boolean;
 }) {
   const [draft, setDraft] = useState(route.filter.q ?? "");
   useEffect(() => setDraft(route.filter.q ?? ""), [route.filter.q]);
@@ -29,7 +30,7 @@ export function SessionToolbar({ route, navigate, count, facetsOpen, toggleFacet
           const to = Date.now();
           update(days === "all" ? { from: undefined, to: undefined } : { from: kstPeriodStart(to, Number(days)), to });
         }} />
-      <span className="session-toolbar__count">{count === undefined ? "집계 중" : `세션 ${count}개`}</span>
+      {count !== null && <span className="session-toolbar__count">{count === undefined ? "집계 중" : `세션 ${count}개`}</span>}
       <span className="session-facets-toggle"><Button text="필터" variant="outline"
         aria-controls={sheet ? "session-filter-sheet" : "session-facets"} aria-expanded={facetsOpen}
         aria-haspopup={sheet ? "dialog" : undefined} onClick={toggleFacets} /></span>

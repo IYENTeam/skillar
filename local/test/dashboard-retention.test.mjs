@@ -181,6 +181,7 @@ test("a source whose originals were all deleted says so on the skill and session
     const { dom, container } = await mount(t, view, { ...props, route: { view: route, filter: {} }, embedded: false });
     await waitFor(dom, () => container.textContent.includes(retentionCopy.removed), `${route} message`);
     assert.equal(retry(container).length, 0);
+    assert.equal(container.textContent.includes("집계 중"), false);
     assert.equal(container.textContent.includes(retentionCopy.all), false);
   }
 });

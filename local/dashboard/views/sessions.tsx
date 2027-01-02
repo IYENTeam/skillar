@@ -332,7 +332,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       <div className="page-title">
         <Title>세션</Title>
       </div>
-      <SessionToolbar route={route} navigate={navigate} count={rows?.length} facetsOpen={facetsOpen} sheet={narrow}
+      <SessionToolbar route={route} navigate={navigate} count={gone !== null ? null : rows?.length} facetsOpen={facetsOpen} sheet={narrow}
         toggleFacets={() => setFacetsOpen(value => !value)} />
       {failure}
       {(isPartial(facetRows) || isPartial(flowList)) && <PartialNotice />}
