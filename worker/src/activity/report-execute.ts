@@ -4,6 +4,7 @@ import type { ReportRequest } from "../../../shared/activity-query.ts";
 import type { ContentRow } from "../../../shared/activity-content.ts";
 import type { AnalysisRuntime } from "../../../shared/activity-runtime.ts";
 import { ReportError } from "./report-types.ts";
+import { skillScreen } from "./report-skill-screen.ts";
 
 /** Query assembly is shared with SQLite; this adapter supplies only pinned source facts and runtime state. */
 export function executeReport(
@@ -27,6 +28,7 @@ export function executeReport(
     case "heatmap": return store.heatmap(query.filter, query.tz, query.weekStart, query.bucketHours);
     case "skill-week": return store.skillWeek(query.filter);
     case "stats": return store.stats(query.filter);
+    case "skill-screen": return skillScreen(store, rows, runtime, query.filter);
     case "flows": return buildFlows(store, query, generatedAt);
     case "flow-report": return buildFlowReport(store, query.flowId, query, generatedAt);
     case "session-report": return buildSessionReport(store, query.sessionId, query.automated, generatedAt);

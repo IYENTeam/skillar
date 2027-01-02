@@ -37,6 +37,7 @@ export const activityQuerySchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("skill-week"), filter }),
   z.strictObject({ kind: z.literal("stats"), filter }),
+  z.strictObject({ kind: z.literal("skill-screen"), filter }),
   z.strictObject({
     kind: z.literal("flows"), from: timestampSchema.optional(), to: timestampSchema.optional(),
     limit: z.number().int().min(1).max(100).default(20), automated: automated.default("exclude"),
