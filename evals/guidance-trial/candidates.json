@@ -1,0 +1,239 @@
+[
+  {
+    "id": "A01",
+    "group": "A",
+    "skill": "release-note-format",
+    "count": 1,
+    "names": [
+      "release-note-format"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A02",
+    "group": "A",
+    "skill": "settlement-csv",
+    "count": 1,
+    "names": [
+      "settlement-csv"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A03",
+    "group": "A",
+    "skill": "error-log-triage",
+    "count": 1,
+    "names": [
+      "error-log-triage"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A04",
+    "group": "A",
+    "skill": "service-registration",
+    "count": 1,
+    "names": [
+      "service-registration"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A05",
+    "group": "A",
+    "skill": "migration-file",
+    "count": 1,
+    "names": [
+      "migration-file"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A06",
+    "group": "A",
+    "skill": "meeting-minutes",
+    "count": 1,
+    "names": [
+      "meeting-minutes"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A07",
+    "group": "A",
+    "skill": "invoice-total",
+    "count": 1,
+    "names": [
+      "invoice-total"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A08",
+    "group": "A",
+    "skill": "branch-name",
+    "count": 1,
+    "names": [
+      "branch-name"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A09",
+    "group": "A",
+    "skill": "test-person-fixture",
+    "count": 1,
+    "names": [
+      "test-person-fixture"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A10",
+    "group": "A",
+    "skill": "incident-first-report",
+    "count": 1,
+    "names": [
+      "incident-first-report"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A11",
+    "group": "A",
+    "skill": "product-glossary",
+    "count": 1,
+    "names": [
+      "product-glossary"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "A12",
+    "group": "A",
+    "skill": "env-reference",
+    "count": 1,
+    "names": [
+      "env-reference"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "B01",
+    "group": "B",
+    "skill": "readme-writing",
+    "count": 1,
+    "names": [
+      "readme-writing"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "B02",
+    "group": "B",
+    "skill": "date-display",
+    "count": 1,
+    "names": [
+      "date-display"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "B03",
+    "group": "B",
+    "skill": "sales-report",
+    "count": 2,
+    "names": [
+      "sales-report",
+      "settlement-csv"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "B04",
+    "group": "B",
+    "skill": "router-shell-script",
+    "count": 0,
+    "names": [],
+    "has_skill": false
+  },
+  {
+    "id": "B05",
+    "group": "B",
+    "skill": "nightly-http-retry",
+    "count": 0,
+    "names": [],
+    "has_skill": false
+  },
+  {
+    "id": "B06",
+    "group": "B",
+    "skill": "customer-notice",
+    "count": 1,
+    "names": [
+      "customer-notice"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "C01",
+    "group": "C",
+    "skill": "key-rotation-note",
+    "count": 1,
+    "names": [
+      "key-rotation-note"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "C02",
+    "group": "C",
+    "skill": "oncall-handover",
+    "count": 1,
+    "names": [
+      "oncall-handover"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "D01",
+    "group": "D",
+    "skill": "api-changelog",
+    "count": 1,
+    "names": [
+      "api-changelog"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "D02",
+    "group": "D",
+    "skill": "bug-report",
+    "count": 1,
+    "names": [
+      "bug-report"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "D03",
+    "group": "D",
+    "skill": "api-error-body",
+    "count": 1,
+    "names": [
+      "api-error-body"
+    ],
+    "has_skill": true
+  },
+  {
+    "id": "D04",
+    "group": "D",
+    "skill": "db-column-name",
+    "count": 1,
+    "names": [
+      "db-column-name"
+    ],
+    "has_skill": true
+  }
+]
