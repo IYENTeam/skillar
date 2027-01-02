@@ -2,7 +2,7 @@ import { hostedAgent } from "./hosted-sessions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TraceStep, SessionSkillReportDto } from "../../src/types.js";
 import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
-import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow } from "../api";
+import { api, ApiError, goneError, isPartial, isTooLarge, type SessionListRow } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { UnresolvedLoadNotice } from "../components/skill-evidence";
 import { namedReport, namedStep, SkillNames, useSkillNames } from "../components/skill-names";
@@ -32,11 +32,11 @@ function NotFound({ sessionId, backHref, embedded }: { sessionId: string; backHr
   );
 }
 
-function Expired({ sessionId, backHref, embedded }: { sessionId: string; backHref: string; readonly embedded: boolean }) {
+function Gone({ title, sessionId, backHref, embedded }: { title: string; sessionId: string; backHref: string; readonly embedded: boolean }) {
   return (
     <section className="trace pe-console empty--trace">
       <Header sessionId={sessionId} embedded={embedded} />
-      <EmptyState title={retentionCopy.all} action={<a className="pe-button" href={backHref}>세션으로 돌아가기</a>} />
+      <EmptyState title={title} action={<a className="pe-button" href={backHref}>세션으로 돌아가기</a>} />
     </section>
   );
 }
@@ -61,7 +61,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   const [row, setRow] = useState<SessionListRow>();
   const [report, setReport] = useState<SessionSkillReportDto>();
   const [error, setError] = useState<string>();
-  const [expired, setExpired] = useState(false);
+  const [gone, setGone] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(true);
   const lastReport = useRef<SessionSkillReportDto | undefined>(undefined);
@@ -73,7 +73,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
     setReport(undefined);
     lastReport.current = undefined;
     setError(undefined);
-    setExpired(false);
+    setGone(null);
   }, [sessionId]);
 
   useEffect(() => {
@@ -90,7 +90,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
         if (cancelled) return;
         // Without the list an empty trace does not prove that the session is unknown.
         if (rows === undefined && trace.length === 0) throw tooLarge;
-        setExpired(false);
+        setGone(null);
         setSteps(trace);
         if (rows !== undefined) setRow(rows.find((r) => r.id === sessionId));
         const result = skillReport[0];
@@ -109,7 +109,8 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        if (isExpired(err)) { setExpired(true); setError(undefined); return; }
+        const why = goneError(err);
+        if (why !== null) { setGone(why); setError(undefined); return; }
         setError(err instanceof ApiError && err.status === 403 ? "이 기록을 볼 권한이 없습니다" : isTooLarge(err) ? reportPressureCopy : "추적 기록을 불러오지 못했습니다");
       }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
@@ -121,7 +122,7 @@ export function TraceView({ route, navigate, live, embedded = false, presentatio
   }, [live.seq, sessionId]);
 
   const retryable = error !== reportPressureCopy;
-  if (expired) return <Expired sessionId={sessionId} backHref={backHref} embedded={embedded} />;
+  if (gone !== null) return <Gone title={gone} sessionId={sessionId} backHref={backHref} embedded={embedded} />;
   if (steps === undefined) {
     return (
       <section className="trace pe-console" aria-busy={busy}>

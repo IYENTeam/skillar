@@ -173,3 +173,26 @@ test("a later failure of the list keeps what the page knew about the session", a
   await waitFor(dom, () => container.textContent.includes("newer prompt"), "refreshed trace");
   assert.deepEqual([lists, runtime()], [1, before]);
 });
+
+test("a source whose originals were all deleted says so on the skill and session screens, without a retry", async t => {
+  const removed = async () => { throw new views.ApiError(410, "report_removed", "report_removed"); };
+  views.configureApi({ ...views.api, skillScreen: removed, sessions: removed, stats: removed });
+  for (const [view, route] of [[views.DashboardView, "dashboard"], [views.SessionsView, "sessions"]]) {
+    const { dom, container } = await mount(t, view, { ...props, route: { view: route, filter: {} }, embedded: false });
+    await waitFor(dom, () => container.textContent.includes(retentionCopy.removed), `${route} message`);
+    assert.equal(retry(container).length, 0);
+    assert.equal(container.textContent.includes("집계 중"), false);
+    assert.equal(container.textContent.includes(retentionCopy.all), false);
+  }
+});
+
+for (const [code, copy] of [["report_removed", retentionCopy.removed], ["report_expired", retentionCopy.all]]) {
+  test(`the skill screen reads ${code} from the 410 answer of the request itself`, async t => {
+    const api = views.createCloudApi({ deviceId: "d", sourceDomain: "x" }, { onUnauthorized() {},
+      fetch: async () => Response.json({ error: code }, { status: 410 }) });
+    views.configureApi({ ...views.api, skillScreen: api.skillScreen });
+    const { dom, container } = await mount(t, views.DashboardView, { ...props, route: { view: "dashboard", filter: {} }, embedded: false });
+    await waitFor(dom, () => container.textContent.includes(copy), code);
+    assert.equal(retry(container).length, 0);
+  });
+}

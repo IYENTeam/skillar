@@ -3,7 +3,7 @@ import type { Attribution, AutomatedMode, Filter, FlowDto, FlowListDto, FlowRepo
   SkillEntry, SkillWeekDto, Store, TraceStep } from "../src/types.js";
 import { matchesFilter, serializeFilter } from "./state";
 import type { SkillScreenSummary } from "../../shared/skill-screen";
-import { REPORT_EXPIRED, REPORT_PRESSURE } from "../../shared/report-retention";
+import { goneCopy, REPORT_PRESSURE } from "../../shared/report-retention";
 import type { WorkflowSpec } from "../src/workflow/spec.js";
 
 export type Stats = ReturnType<Store["stats"]>;
@@ -60,7 +60,8 @@ export function markPartial<T>(report: T): T {
   return report;
 }
 export const isPartial = (report: object | undefined): boolean => report !== undefined && partialReports.has(report);
-export const isExpired = (error: unknown): boolean => error instanceof ApiError && error.code === REPORT_EXPIRED;
+/** The words for an error that says the records are gone (expired or deleted), or null. */
+export const goneError = (error: unknown): string | null => error instanceof ApiError ? goneCopy(error.code) : null;
 export const isTooLarge = (error: unknown): boolean => error instanceof ApiError && error.code === REPORT_PRESSURE;
 
 function withQuery(path: string, filter: Filter, extra: Record<string, string | number | undefined> = {}): string {

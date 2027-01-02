@@ -43,6 +43,19 @@ export async function findRuntime(
       sequence ?? null, sequence ?? null).first();
   return result === null ? null : runtimeRowSchema.parse(result);
 }
+/** The newest snapshot whose upload has not been deleted. */
+export async function findKeptRuntime(
+  db: D1Database, principal: IngestPrincipal, sourceDomain: string,
+): Promise<RuntimeRow | null> {
+  const result = await db.prepare(`SELECT * FROM runtime_contexts AS r
+    WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
+      AND NOT EXISTS (SELECT 1 FROM content_uploads u WHERE u.account_id=r.account_id AND u.generation=r.generation
+        AND u.device_id=r.device_id AND u.source_domain=r.source_domain AND u.batch_id=r.batch_id
+        AND u.state IN ('purging','purged'))
+    ORDER BY sequence DESC LIMIT 1`)
+    .bind(principal.accountId, principal.generation, principal.deviceId, sourceDomainSchema.parse(sourceDomain)).first();
+  return result === null ? null : runtimeRowSchema.parse(result);
+}
 export async function saveRuntime(
   db: D1Database, principal: IngestPrincipal, commit: RuntimeCommit,
   payloadHash: string, chunks: readonly StoredChunk[], receivedAtMs = Date.now(),
