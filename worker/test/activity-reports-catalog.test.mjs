@@ -41,10 +41,7 @@ test("skills and flows of the 479 page history complete, also beside stats and s
   };
   const flows = { kind: "flows", limit: 100 }, recent = { ...flows, from: now - 30 * DAY };
 
-  checkSkills(await run({ kind: "skills" }));
-  checkFlows(await run(flows));
-  checkRecent(await run(recent));
-
+  // As a dashboard asks them. A query is asked once: a repeated one is answered from the kept report, without a run.
   const [stats, sessions, together, skills] = await Promise.all([
     run({ kind: "stats", filter: {} }), run({ kind: "sessions", filter: { automated: "include" } }), run(recent), run({ kind: "skills" }),
   ]);
@@ -52,11 +49,13 @@ test("skills and flows of the 479 page history complete, also beside stats and s
   assert.equal(sessions.length, SESSIONS);
   checkRecent(together);
   checkSkills(skills);
+  checkFlows(await run(flows));
 
   // Reports that failed before are answered from the same uploads.
   await f.db.prepare("UPDATE report_jobs SET state='failed',error_code='report_pressure'").run();
   checkSkills(await run({ kind: "skills" }));
   checkFlows(await run(flows));
+  checkRecent(await run(recent));
 });
 
 test("skills and flows are the same from the reduced rows as from every row", async () => {
