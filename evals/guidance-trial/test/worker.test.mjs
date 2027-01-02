@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { fixtureSearchEnv } from "../../../scripts/test-search-provider.mjs";
 import { checkShape, readRows, runRound } from "../run.mjs";
 import { trialSetup, trialSkillId } from "../setup.mjs";
-import { tasks } from "../tasks.mjs";
+import { skills, tasks } from "../tasks.mjs";
 
 process.env.SKILLAR_FIXTURE_ORIGIN = "https://dev.skillar.sh";
 const { origin } = await import("../../../worker/test/helpers/private-mcp-auth.mjs");
@@ -35,7 +35,7 @@ test("setup, shape check and runs work against the real Worker code on the dev o
   await setup.apply();
   await setup.apply();
   const assigned = (await f.rows("SELECT skill_id FROM agent_skill_assignments WHERE connection_id=?", connectionId)).map(row => row.skill_id);
-  assert.deepEqual(assigned.sort(), tasks.map(task => trialSkillId(task.skill)).sort());
+  assert.deepEqual(assigned.sort(), skills.map(trialSkillId).sort());
 
   const bridge = createServer(async (req, res) => {
     let body = "";
