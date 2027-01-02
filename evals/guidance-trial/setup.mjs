@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPrivateSkillPackage } from "../../shared/dist/private-skill-package.js";
-import { tasks } from "./tasks.mjs";
+import { skills } from "./tasks.mjs";
 
 const origin = "https://dev.skillar.sh";
 
@@ -35,7 +35,7 @@ export function trialSetup({ cookie, connectionId, send = fetch, log = console.l
     async apply() {
       const { connections } = await call("GET", "/api/mcp/connections");
       if (!connections.some(connection => connection.connectionId === connectionId)) throw new Error("This account has no such connection.");
-      for (const { skill } of tasks) {
+      for (const skill of skills) {
         const skillId = trialSkillId(skill);
         const pack = await createPrivateSkillPackage([{ path: "SKILL.md", mediaType: "text/markdown",
           bytes: await readFile(new URL(`./skills/${skill}/SKILL.md`, import.meta.url)) }]);
@@ -49,7 +49,7 @@ export function trialSetup({ cookie, connectionId, send = fetch, log = console.l
       }
     },
     async remove() {
-      for (const { skill } of tasks) {
+      for (const skill of skills) {
         const skillId = trialSkillId(skill);
         const known = await call("GET", `/api/skills/${skillId}`, undefined, [404]);
         if (known) await call("DELETE", `/api/skills/${skillId}`, { base: known.skill.head });

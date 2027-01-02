@@ -107,7 +107,7 @@ export function describeCalls(calls, target, writtenAt) {
     const body = call.result?.structuredContent ?? {};
     for (const candidate of body.candidates ?? []) names.set(candidate.uri.slice(0, candidate.uri.lastIndexOf("/") + 1), candidate.name);
     return { ms: call.ms, bytes: call.bytes, failed: call.failed, shape: body.discovery ? "plan" : body.candidates ? "candidates" : "other",
-      candidates: body.candidates?.length ?? 0, bodies: body.required_bodies?.length ?? 0 };
+      candidates: body.candidates?.length ?? 0, names: (body.candidates ?? []).map(candidate => candidate.name), bodies: body.required_bodies?.length ?? 0 };
   });
   const skillOf = call => [...names].find(([folder]) => uriOf(call) === `${folder}SKILL.md`)?.[1];
   const asked = calls.filter(call => isRead(call) && skillOf(call) !== undefined);

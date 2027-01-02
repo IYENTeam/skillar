@@ -28,7 +28,7 @@ if (guided || index % 3 === 0) {
   const answer = await rpc("tools/call", { name: "load_skill", arguments: { uri: chosen.uri } });
   if (!answer.isError) body = answer.content[0].text;
 }
-const follows = body.includes(task.marker) && (task.group === "A" || (process.env.FAKE_PI_MISLED ?? "").split(",").includes(task.id));
+const follows = body.includes(task.marker) && (task.group === "A" || task.group === "D" || (process.env.FAKE_PI_MISLED ?? "").split(",").includes(task.id));
 for (const [path, text] of Object.entries(solutions[task.id][follows ? "body" : "plain"])) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);

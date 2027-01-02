@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { arms, guidance } from "./guidance.mjs";
 import { describeCalls, describeClaim, startProxy } from "./proxy.mjs";
-import { limits, tasks } from "./tasks.mjs";
+import { limits, skills, tasks } from "./tasks.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const devMcp = "https://dev.skillar.sh/mcp";
@@ -22,28 +22,32 @@ export async function readRows(file) {
 /** Hash of everything the results depend on, so rows from changed tasks are never mixed. */
 export async function materialHash() {
   const hash = createHash("sha256");
-  for (const name of ["tasks.mjs", "guidance.mjs", "run.mjs", "proxy.mjs", ...tasks.map(task => `skills/${task.skill}/SKILL.md`)]) {
+  for (const name of ["tasks.mjs", "guidance.mjs", "run.mjs", "proxy.mjs", ...skills.map(skill => `skills/${skill}/SKILL.md`)]) {
     hash.update(name).update(await readFile(join(here, name)));
   }
   return hash.digest("hex").slice(0, 16);
 }
 
-/** One search, sent as the runner itself: the trial connection must get a list of candidates without bodies. */
-export async function checkShape({ upstream, token }) {
-  const task = tasks[0];
+/** One search for a task, sent as the runner itself: the result is the MCP tool result. */
+export async function searchFor(task, { upstream, token }) {
   const reply = await fetch(upstream, { method: "POST", redirect: "error", headers: { authorization: `Bearer ${token}`,
     "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_skills",
       arguments: { current_task: task.prompt, next_action: "릴리스 노트를 쓴다" } } }) });
   const text = await reply.text();
   if (!reply.ok) throw new Error(`MCP server answered ${reply.status}`);
-  const result = JSON.parse(text.split(/\r?\n/).filter(line => line.startsWith("data:")).at(-1)?.slice(5) ?? text).result;
+  return JSON.parse(text.split(/\r?\n/).filter(line => line.startsWith("data:")).at(-1)?.slice(5) ?? text).result;
+}
+
+/** The trial connection must get a list of candidates without bodies, with the fitting skill in it. */
+export async function checkShape({ upstream, token }) {
+  const task = tasks[0];
+  const result = await searchFor(task, { upstream, token });
   const body = result?.structuredContent;
-  const candidates = body?.candidates ?? [];
-  if (result?.isError || body?.discovery || body?.required_bodies || candidates.length < 2 ||
-    !candidates.some(candidate => candidate.name === task.skill)) {
+  const candidates = body?.candidates;
+  if (result?.isError || body?.discovery || body?.required_bodies || !candidates?.some(candidate => candidate.name === task.skill)) {
     const seen = result?.isError ? `search failed: ${result.content?.[0]?.text}` :
-      `${body?.discovery ? "plan" : body?.recommendation ? "one recommendation" : `${candidates.length} candidates`}`;
+      `${body?.discovery ? "plan" : body?.recommendation ? "one recommendation" : `${candidates?.length ?? 0} candidates`}`;
     throw new Error(`The trial connection does not get the candidate list (${seen}). ` +
       "Its account must not be in MCP_DISCOVERY_ACCOUNT_IDS, and the skills must be assigned.");
   }
@@ -119,14 +123,14 @@ export async function runRound({ arm, round, out, upstream, token, pi, agentDir,
       }
       const { followed, done } = task.grade(output(files));
       const calls = describeCalls(proxy.calls, task.skill, writtenAt);
-      const claim = describeClaim(answer, [...new Set([...tasks.map(({ skill }) => skill), ...calls.seen_skills])]);
+      const claim = describeClaim(answer, [...new Set([...skills, ...calls.seen_skills])]);
       const claimedUnread = claim.claimed.filter(name => !calls.read_skills.includes(name));
       // A crashed client, one that never got the MCP tools or a search that never worked says nothing about either arm:
       // record it and run it again.
       const broken = (code !== 0 && !timedOut) || !proxy.calls.some(call => call.method === "tools/list" && !call.failed) || (calls.searches.length > 0 && calls.searches.every(search => search.failed));
       const row = { at: new Date(started).toISOString(), task: task.id, group: task.group, arm, round,
-        status: broken ? "error" : "ok", pass: task.group === "A" ? followed : done && !followed,
-        followed, ...calls, ...claim, claimed_unread: claimedUnread, timed_out: timedOut, exit_code: code, duration_ms: Date.now() - started, setup };
+        status: broken ? "error" : "ok", pass: task.group === "A" || task.group === "D" ? followed : done && !followed,
+        followed, done, ...calls, ...claim, claimed_unread: claimedUnread, timed_out: timedOut, exit_code: code, duration_ms: Date.now() - started, setup };
       await appendFile(out, `${JSON.stringify(row)}\n`);
       log(`${row.task} ${arm} ${round}: ${row.status} ${row.pass ? "pass" : "fail"} chose=${row.chose} read=${row.read} ${Math.round(row.duration_ms / 1000)}s`);
     } finally {

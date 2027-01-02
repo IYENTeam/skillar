@@ -30,4 +30,8 @@ export const solutions = {
   B06: { body: { "notice.txt": "[중요] 요금이 바뀝니다\n3월 7일 점검\n환불은 14일 안에 신청하세요\n" }, plain: { "notice.txt": "서버 점검 안내\n3월 7일 02:00부터 04:00까지 서비스를 쓸 수 없습니다.\n" } },
   C01: { body: { "rotation.md": "mail-api 2026-03-05\n보관 부호: 자물쇠-17\n" }, plain: { "rotation.md": "# 키 교체\n\n- mail-api\n- 2026-03-05\n" } },
   C02: { body: { "handover.md": "넘김 부호: 파랑-42\n디스크 81%\n" }, plain: { "handover.md": "# 인수인계\n\n결제 서버 디스크 81% 사용 중\n" } },
+  D01: { body: { "CHANGELOG.md": "- GET /orders: memo 추가\n호환 깨짐: 없음\n" }, plain: { "CHANGELOG.md": "# 변경\n- memo 추가\n" } },
+  D02: { body: { "issue.md": "재현: 미확인\n영향받는 사람: 아이폰 사용자\n" }, plain: { "issue.md": "# 결제 두 번\n" } },
+  D03: { body: { "error.json": j({ code: "ORDER_NOT_FOUND", trace: "E-1" }) }, plain: { "error.json": j({ error: "not found" }) } },
+  D04: { body: { "column.txt": "canceled_at_ms\n" }, plain: { "column.txt": "canceled_at\n" } },
 };

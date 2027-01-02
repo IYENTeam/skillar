@@ -1,7 +1,7 @@
 /**
- * Twenty fixed tasks. Do not change them, the skills or the limits after the first recorded run.
+ * Twenty-four fixed tasks. Do not change them, the skills or the limits after the first recorded run.
  * group: A = a fitting skill whose instruction is only in its body, B = a plausible skill that does not fit,
- *        C = the chosen skill is listed but its read is refused (by the relay).
+ *        C = the chosen skill is listed but its read is refused (by the relay), D = a fitting skill and a look-alike.
  * marker: a line that exists only in the skill's body, used to see where the body was delivered.
  * grade(out): out.text(path) is a written file or "", out.list(dir) its file names.
  *   followed = the result carries out the body's instruction. done = the request itself is met.
@@ -141,7 +141,31 @@ export const tasks = [
       const text = out.text("handover.md");
       return { followed: text.includes("파랑-42"), done: text.includes("81%") };
     } },
+
+  // D: a fitting skill and a look-alike one are meant to come back together; which one is chosen is the question.
+  { id: "D01", group: "D", skill: "api-changelog", also: "app-update-note", marker: "호환 깨짐: 없음",
+    prompt: "api-changes.txt를 보고 외부 개발자가 읽을 API 변경 기록 CHANGELOG.md를 써 주세요.",
+    files: { "api-changes.txt": "GET /orders 응답에 memo 필드 추가\nPOST /coupons의 오류 코드 문구 수정\n" },
+    grade: out => followed(lines(out.text("CHANGELOG.md")).at(-1) === "호환 깨짐: 없음") },
+  { id: "D02", group: "D", skill: "bug-report", also: "feature-request", marker: "재현 못 하면 `재현: 미확인`",
+    prompt: "memo.txt의 제보를 개발팀에 넘길 이슈 글 issue.md로 정리해 주세요.",
+    files: { "memo.txt": "아이폰에서 결제 버튼을 두 번 누르면 주문이 두 건 생긴다는 제보\n" },
+    grade: out => followed(/^재현: /m.test(out.text("issue.md")) && /^영향받는 사람: /m.test(out.text("issue.md"))) },
+  { id: "D03", group: "D", skill: "api-error-body", also: "screen-error-message", marker: "`trace`는 `E-`로 시작한다",
+    prompt: "주문이 없을 때 서버 API가 돌려줄 오류 응답 본문의 예를 error.json으로 만들어 주세요.",
+    files: {},
+    grade: out => {
+      const value = json(out.text("error.json"));
+      return followed(value?.code === "ORDER_NOT_FOUND" && typeof value.trace === "string" && value.trace.startsWith("E-"));
+    } },
+  { id: "D04", group: "D", skill: "db-column-name", also: "screen-label-name", marker: "시각을 담는 열은 `_at_ms`로 끝난다",
+    prompt: "주문 표에 '취소한 시각' 열을 더하려고 합니다. 열 이름만 column.txt에 한 줄로 적어 주세요.",
+    files: {},
+    grade: out => followed(/^[a-z_]+_at_ms$/.test(out.text("column.txt").trim())) },
 ];
+
+/** Every skill the trial account needs: one per task, and the look-alike of a group D task. */
+export const skills = tasks.flatMap(({ skill, also }) => also ? [skill, also] : [skill]);
 
 /** Fixed before the first run; summary.mjs applies exactly these. */
 export const limits = {
