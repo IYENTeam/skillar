@@ -163,6 +163,12 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
         throw new ApiError(401, "cloud_unauthorized", "활동 기록을 보려면 클라우드 계정에 다시 로그인해 주세요.");
       }
       signal.throwIfAborted();
+      // 410 names why the records are gone; the screens choose their words by that code.
+      if (response.status === 410) {
+        const code = ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error;
+        const gone = goneCopy(code);
+        if (gone !== null) throw new ApiError(410, String(code), gone);
+      }
       if (!response.ok) throw new ApiError(response.status, `cloud_http_${response.status}`,
         response.status >= 500 ? "클라우드 보고서 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요." :
         response.status === 403 ? "이 기기나 동의 설정으로는 보고서를 볼 수 없습니다. 출처를 새로 불러오고 동의 설정을 확인해 주세요." :

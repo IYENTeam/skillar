@@ -26,6 +26,7 @@ test("version metrics keep the live source and say an expired one is left out", 
     const body = JSON.parse(init.body);
     if (path.endsWith("/result")) return Response.json(bodies.get(body.jobId));
     const jobId = body.requestId;
+    if (body.profile.deviceId === "removed") return Response.json({ error: "report_removed" }, { status: 410 });
     if (body.profile.deviceId === "old") return Response.json({ ...status, jobId });
     const payload = body.query.kind === "sessions" ? [{ id: "s", runtime: "codex", startedAt: 1 }] :
       [{ ts: 1, kind: "load", detail: { uri: `skill://private/${skill}/${digest}/SKILL.md` } }];
@@ -41,6 +42,8 @@ test("version metrics keep the live source and say an expired one is left out", 
   const both = await read([profile("live"), profile("old")]);
   assert.deepEqual([both.loadTotal, both.partial, both.gone], [1, true, null]);
   assert.equal((await read([profile("old")])).gone, "보존 기간이 지나 기록을 볼 수 없습니다");
+  // The start request itself answers 410 when every original was deleted.
+  assert.equal((await read([profile("removed")])).gone, "원본 기록이 지워져 볼 수 없습니다");
 });
 
 test("the metrics panel never shows zero sessions when every source is expired", async t => {

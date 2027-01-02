@@ -184,3 +184,14 @@ test("a source whose originals were all deleted says so on the skill and session
     assert.equal(container.textContent.includes(retentionCopy.all), false);
   }
 });
+
+for (const [code, copy] of [["report_removed", retentionCopy.removed], ["report_expired", retentionCopy.all]]) {
+  test(`the skill screen reads ${code} from the 410 answer of the request itself`, async t => {
+    const api = views.createCloudApi({ deviceId: "d", sourceDomain: "x" }, { onUnauthorized() {},
+      fetch: async () => Response.json({ error: code }, { status: 410 }) });
+    views.configureApi({ ...views.api, skillScreen: api.skillScreen });
+    const { dom, container } = await mount(t, views.DashboardView, { ...props, route: { view: "dashboard", filter: {} }, embedded: false });
+    await waitFor(dom, () => container.textContent.includes(copy), code);
+    assert.equal(retry(container).length, 0);
+  });
+}

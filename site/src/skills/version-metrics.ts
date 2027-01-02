@@ -75,6 +75,11 @@ async function post(path: string, body: object, signal: AbortSignal, fetcher: ty
     throw new VersionMetricsError(0, "활동 기록 요청이 skillar에 도달하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.");
   }
   if (response.status === 401) throw new VersionMetricsError(401, "활동 기록을 보려면 다시 로그인해 주세요.");
+  if (response.status === 410) {
+    const code = ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error;
+    const gone = goneCopy(code);
+    if (gone !== null) throw new VersionMetricsError(410, gone, String(code));
+  }
   if (!response.ok) {
     throw new VersionMetricsError(response.status,
       response.status >= 500 ? "활동 기록 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요." :
