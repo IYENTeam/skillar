@@ -13,7 +13,7 @@ import type { ContentEnv } from "./content-env.ts";
 import { ContentStorageError } from "./content-keys.ts";
 import { readChunkBytes } from "./content-objects.ts";
 import {
-  findRuntime, runtimeChunks, runtimeCommit, runtimeMetadata, RuntimeError, saveRuntime,
+  findKeptRuntime, findRuntime, runtimeChunks, runtimeCommit, runtimeMetadata, RuntimeError, saveRuntime,
 } from "./runtime-store.ts";
 import type { RuntimeRow } from "./runtime-store.ts";
 import { ActivityLedgerError } from "./types.ts";
@@ -40,14 +40,15 @@ async function permission(
 }
 
 /** Receipt age, not source time: authorized backfills may have historical captures. */
+const pastRetention = (consent: Awaited<ReturnType<typeof permission>>, row: RuntimeRow, nowMs: number) =>
+  nowMs - row.received_at_ms >= Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000;
 export async function requireRuntimeReadable(
   env: ContentEnv, principal: IngestPrincipal, row: RuntimeRow, nowMs = Date.now(),
 ): Promise<void> {
   await activeFence(env.ACTIVITY, principal);
   const commit = runtimeCommit(row);
   const consent = await permission(env, principal, commit, true);
-  if (nowMs - row.received_at_ms >=
-      Math.min(consent.retention.contentDays, consent.retention.projectionDays) * 86_400_000) {
+  if (pastRetention(consent, row, nowMs)) {
     throw new RuntimeError("runtime_missing");
   }
   // A terminal upload intent denies reads even if consent is subsequently restored
@@ -113,22 +114,31 @@ export async function commitRuntime(
   return { sequence: commit.sequence, sourceCut: commit.sourceCut, contentHash: commit.contentHash };
 }
 
+/**
+ * The newest snapshot that can still be read. null: none was ever committed, so one may still arrive.
+ * `gone`: some were committed and none is left.
+ */
 export async function latestRuntimeRevision(
   env: ContentEnv, principal: IngestPrincipal, sourceDomain: string,
   options: { readonly now?: () => number } = {},
 ) {
   reader(principal);
   await activeFence(env.ACTIVITY, principal);
-  const row = await findRuntime(env.ACTIVITY, principal, sourceDomain);
-  if (row === null) return null;
-  try {
-    await requireRuntimeReadable(env, principal, row, options.now?.() ?? Date.now());
-  } catch (error) {
-    if (error instanceof RuntimeError && error.code === "runtime_missing") return null;
-    throw error;
+  const now = options.now?.() ?? Date.now();
+  const kept = await findKeptRuntime(env.ACTIVITY, principal, sourceDomain);
+  if (kept !== null) {
+    try {
+      await requireRuntimeReadable(env, principal, kept, now);
+      await activeFence(env.ACTIVITY, principal);
+      return runtimeMetadata(kept);
+    } catch (error) {
+      if (!(error instanceof RuntimeError && error.code === "runtime_missing")) throw error;
+    }
   }
-  await activeFence(env.ACTIVITY, principal);
-  return runtimeMetadata(row);
+  const newest = await findRuntime(env.ACTIVITY, principal, sourceDomain);
+  if (newest === null) return null;
+  const consent = await permission(env, principal, runtimeCommit(newest), true);
+  return { gone: pastRetention(consent, newest, now) ? "expired" as const : "removed" as const };
 }
 
 export async function readRuntimeContext(

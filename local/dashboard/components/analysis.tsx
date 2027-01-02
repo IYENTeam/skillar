@@ -2,7 +2,7 @@ import type {ReactNode as ComponentChildren} from "react";
 import { useEffect, useState } from "react";
 import type { Filter } from "../../src/types.js";
 import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
-import { ApiError, isExpired, isTooLarge } from "../api";
+import { ApiError, goneError, isTooLarge } from "../api";
 import { DOW_LABEL, RUNTIME_IDS, RUNTIME_LABEL, STATE_LABEL, buildHash, serializeFilter, skillName, type ViewProps } from "../state";
 import { installStyles } from "../charts/sankey";
 import { kstPeriodStart } from "../time";
@@ -34,7 +34,8 @@ export function useAnalysisReport<T>(key: string, load: () => Promise<T>, sequen
 
 export function AnalysisError({ error, retry, title }: { readonly error: unknown; readonly retry: () => void; readonly title: string }) {
   if (error === undefined) return null;
-  if (isExpired(error)) return <EmptyState title={retentionCopy.all} />;
+  const gone = goneError(error);
+  if (gone !== null) return <EmptyState title={gone} />;
   if (isTooLarge(error)) return <Alert announce variant="destructive">{reportPressureCopy}</Alert>;
   return <Alert announce variant="destructive" title={error instanceof ApiError && error.status === 403 ? "이 기록을 볼 권한이 없습니다" : title}
     action={<Button text="다시 시도" variant="outline" onClick={retry} />}>

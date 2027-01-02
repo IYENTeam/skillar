@@ -4,7 +4,7 @@ import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 import { ContentConsentError, contentScope, requireContentConsent } from "./content-consent.ts";
 import { contentKinds } from "../../../shared/activity-schema.ts";
-import { REPORT_PRESSURE } from "../../../shared/report-retention.ts";
+import { REPORT_EXPIRED, REPORT_PRESSURE, REPORT_REMOVED } from "../../../shared/report-retention.ts";
 import { readReportPart, writeReportDocument } from "./report-objects.ts";
 import { reportInstanceId } from "./report-runner.ts";
 import {
@@ -55,8 +55,11 @@ async function statusOf(env: ReportEnv, principal: IngestPrincipal, original: Re
   const [current, row] = await Promise.all([sourceRevision(env, principal, job.source_domain), env.ACTIVITY.prepare(
     // Two indexed seeks instead of one prefix scan: the CASE aggregate defeats
     // SQLite's max() optimization, so keep the head and the pinned receipt apart.
-    `SELECT COALESCE((SELECT max(sequence) FROM runtime_contexts
-        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?),0) AS sequence,
+    `SELECT COALESCE((SELECT max(sequence) FROM runtime_contexts AS r
+        WHERE account_id=? AND generation=? AND device_id=? AND source_domain=?
+          AND NOT EXISTS (SELECT 1 FROM content_uploads u WHERE u.account_id=r.account_id AND u.generation=r.generation
+            AND u.device_id=r.device_id AND u.source_domain=r.source_domain AND u.batch_id=r.batch_id
+            AND u.state IN ('purging','purged'))),0) AS sequence,
       (SELECT received_at_ms FROM runtime_contexts
         WHERE account_id=? AND generation=? AND device_id=? AND source_domain=? AND sequence=?) AS received_at_ms`,
   ).bind(principal.accountId, principal.generation, principal.deviceId, job.source_domain,
@@ -90,6 +93,7 @@ export async function startReport(env: ReportEnv, principal: IngestPrincipal, in
   if (latest.status === "rejected") throw latest.reason;
   const runtime = latest.value;
   if (runtime === null) throw new ReportError("report_pending", 503);
+  if ("gone" in runtime) throw new ReportError(runtime.gone === "expired" ? REPORT_EXPIRED : REPORT_REMOVED, 410);
   const same = await findSameReport(env, principal, request, runtime);
   if (same !== null) {
     const status = await statusOf(env, principal, same);

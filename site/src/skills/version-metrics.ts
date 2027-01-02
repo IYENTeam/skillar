@@ -3,7 +3,7 @@ import {
   dashboardPaths, dashboardReportStatusSchema, dashboardResultPartSchema,
   type DashboardProfile, type DashboardSource,
 } from "../../../shared/dist/activity-dashboard.js";
-import { leftOutRecords, REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy } from "../../../shared/dist/report-retention.js";
+import { goneCopy, leftOutRecords, REPORT_PRESSURE, reportPressureCopy } from "../../../shared/dist/report-retention.js";
 import {
   aggregateVersionMetrics, loadRecordsFromSteps, privateVersionUri,
   VERSION_METRICS_SESSION_CAP,
@@ -152,13 +152,14 @@ export async function runQuery(profile: DashboardSource, query: Record<string, u
   }
 }
 
-async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<{ readonly rows: readonly SessionRowLike[]; readonly partial: boolean; readonly expired: boolean }> {
+async function querySessions(profile: DashboardSource, uri: string, from: number, to: number, signal: AbortSignal): Promise<{ readonly rows: readonly SessionRowLike[]; readonly partial: boolean; readonly gone: string | null }> {
   try {
     const { payload, partial } = await runQuery(profile, { kind: "sessions", filter: { from, to, skill: [uri] } }, signal);
-    return { rows: sessionsPayloadSchema.parse(payload), partial, expired: false };
+    return { rows: sessionsPayloadSchema.parse(payload), partial, gone: null };
   } catch (error) {
-    // One source past its retention must not hide the versions read on the others.
-    if (error instanceof VersionMetricsError && error.code === REPORT_EXPIRED) return { rows: [], partial: true, expired: true };
+    // One source whose records are gone must not hide the versions read on the others.
+    const gone = error instanceof VersionMetricsError ? goneCopy(error.code) : null;
+    if (gone !== null) return { rows: [], partial: true, gone };
     throw error;
   }
 }
@@ -181,7 +182,7 @@ export async function readVersionMetrics(
   profiles: readonly DashboardProfile[], skillId: string, digest: string,
   from: number, to: number, signal: AbortSignal,
   cap = VERSION_METRICS_SESSION_CAP,
-): Promise<VersionMetrics & { readonly partial: boolean; readonly expired: boolean }> {
+): Promise<VersionMetrics & { readonly partial: boolean; readonly gone: string | null }> {
   const uri = privateVersionUri(skillId, digest);
   const perSource = await Promise.all(profiles.map(async (profile) => {
     const source: DashboardSource = { deviceId: profile.deviceId, sourceDomain: profile.sourceDomain };
@@ -189,7 +190,7 @@ export async function readVersionMetrics(
   }));
   let partial = perSource.some(source => source.partial);
   // Nothing could be read at all: the counts below are unknown, not zero.
-  const expired = perSource.length > 0 && perSource.every(source => source.expired);
+  const gone = perSource.length > 0 && perSource.every(source => source.gone !== null) ? perSource[0]?.gone ?? null : null;
   const candidates: SessionCandidate[] = [];
   const candidateSource = new Map<string, DashboardSource>();
   for (const { source, rows } of perSource) {
@@ -214,5 +215,5 @@ export async function readVersionMetrics(
       traces.set(row.key, { kind: "failed" });
     }
   }));
-  return { ...aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap), partial, expired };
+  return { ...aggregateVersionMetrics(digest, profiles.length, candidates, skillId, traces, cap), partial, gone };
 }

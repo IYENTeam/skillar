@@ -24,7 +24,7 @@ type MetricsState =
   | { readonly kind: "idle" }
   | { readonly kind: "loading" }
   | { readonly kind: "no-sources" }
-  | { readonly kind: "expired" }
+  | { readonly kind: "gone"; readonly message: string }
   | { readonly kind: "failed"; readonly message: string; readonly technical: string | null; readonly retryable: boolean }
   | { readonly kind: "ready"; readonly from: number; readonly to: number; readonly before: VersionMetrics; readonly after: VersionMetrics | null; readonly partial: boolean };
 
@@ -99,7 +99,8 @@ export function VersionMetricsPanel({ detail, before, after, signal, onUnauthori
       const afterMetrics = after === before ? null :
         await readVersionMetrics(ready, detail.skill.skillId, after, from, to, signal);
       if (!live) return;
-      if (beforeMetrics.expired || afterMetrics?.expired === true) { setState({ kind: "expired" }); return; }
+      const gone = beforeMetrics.gone ?? afterMetrics?.gone ?? null;
+      if (gone !== null) { setState({ kind: "gone", message: gone }); return; }
       setState({ kind: "ready", from, to, before: beforeMetrics, after: afterMetrics,
         partial: beforeMetrics.partial || afterMetrics?.partial === true });
     };
@@ -126,7 +127,7 @@ export function VersionMetricsPanel({ detail, before, after, signal, onUnauthori
     state.kind === "loading" && h("p", { className: "k-note", role: "status" }, "버전별 읽기 지표를 집계하는 중…"),
     state.kind === "no-sources" &&
       h("p", { className: "k-note" }, "조회 가능한 활동 출처가 없습니다. 대시보드에서 기기 연결과 기록 동의가 끝난 뒤에 표시됩니다."),
-    state.kind === "expired" && h("p", { className: "k-note" }, retentionCopy.all),
+    state.kind === "gone" && h("p", { className: "k-note" }, state.message),
     state.kind === "failed" && h("div", null,
       h("p", { className: "k-note", role: "status" }, state.message),
       state.retryable && h("button", { className: "k-ctl", type: "button", onClick: () => setRetry(value => value + 1) }, "다시 시도"),

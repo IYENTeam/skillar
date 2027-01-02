@@ -7,10 +7,10 @@ import {
   type DashboardSource, type DashboardReportStatus,
 } from "../../shared/activity-dashboard";
 import { eventLeaseSchema, eventPaths, replaySchema } from "../../shared/activity-events";
-import { REPORT_EXPIRED, REPORT_PRESSURE, reportPressureCopy, retentionCopy } from "../../shared/report-retention";
+import { goneCopy, REPORT_PRESSURE, reportPressureCopy } from "../../shared/report-retention";
 import type { ActivityQuery } from "../../shared/activity-query";
 import type { Filter } from "../src/types.js";
-import { ApiError, isExpired, isTooLarge, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
+import { ApiError, goneError, isTooLarge, type Api, type EventHandlers, type LiveState, type SessionListRow } from "./api";
 import { createCloudLive, type CloudLiveOptions } from "./cloud-events";
 import { cloudError, readCloudReport } from "./cloud-report";
 
@@ -206,7 +206,7 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
     const report = requestReport<T>(query, undefined, timeout, status => { item.runtimeSequence = status.inputRevision.runtimeSequence; })
       .catch((error: unknown) => {
         // Expiry and capacity stay as they are; any other failure may pass.
-        if (!isExpired(error) && !isTooLarge(error)) item.runtimeSequence = undefined;
+        if (goneError(error) === null && !isTooLarge(error)) item.runtimeSequence = undefined;
         throw error;
       })
       .finally(() => {
@@ -235,9 +235,9 @@ export function createCloudApi(input: DashboardSource & { readonly label?: strin
         options.onReport?.(status);
         signal.throwIfAborted();
         switch (status.state) {
-          case "failed": throw cloudError(status.error ?? "cloud_failed", status.error === REPORT_EXPIRED ? retentionCopy.all :
-            status.error === REPORT_PRESSURE ? reportPressureCopy :
-            "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요.");
+          case "failed": throw cloudError(status.error ?? "cloud_failed", goneCopy(status.error) ??
+            (status.error === REPORT_PRESSURE ? reportPressureCopy :
+            "클라우드 보고서 생성에 실패했습니다. 출처를 사용할 수 있는지 확인하고 다시 시도해 주세요."));
           case "complete":
             if (status.pending) throw cloudError("cloud_integrity", "클라우드 보고서의 완료 상태가 올바르지 않습니다.");
             return readCloudReport<T>(status, (part) => post(dashboardPaths.reportResult, { profile: source, jobId, part }), signal);

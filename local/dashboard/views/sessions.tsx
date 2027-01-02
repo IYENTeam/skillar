@@ -2,7 +2,7 @@ import { kstDay } from "../time";
 import { useEffect, useMemo, useState } from "react";
 import type { FlowListDto, RuntimeId } from "../../src/types.js";
 import { reportPressureCopy, retentionCopy } from "../../../shared/report-retention";
-import { api, ApiError, isExpired, isPartial, isTooLarge, type SessionListRow, type Stats } from "../api";
+import { api, ApiError, goneError, isPartial, isTooLarge, type SessionListRow, type Stats } from "../api";
 import { PartialNotice } from "../components/analysis";
 import { installStyles } from "../charts/sankey";
 import {
@@ -247,7 +247,7 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof ApiError && err.status === 403 ? "permission" : isExpired(err) ? "expired" : isTooLarge(err) ? "pressure" : "failed");
+          setError(err instanceof ApiError && err.status === 403 ? "permission" : goneError(err) ?? (isTooLarge(err) ? "pressure" : "failed"));
           if (err instanceof ApiError && err.status === 403) { setMatched(undefined); setFacetRows(undefined); setStats(undefined); }
         }
       }).finally(() => { if (!cancelled) setBusy(false); });
@@ -255,11 +255,13 @@ export function SessionsView({ route, navigate, live, embedded = false, detail =
   }, [filterKey, refresh]);
 
   const failureText = error === "permission" ? "이 기록을 볼 권한이 없습니다" : error === "pressure" ? reportPressureCopy : "세션을 불러오지 못했습니다";
-  const failure = error === "expired" ? <EmptyState title={retentionCopy.all} /> : error && <Alert variant="destructive" announce action={error !== "pressure" &&
+  // A "records are gone" state carries its own words.
+  const gone = error === retentionCopy.all || error === retentionCopy.removed ? error : null;
+  const failure = gone !== null ? <EmptyState title={gone} /> : error && <Alert variant="destructive" announce action={error !== "pressure" &&
     <button type="button" className="btn" onClick={() => { setError(undefined); setRefresh(n => n + 1); }}>다시 시도</button>
   }>{failureText}</Alert>;
   // The session beside this list already says the retention period has passed.
-  if (detail && error === "expired") return null;
+  if (detail && gone !== null) return null;
   if (detail && error === "pressure") return <StatusMessage level="ERROR" announce message={failureText} />;
   if (detail && error) return <section className="session-picker" role="group" aria-label="세션 목록 다시 시도" tabIndex={0} aria-busy={busy}
     onKeyDown={event => {

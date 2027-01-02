@@ -37,10 +37,10 @@ test("version metrics keep the live source and say an expired one is left out", 
   };
   const read = profiles => readVersionMetrics(profiles, skill, digest, 0, 10, new AbortController().signal);
   const live = await read([profile("live")]);
-  assert.deepEqual([live.loadTotal, live.partial, live.expired], [1, false, false]);
+  assert.deepEqual([live.loadTotal, live.partial, live.gone], [1, false, null]);
   const both = await read([profile("live"), profile("old")]);
-  assert.deepEqual([both.loadTotal, both.partial, both.expired], [1, true, false]);
-  assert.equal((await read([profile("old")])).expired, true);
+  assert.deepEqual([both.loadTotal, both.partial, both.gone], [1, true, null]);
+  assert.equal((await read([profile("old")])).gone, "보존 기간이 지나 기록을 볼 수 없습니다");
 });
 
 test("the metrics panel never shows zero sessions when every source is expired", async t => {
