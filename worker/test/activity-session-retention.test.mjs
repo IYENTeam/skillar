@@ -372,3 +372,43 @@ test("a revoked device fills its batches, leaves the snapshot page marked and st
   assert.equal((await f.send("fill", {})).status, 200);
   assert.deepEqual(await progress(f), { units: ["batch", "failed:snapshot"], completed: false });
 });
+
+test("a report made before a record reached the read window is not shown again", { timeout: 60000 }, async t => {
+  const f = await fixture(t), now = Date.now();
+  const begin = await publish(f, [{ schemaVersion: 2, rows: [] }], { backfill: null });
+  await ingest(f, begin, [event("s1", "leaving", now - 9000, "search", 2)]);
+  // The first batch leaves the 30 day retention 31 minutes from now.
+  await f.db.prepare("UPDATE content_uploads SET created_at=? WHERE source_domain=? AND batch_id IN " +
+    "(SELECT batch_id FROM ingest_receipts WHERE sequence=1)").bind(now - 30 * DAY + 31 * 60_000, begin.sourceDomain).run();
+  await ingest(f, begin, [event("s2", "staying", now - 5000, "search", 3)], { sequence: 2, from: 2, through: 3 });
+  await runtime(f, { ...begin, cut: 3 }, {});
+
+  const listed = async () => (await read(f, "/v1/activity/sessions", begin)).sessions.map(s => s.sessionId).sort();
+  const reported = async () => {
+    const request = query(begin, { kind: "sessions", filter: {} }), reply = await f.api("/v1/activity/query", request);
+    assert.equal(reply.status, 202, JSON.stringify(reply.body));
+    let status = reply.body;
+    for (let polls = 0; status.pending; polls++) {
+      assert.ok(polls < 300, "the report never ended");
+      await new Promise(resolve => setTimeout(resolve, 100));
+      status = (await f.api("/v1/activity/reports/status", { deviceId: request.deviceId,
+        sourceDomain: request.sourceDomain, generation: request.generation, jobId: status.jobId })).body;
+    }
+    assert.equal(status.state, "complete");
+    const { payload } = (await result(f, { ...request, requestId: status.jobId })).value;
+    return { jobId: status.jobId, sessions: payload.map(s => s.id).sort() };
+  };
+
+  assert.deepEqual(await listed(), ["leaving", "staying"]);
+  const first = await reported();
+  assert.deepEqual(first.sessions, ["leaving", "staying"]);
+  assert.equal((await reported()).jobId, first.jobId);
+
+  // Two minutes later the first batch is 29 minutes from its expiry.
+  assert.equal((await f.send("setClock", { now: now + 2 * 60_000 })).status, 200);
+  assert.deepEqual(await listed(), ["staying"]);
+  const next = await reported();
+  assert.deepEqual(next.sessions, ["staying"]);
+  assert.notEqual(next.jobId, first.jobId);
+  assert.equal((await reported()).jobId, next.jobId);
+});

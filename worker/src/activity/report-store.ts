@@ -9,6 +9,7 @@ import { authorizeUpload } from "../../../shared/activity-consent.ts";
 import { activeFence, contentDigest } from "./content-db.ts";
 import { ReportError, reportIdentity, reportJobSchema } from "./report-types.ts";
 import type { CallBudget, ReportEnv, ReportJob } from "./report-types.ts";
+import { READ_WINDOW_MS } from "./report-source.ts";
 import { ActivityLedgerError } from "./types.ts";
 import type { IngestPrincipal } from "./types.ts";
 
@@ -24,8 +25,6 @@ export const REPORT_RETRIES = 5;
 const MAX_CLAIMS = 1 + 1 + REPORT_RETRIES;
 /** Reports answered from one pass over the source. A page asks for five. */
 const GROUP_MAX = 12;
-/** A result this close to its expiry could end while the page still reads it. */
-const REUSE_MARGIN_MS = 60_000;
 /** How long a run waits for reports of the same page that are still being written down. */
 const GATHER_MS = 3_000;
 type RuntimeInput = { readonly sequence: number; readonly sourceSequence: number; readonly sourceCut: number; readonly capturedAtMs: number };
@@ -90,6 +89,7 @@ export async function loadReport(env: ReportEnv, principal: IngestPrincipal, inp
  * A report of the same query over the same data that is waiting, running or complete. The scope holds the consent version
  * and range. The stored hash covers query, time zone and scope, so an equal hash is an equal request. The caller has
  * checked the current consent; reading the job checks fence, consent and expiry again.
+ * A result that holds a record inside the read window is not reused: the session list and overview already leave it out.
  */
 export async function findSameReport(
   env: ReportEnv, principal: IngestPrincipal, request: ReportRequest, runtime: RuntimeInput,
@@ -100,7 +100,7 @@ export async function findSameReport(
     ORDER BY state='complete' DESC,created_at DESC LIMIT 100`)
     .bind(principal.accountId, principal.generation, principal.deviceId, request.sourceDomain,
       JSON.stringify(reportScopeOf(request)), runtime.sourceSequence, runtime.sourceCut, runtime.sequence, ANALYSIS_VERSION,
-      encode(request.requestId).length, Date.now() + REUSE_MARGIN_MS).all()).results;
+      encode(request.requestId).length, Date.now() + READ_WINDOW_MS).all()).results;
   for (const row of rows) {
     const job = reportJobSchema.parse(row);
     if (await contentDigest(encode(job.job_id)) === job.request_hash) return loadReport(env, principal, referenceOf(job));
